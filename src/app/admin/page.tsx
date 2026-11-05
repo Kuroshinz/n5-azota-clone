@@ -201,6 +201,9 @@ export default function AdminDashboardPage() {
       const data = await res.json();
       if (data.success) {
         setUsersList(data.users);
+        if (!userSearch && !userRoleFilter) {
+          setStats(prev => ({ ...prev, totalUsers: Math.max(prev.totalUsers, data.users.length) }));
+        }
       }
     } catch {
       showToast('Lỗi tải danh sách người dùng', 'error');
@@ -221,6 +224,9 @@ export default function AdminDashboardPage() {
       const data = await res.json();
       if (data.success) {
         setExamsList(data.exams);
+        if (!examSearch && !examVisibilityFilter) {
+          setStats(prev => ({ ...prev, totalExams: Math.max(prev.totalExams, data.exams.length) }));
+        }
       }
     } catch {
       showToast('Lỗi tải danh sách đề thi', 'error');
@@ -241,6 +247,9 @@ export default function AdminDashboardPage() {
       const data = await res.json();
       if (data.success) {
         setSubmissionsList(data.submissions);
+        if (!submissionSearch && !violationsOnly) {
+          setStats(prev => ({ ...prev, totalSubmissions: Math.max(prev.totalSubmissions, data.submissions.length) }));
+        }
       }
     } catch {
       showToast('Lỗi tải danh sách bài làm', 'error');
@@ -264,6 +273,12 @@ export default function AdminDashboardPage() {
       setLoading(false);
     }
   };
+
+  // Always load initial stats on mount
+  useEffect(() => {
+    if (!user || (user.role !== 'ADMIN' && user.role !== 'OWNER')) return;
+    loadStats();
+  }, [user]);
 
   // Switch tabs
   useEffect(() => {
@@ -1048,7 +1063,7 @@ export default function AdminDashboardPage() {
             }`}
           >
             <Users className="h-4 w-4" />
-            <span>Người dùng ({stats.totalUsers})</span>
+            <span>Người dùng ({Math.max(stats.totalUsers, usersList.length)})</span>
           </button>
 
           <button
@@ -1061,7 +1076,7 @@ export default function AdminDashboardPage() {
             }`}
           >
             <FileText className="h-4 w-4" />
-            <span>Đề thi ({stats.totalExams})</span>
+            <span>Đề thi ({Math.max(stats.totalExams, examsList.length)})</span>
           </button>
 
           <button
@@ -1074,7 +1089,7 @@ export default function AdminDashboardPage() {
             }`}
           >
             <CheckSquare className="h-4 w-4" />
-            <span>Bài nộp ({stats.totalSubmissions})</span>
+            <span>Bài nộp ({Math.max(stats.totalSubmissions, submissionsList.length)})</span>
             {stats.violationCount > 0 && (
               <span className="rounded-full bg-rose-500 text-white px-1.5 py-0.2 text-[10px]">
                 {stats.violationCount}

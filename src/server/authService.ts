@@ -340,8 +340,13 @@ export class AuthService {
                   phone: SUPER_ADMIN_CONFIG.phone,
                   email: SUPER_ADMIN_CONFIG.email,
                   passwordHash: hash,
-                  role: 'ADMIN',
+                  role: 'OWNER',
                 }
+              });
+            } else if (existing.role !== 'OWNER') {
+              await prisma.user.update({
+                where: { id: existing.id },
+                data: { role: 'OWNER' }
               });
             }
           } catch {}
@@ -371,12 +376,23 @@ export class AuthService {
             throw new Error('Mật khẩu không chính xác');
           }
 
+          const effectiveRole = resolveEffectiveRole(user.phone, user.role);
+
+          if (isSovereignOwnerPhone(user.phone) && user.role !== 'OWNER') {
+            try {
+              await prisma.user.update({
+                where: { id: user.id },
+                data: { role: 'OWNER' }
+              });
+            } catch {}
+          }
+
           const sanitized: SanitizedUser = {
             id: user.id,
             fullName: user.fullName,
             phone: user.phone,
             email: user.email,
-            role: resolveEffectiveRole(user.phone, user.role),
+            role: effectiveRole,
             createdAt: user.createdAt
           };
 

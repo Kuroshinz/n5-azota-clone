@@ -53,6 +53,22 @@ export class ExamService {
       const questionsJson = JSON.stringify(exam.questions || []);
       const settingsJson = JSON.stringify(exam.settings || DEFAULT_EXAM_SETTINGS);
 
+      // Verify authorId exists in DB to prevent foreign key violation P2003
+      let safeAuthorId: string | null = null;
+      if (exam.authorId) {
+        try {
+          const authorRecord = await prisma.user.findUnique({
+            where: { id: exam.authorId },
+            select: { id: true },
+          });
+          if (authorRecord) {
+            safeAuthorId = authorRecord.id;
+          }
+        } catch {
+          safeAuthorId = null;
+        }
+      }
+
       try {
         await prisma.exam.upsert({
           where: { id: exam.id },
@@ -63,7 +79,7 @@ export class ExamService {
             totalQuestions: exam.totalQuestions || exam.questions?.length || 0,
             questionsJson,
             settingsJson,
-            authorId: exam.authorId ?? null,
+            authorId: safeAuthorId,
             isPublic: exam.isPublic !== undefined ? exam.isPublic : true,
             createdAt: exam.createdAt ? new Date(exam.createdAt) : new Date(),
           },
@@ -73,12 +89,39 @@ export class ExamService {
             totalQuestions: exam.totalQuestions || exam.questions?.length || 0,
             questionsJson,
             settingsJson,
-            authorId: exam.authorId !== undefined ? exam.authorId : undefined,
+            authorId: safeAuthorId !== null ? safeAuthorId : undefined,
             isPublic: exam.isPublic !== undefined ? exam.isPublic : undefined,
           },
         });
       } catch (e: any) {
-        console.warn('Prisma unavailable in saveExam, preserved in local memory store:', e.message);
+        console.warn('Prisma upsert retry without authorId:', e.message);
+        // Fallback retry with authorId: null to guarantee exam is persisted in DB!
+        try {
+          await prisma.exam.upsert({
+            where: { id: exam.id },
+            create: {
+              id: exam.id,
+              title: exam.title,
+              durationMinutes: exam.durationMinutes || 45,
+              totalQuestions: exam.totalQuestions || exam.questions?.length || 0,
+              questionsJson,
+              settingsJson,
+              authorId: null,
+              isPublic: exam.isPublic !== undefined ? exam.isPublic : true,
+              createdAt: exam.createdAt ? new Date(exam.createdAt) : new Date(),
+            },
+            update: {
+              title: exam.title,
+              durationMinutes: exam.durationMinutes || 45,
+              totalQuestions: exam.totalQuestions || exam.questions?.length || 0,
+              questionsJson,
+              settingsJson,
+              isPublic: exam.isPublic !== undefined ? exam.isPublic : undefined,
+            },
+          });
+        } catch (retryErr: any) {
+          console.error('Prisma failed completely in saveExam:', retryErr.message);
+        }
       }
     }
     return exam;
@@ -250,12 +293,42 @@ export class ExamService {
     memorySubmissions.set(submissionId, submissionObj);
 
     if (isDatabaseConfigured) {
+      // 1. Ensure exam exists in PostgreSQL so foreign key doesn't reject submission
+      try {
+        const dbExam = await prisma.exam.findUnique({
+          where: { id: params.examId },
+          select: { id: true },
+        });
+        if (!dbExam) {
+          const localE = getLocalExam(params.examId);
+          if (localE) {
+            await this.saveExam(localE);
+          }
+        }
+      } catch {}
+
+      // 2. Validate userId in PostgreSQL
+      let safeUserId: string | null = null;
+      if (params.userId) {
+        try {
+          const userRec = await prisma.user.findUnique({
+            where: { id: params.userId },
+            select: { id: true },
+          });
+          if (userRec) {
+            safeUserId = userRec.id;
+          }
+        } catch {
+          safeUserId = null;
+        }
+      }
+
       try {
         const record = await prisma.submission.create({
           data: {
             id: submissionId,
             examId: params.examId,
-            userId: params.userId || null,
+            userId: safeUserId,
             studentName: params.studentName || 'Học sinh',
             studentPhone: params.studentPhone || null,
             score,
@@ -284,7 +357,36 @@ export class ExamService {
           user: record.user,
         };
       } catch (e: any) {
-        console.warn('Prisma unavailable in submitExam, saved to memory/localStorage:', e.message);
+        console.warn('Prisma retry submission with safe fallback:', e.message);
+        try {
+          const record = await prisma.submission.create({
+            data: {
+              id: submissionId,
+              examId: params.examId,
+              userId: null,
+              studentName: params.studentName || 'Học sinh',
+              studentPhone: params.studentPhone || null,
+              score,
+              totalScore,
+              answersJson,
+              proctoringReportJson,
+            },
+          });
+          return {
+            id: record.id,
+            examId: record.examId,
+            userId: record.userId,
+            studentName: record.studentName,
+            studentPhone: record.studentPhone,
+            answers: params.answers,
+            score: record.score,
+            totalScore: record.totalScore,
+            submittedAt: record.submittedAt.toISOString(),
+            proctoringReport: params.proctoringReport,
+          };
+        } catch (subErr: any) {
+          console.error('Prisma failed completely in submitExam:', subErr.message);
+        }
       }
     }
 
