@@ -15,11 +15,24 @@ import { Question } from '../types/exam';
  * e.g. "Fe3O4" -> "\mathrm{Fe_3O_4}"
  */
 export function formatChemicalFormula(formula: string): string {
-  const latexSub = formula.replace(/([A-Za-z\(\)])(\d+)/g, '$1_$2');
+  const latexSub = formula.replace(/([A-Za-z\(\)])(\d+)/g, (_m, elem, num) =>
+    num.length > 1 ? `${elem}_{${num}}` : `${elem}_${num}`
+  );
   return `\\mathrm{${latexSub}}`;
 }
 
 /** All IUPAC element symbols, used to validate chemistry candidates. */
+const NON_CHEMICAL_ACRONYMS = new Set([
+  'USB', 'DNA', 'RNA', 'COVID', 'CPU', 'RAM', 'SIM', 'PDF',
+  'GDPT', 'THPT', 'THCS', 'VND', 'USD', 'RGB', 'CMYK', 'HTML', 'CSS', 'SQL',
+  'WWW', 'API', 'URL', 'HTTP', 'HTTPS', 'JSON', 'REST', 'WIFI', 'GPS',
+]);
+
+const UNICODE_SUB_MAP: Record<string, string> = {
+  '\u2080': '0', '\u2081': '1', '\u2082': '2', '\u2083': '3', '\u2084': '4',
+  '\u2085': '5', '\u2086': '6', '\u2087': '7', '\u2088': '8', '\u2089': '9',
+};
+
 const CHEMICAL_ELEMENTS = new Set([
   'H', 'He', 'Li', 'Be', 'B', 'C', 'N', 'O', 'F', 'Ne', 'Na', 'Mg', 'Al', 'Si', 'P', 'S',
   'Cl', 'Ar', 'K', 'Ca', 'Sc', 'Ti', 'V', 'Cr', 'Mn', 'Fe', 'Co', 'Ni', 'Cu', 'Zn', 'Ga',
@@ -55,21 +68,22 @@ function isChemicalFormula(formula: string): boolean {
   const normalized = stripSubscriptMarkup(formula);
   if (!/^[A-Za-z0-9()]+$/.test(normalized) || !/\d/.test(normalized)) return false;
 
+  // Rejects known non-chemical acronyms with numbers e.g. USB3, COVID19
+  const upperLetters = normalized.replace(/[^A-Za-z]/g, '').toUpperCase();
+  if (NON_CHEMICAL_ACRONYMS.has(upperLetters)) return false;
+
   const tokens = normalized.match(/[A-Z][a-z]?|\d+|[()]/g);
   if (!tokens || tokens.join('') !== normalized) return false;
 
   let elementCount = 0;
-  let upperCaseRun = 0;
   let balance = 0;
 
   for (const token of tokens) {
     if (/^\d+$/.test(token)) {
-      upperCaseRun = 0;
       continue;
     }
     if (token === '(') {
       balance++;
-      upperCaseRun = 0;
       continue;
     }
     if (token === ')') {
@@ -79,9 +93,6 @@ function isChemicalFormula(formula: string): boolean {
     }
     if (!CHEMICAL_ELEMENTS.has(token)) return false;
     elementCount++;
-    upperCaseRun++;
-    // Rejects uppercase acronyms such as "USB3"
-    if (upperCaseRun > 2) return false;
   }
 
   if (balance !== 0) return false;
@@ -147,7 +158,26 @@ export function sanitizeLatexFormula(formula: string): string {
 export function normalizeMathFormulas(rawText: string): string {
   if (!rawText) return '';
 
-  let text = rawText
+  let text = rawText;
+
+  // 0. Supreme Artifact Cleaning & Pre-normalization
+  // Strip corruption symbols from Word / question bank copy-paste:
+  // \u2B0D (⬍), \u2195 (↕), \u21C5 (⇅), \u21D5 (⇕), zero-width characters \u200B-\u200D, \uFEFF
+  text = text.replace(/[\u2B0D\u2195\u21C5\u21D5\u200B-\u200D\uFEFF]/g, '');
+
+  // Convert standalone Unicode subscripts (₀-₉) to normal digits globally so mixed cases like H₁2 become H12
+  text = text.replace(/[\u2080-\u2089]/g, (c) => UNICODE_SUB_MAP[c] || c);
+
+  // Fix space before punctuation introduced by artifact stripping (e.g. "CH4 ," -> "CH4,")
+  text = text.replace(/([a-zA-Z0-9_\)\]\}])\s+([,.;?!])/g, '$1$2');
+
+  // Reconnect fragmented organic and carbohydrate molecules split across spaces
+  // e.g. "C6 H12 O6" -> "C6H12O6", "CH3 COOH" -> "CH3COOH", "Ca (OH) 2" -> "Ca(OH)2"
+  text = text.replace(/\b(C\d*)\s+(H\d*)\s+(O\d*)\b/g, '$1$2$3');
+  text = text.replace(/\b(CH\d*)\s+(COOH)\b/g, '$1$2');
+  text = text.replace(/\b([A-Z][a-z]?\d*)\s+\((OH)\)\s*(\d+)\b/g, '$1($2)$3');
+
+  text = text
     // Remove AI/citation artifacts such as "[cite: 14]" or "[cite: 14, 15]"
     .replace(/\[\s*cite\s*:\s*[\d,\s]+\]/gi, '')
     // Replace non-breaking spaces with standard space
@@ -260,6 +290,10 @@ export function normalizeMathFormulas(rawText: string): string {
  */
 export function hasFormulaOrCharacterIssue(text: string): boolean {
   if (!text) return false;
+  // Has corrupt artifacts \u2B0D (⬍), \u2195 (↕), \u21C5 (⇅), \u21D5 (⇕), zero-width
+  if (/[\u2B0D\u2195\u21C5\u21D5\u200B-\u200D\uFEFF]/.test(text)) return true;
+  // Has unicode chemical subscripts e.g. CO₂, O₂, H₁2
+  if (/[\u2080-\u2089]/.test(text)) return true;
   // Has \text{..._...}
   if (/\\text\{[^\}]*_[^\}]*\}/.test(text)) return true;
   // Has unwrapped \mathrm{CO_2} or \text{CO_2}

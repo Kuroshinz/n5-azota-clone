@@ -121,6 +121,7 @@ export default function ExamTakingPage() {
   const [isRetryMode, setIsRetryMode] = useState(false);
   const isPreview = searchParams?.get('preview') === 'true';
   const [viewMode, setViewMode] = useState<'all' | 'single'>('all');
+  const [fontSize, setFontSize] = useState<'normal' | 'large' | 'xlarge'>('normal');
   const [currentQuestionIndex, setCurrentQuestionIndex] = useState(0);
 
 
@@ -721,32 +722,74 @@ export default function ExamTakingPage() {
             )}
           </div>
 
-          {/* View Mode Switcher */}
-          <div className="flex items-center gap-1 bg-slate-100 p-0.5 rounded-xl border border-slate-200">
-            <button
-              type="button"
-              onClick={() => setViewMode('all')}
-              className={`flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-bold transition cursor-pointer ${
-                viewMode === 'all'
-                  ? 'bg-white text-indigo-700 shadow-xs'
-                  : 'text-slate-500 hover:text-slate-800'
-              }`}
-            >
-              <List className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">Xem tất cả</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setViewMode('single')}
-              className={`flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-bold transition cursor-pointer ${
-                viewMode === 'single'
-                  ? 'bg-white text-indigo-700 shadow-xs'
-                  : 'text-slate-500 hover:text-slate-800'
-              }`}
-            >
-              <Layers className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">Tập trung từng câu</span>
-            </button>
+          <div className="flex items-center gap-2">
+            {/* Font Size Zoom Switcher */}
+            <div className="flex items-center bg-slate-100 p-0.5 rounded-xl border border-slate-200">
+              <button
+                type="button"
+                onClick={() => setFontSize('normal')}
+                className={`px-2 py-1 rounded-lg text-xs font-bold transition cursor-pointer ${
+                  fontSize === 'normal'
+                    ? 'bg-white text-indigo-700 shadow-xs'
+                    : 'text-slate-500 hover:text-slate-800'
+                }`}
+                title="Cỡ chữ tiêu chuẩn (100%)"
+              >
+                A
+              </button>
+              <button
+                type="button"
+                onClick={() => setFontSize('large')}
+                className={`px-2 py-1 rounded-lg text-xs font-bold transition cursor-pointer ${
+                  fontSize === 'large'
+                    ? 'bg-white text-indigo-700 shadow-xs'
+                    : 'text-slate-500 hover:text-slate-800'
+                }`}
+                title="Cỡ chữ lớn (115%)"
+              >
+                A+
+              </button>
+              <button
+                type="button"
+                onClick={() => setFontSize('xlarge')}
+                className={`px-2 py-1 rounded-lg text-xs font-bold transition cursor-pointer ${
+                  fontSize === 'xlarge'
+                    ? 'bg-white text-indigo-700 shadow-xs'
+                    : 'text-slate-500 hover:text-slate-800'
+                }`}
+                title="Cỡ chữ rất lớn (130%)"
+              >
+                A++
+              </button>
+            </div>
+
+            {/* View Mode Switcher */}
+            <div className="flex items-center gap-1 bg-slate-100 p-0.5 rounded-xl border border-slate-200">
+              <button
+                type="button"
+                onClick={() => setViewMode('all')}
+                className={`flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-bold transition cursor-pointer ${
+                  viewMode === 'all'
+                    ? 'bg-white text-indigo-700 shadow-xs'
+                    : 'text-slate-500 hover:text-slate-800'
+                }`}
+              >
+                <List className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">Xem tất cả</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setViewMode('single')}
+                className={`flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-bold transition cursor-pointer ${
+                  viewMode === 'single'
+                    ? 'bg-white text-indigo-700 shadow-xs'
+                    : 'text-slate-500 hover:text-slate-800'
+                }`}
+              >
+                <Layers className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">Tập trung từng câu</span>
+              </button>
+            </div>
           </div>
         </div>
 
@@ -777,6 +820,7 @@ export default function ExamTakingPage() {
                   onSelectOption={val => handleSelectOption(q.id, val)}
                   onToggleFlag={() => handleToggleFlag(q.id)}
                   showAnswer={false}
+                  fontSize={fontSize}
                 />
               ))
             ) : (
@@ -791,6 +835,7 @@ export default function ExamTakingPage() {
                     onSelectOption={val => handleSelectOption(displayQuestions[currentQuestionIndex].id, val)}
                     onToggleFlag={() => handleToggleFlag(displayQuestions[currentQuestionIndex].id)}
                     showAnswer={false}
+                    fontSize={fontSize}
                   />
 
                   {/* Single Mode Navigation Bar */}

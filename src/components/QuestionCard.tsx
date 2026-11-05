@@ -3,7 +3,7 @@
 import React, { useState, useRef } from 'react';
 import { Question, StudentAnswerValue } from '../types/exam';
 import { MathView } from './MathView';
-import { Flag, CheckCircle, XCircle, Check, X, Volume2, AlertCircle } from 'lucide-react';
+import { Flag, CheckCircle, XCircle, Check, X, Volume2, AlertCircle, PenTool } from 'lucide-react';
 
 interface QuestionCardProps {
   question: Question;
@@ -14,6 +14,7 @@ interface QuestionCardProps {
   onToggleFlag?: () => void;
   showAnswer?: boolean;
   readOnly?: boolean;
+  fontSize?: 'normal' | 'large' | 'xlarge';
 }
 
 export const QuestionCard: React.FC<QuestionCardProps> = ({
@@ -25,6 +26,7 @@ export const QuestionCard: React.FC<QuestionCardProps> = ({
   onToggleFlag,
   showAnswer = false,
   readOnly = false,
+  fontSize = 'normal',
 }) => {
   const qType = question.type || 'multiple_choice';
   const displayNum = displayNumber ?? question.id;
@@ -32,6 +34,13 @@ export const QuestionCard: React.FC<QuestionCardProps> = ({
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const playLimit = question.audioPlayLimit && question.audioPlayLimit > 0 ? question.audioPlayLimit : null;
   const isAudioLocked = playLimit !== null && playCount >= playLimit;
+
+  const fontSizeClass =
+    fontSize === 'xlarge'
+      ? 'text-lg sm:text-xl'
+      : fontSize === 'large'
+      ? 'text-base sm:text-lg'
+      : 'text-sm sm:text-base';
 
   const handleAudioPlay = () => {
     if (playLimit !== null && playCount >= playLimit) {
@@ -140,7 +149,7 @@ export const QuestionCard: React.FC<QuestionCardProps> = ({
         </div>
       )}
       {/* Content */}
-      <div className="mb-4 text-base font-medium text-gray-800 leading-relaxed">
+      <div className={`mb-4 font-medium text-gray-800 leading-relaxed ${fontSizeClass}`}>
         <MathView content={question.content} />
       </div>
 
@@ -274,15 +283,46 @@ export const QuestionCard: React.FC<QuestionCardProps> = ({
       {/* Mode 3: Short Answer */}
       {qType === 'short_answer' && (
         <div className="space-y-3">
-          <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
+          <div className="relative flex items-center">
+            <span className="absolute left-3.5 flex items-center text-slate-400 pointer-events-none">
+              <PenTool className="h-4 w-4" />
+            </span>
             <input
               type="text"
               disabled={readOnly}
               value={typeof selectedOption === 'string' ? selectedOption : ''}
               onChange={e => onSelectOption?.(e.target.value)}
               placeholder="Nhập kết quả số hoặc phân số (ví dụ: 12.5 hoặc -3/4)..."
-              className="flex-1 rounded-xl border border-gray-300 px-4 py-2.5 text-sm font-medium focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500 bg-white"
+              className={`w-full rounded-xl border border-gray-300 pl-10 pr-10 py-2.5 font-medium transition focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-100 bg-white ${fontSizeClass}`}
             />
+            {typeof selectedOption === 'string' && selectedOption && !readOnly && (
+              <button
+                type="button"
+                onClick={() => onSelectOption?.('')}
+                className="absolute right-3 p-1 rounded-md text-gray-400 hover:text-gray-600 hover:bg-gray-100 transition"
+                title="Xóa câu trả lời"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            )}
+          </div>
+
+          {/* Real-time Math Preview for Short Answer */}
+          {typeof selectedOption === 'string' && selectedOption.trim() && (
+            <div className="flex flex-wrap items-center gap-2 rounded-lg bg-indigo-50/70 border border-indigo-100 px-3 py-1.5 text-xs text-indigo-800">
+              <span className="font-semibold text-slate-500">Xem trước hiển thị:</span>
+              <div className="font-medium">
+                <MathView content={selectedOption} />
+              </div>
+              <span className="ml-auto flex items-center gap-1 text-[11px] font-semibold text-emerald-600">
+                <Check className="h-3 w-3" />
+                Đã ghi nhận
+              </span>
+            </div>
+          )}
+
+          <div className="text-[11px] text-slate-500 flex items-center gap-1.5">
+            <span>💡 Gợi ý: Nhập số (ví dụ: 4 hoặc 3.5), phân số (ví dụ: -3/4) hoặc công thức.</span>
           </div>
 
           {showAnswer && question.acceptedAnswers && (

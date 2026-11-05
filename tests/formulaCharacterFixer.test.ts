@@ -1,4 +1,4 @@
-﻿import { describe, it, expect } from 'vitest';
+import { describe, it, expect } from 'vitest';
 import katex from 'katex';
 import {
   formatChemicalFormula,
@@ -129,5 +129,37 @@ describe('Formula & Character Fixer (Resolving KaTeX \\text{CO_2} parse errors)'
     expect(result.totalErrorsFixed).toBe(2);
     expect(result.questions[0].content).toBe('Nồng độ $\\mathrm{CO_2}$');
     expect(result.questions[0].options![0].content).toBe('$\\mathrm{O_2}$');
+  });
+
+  it('renders multi-digit subscripts with curly braces in KaTeX so H12 becomes H_{12}', () => {
+    expect(formatChemicalFormula('C6H12O6')).toBe('\\mathrm{C_6H_{12}O_6}');
+    expect(() => katex.renderToString(formatChemicalFormula('C6H12O6'), { throwOnError: true })).not.toThrow();
+  });
+
+  it('cleans up Word corruption arrows (⬍, ↕, ⇅) and heals corrupted question 59', () => {
+    const rawQuestion =
+      'Cho các chất: NaCl, CH₄ ⬍, KOH, CH₃ ⬍COOH, C₆ ⬍ H₁2 ⬍ O₆ ⬍ (glucose), CaO. Có bao nhiêu chất điện li trong các chất trên?';
+    
+    expect(hasFormulaOrCharacterIssue(rawQuestion)).toBe(true);
+
+    const fixed = normalizeMathFormulas(rawQuestion);
+
+    // Verify artifacts are removed
+    expect(fixed).not.toContain('⬍');
+    expect(fixed).not.toContain('↕');
+    expect(fixed).not.toContain('⇅');
+
+    // Verify formulas are normalized into pristine KaTeX
+    expect(fixed).toContain('$\\mathrm{CH_4}$');
+    expect(fixed).toContain('$\\mathrm{CH_3COOH}$');
+    expect(fixed).toContain('$\\mathrm{C_6H_{12}O_6}$');
+
+    // Verify valid KaTeX rendering
+    expect(() => {
+      const formulas = fixed.match(/\$([^$]+)\$/g) || [];
+      for (const f of formulas) {
+        katex.renderToString(f.slice(1, -1), { throwOnError: true });
+      }
+    }).not.toThrow();
   });
 });
