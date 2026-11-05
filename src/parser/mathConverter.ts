@@ -148,6 +148,8 @@ export function normalizeMathFormulas(rawText: string): string {
   if (!rawText) return '';
 
   let text = rawText
+    // Remove AI/citation artifacts such as "[cite: 14]" or "[cite: 14, 15]"
+    .replace(/\[\s*cite\s*:\s*[\d,\s]+\]/gi, '')
     // Replace non-breaking spaces with standard space
     .replace(/\u00A0/g, ' ')
     // Convert \[ ... \] display math to $$ ... $$

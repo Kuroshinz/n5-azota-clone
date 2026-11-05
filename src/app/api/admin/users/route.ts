@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma, isDatabaseConfigured } from '@/server/prisma';
-import { getAuthUser, getLocalUsers, updateLocalUserRole, deleteLocalUser } from '@/server/authService';
+import { getAuthUser, getLocalUsers, updateLocalUserRole, deleteLocalUser, isAdminOrOwner, isOwner, authService, SUPER_ADMIN_CONFIG } from '@/server/authService';
 
 /**
  * GET /api/admin/users
@@ -9,7 +9,7 @@ import { getAuthUser, getLocalUsers, updateLocalUserRole, deleteLocalUser } from
 export async function GET(req: NextRequest) {
   try {
     const auth = getAuthUser(req);
-    if (!auth || (auth.role !== 'ADMIN' && auth.role !== 'OWNER')) {
+    if (!isAdminOrOwner(auth)) {
       return NextResponse.json(
         { success: false, error: 'Bạn không có quyền truy cập' },
         { status: 403 }
@@ -94,7 +94,7 @@ export async function GET(req: NextRequest) {
 export async function PATCH(req: NextRequest) {
   try {
     const auth = getAuthUser(req);
-    if (!auth || (auth.role !== 'ADMIN' && auth.role !== 'OWNER')) {
+    if (!isAdminOrOwner(auth)) {
       return NextResponse.json(
         { success: false, error: 'Bạn không có quyền thực hiện' },
         { status: 403 }
@@ -111,23 +111,30 @@ export async function PATCH(req: NextRequest) {
       );
     }
 
-    // Sovereign Protection: Non-OWNER admin cannot promote or demote someone to/from ADMIN
-    const { SUPER_ADMIN_CONFIG } = await import('@/server/authService');
-    if (userId === SUPER_ADMIN_CONFIG.id) {
+    // Sovereign Protection: Non-OWNER admin cannot promote or demote someone to/from ADMIN, and cannot touch OWNERs
+    const targetUser = await authService.getUserById(userId);
+    if (userId === SUPER_ADMIN_CONFIG.id || (targetUser && isOwner(targetUser))) {
       return NextResponse.json(
         { success: false, error: 'Không thể thay đổi quyền hạn của Chủ sở hữu (OWNER)' },
         { status: 403 }
       );
     }
 
-    if ((newRole === 'ADMIN' || newRole === 'OWNER') && auth.role !== 'OWNER') {
+    if ((newRole === 'ADMIN' || newRole === 'OWNER') && !isOwner(auth)) {
       return NextResponse.json(
         { success: false, error: 'Chỉ duy nhất Chủ sở hữu (OWNER) mới có quyền phân quyền Quản trị viên' },
         { status: 403 }
       );
     }
 
-    if (userId === auth.userId && newRole !== 'ADMIN' && newRole !== 'OWNER') {
+    if (targetUser && (targetUser.role === 'ADMIN' || targetUser.role === 'OWNER') && !isOwner(auth)) {
+      return NextResponse.json(
+        { success: false, error: 'Chỉ duy nhất Chủ sở hữu (OWNER) mới có quyền thay đổi vai trò của Quản trị viên' },
+        { status: 403 }
+      );
+    }
+
+    if (userId === auth?.userId && newRole !== 'ADMIN' && newRole !== 'OWNER') {
       return NextResponse.json(
         { success: false, error: 'Không thể tự hạ quyền của chính bạn' },
         { status: 400 }
@@ -163,7 +170,7 @@ export async function PATCH(req: NextRequest) {
 export async function DELETE(req: NextRequest) {
   try {
     const auth = getAuthUser(req);
-    if (!auth || (auth.role !== 'ADMIN' && auth.role !== 'OWNER')) {
+    if (!isAdminOrOwner(auth)) {
       return NextResponse.json(
         { success: false, error: 'Bạn không có quyền thực hiện' },
         { status: 403 }
@@ -180,9 +187,10 @@ export async function DELETE(req: NextRequest) {
       );
     }
 
-    if (userId === auth.userId || userId === 'admin-master-root') {
+    const targetDeleteUser = await authService.getUserById(userId);
+    if (userId === auth?.userId || userId === 'admin-master-root' || (targetDeleteUser && isOwner(targetDeleteUser))) {
       return NextResponse.json(
-        { success: false, error: 'Không thể xóa tài khoản Admin Master' },
+        { success: false, error: 'Không thể xóa tài khoản Chủ sở hữu (OWNER)' },
         { status: 400 }
       );
     }
@@ -213,14 +221,14 @@ export async function DELETE(req: NextRequest) {
 export async function POST(req: NextRequest) {
   try {
     const auth = getAuthUser(req);
-    if (!auth || (auth.role !== 'ADMIN' && auth.role !== 'OWNER')) {
+    if (!isAdminOrOwner(auth)) {
       return NextResponse.json({ success: false, error: 'Bạn không có quyền thực hiện' }, { status: 403 });
     }
 
     const body = await req.json();
     // Emergency Password Override by OWNER
     if (body.action === 'owner_reset_password') {
-      if (auth.role !== 'OWNER') {
+      if (!isOwner(auth)) {
         return NextResponse.json({
           success: false,
           error: 'Chỉ duy nhất Chủ sở hữu (OWNER) mới có quyền đặt lại mật khẩu khẩn cấp'
@@ -248,7 +256,7 @@ export async function POST(req: NextRequest) {
       }
       let count = 0;
       for (const uid of userIds) {
-        if (uid !== auth.userId && uid !== 'admin-master-root') {
+        if (uid !== auth?.userId && uid !== 'admin-master-root') {
           try {
             if (isDatabaseConfigured) {
               await prisma.user.delete({ where: { id: uid } }).catch(() => deleteLocalUser(uid));
@@ -269,7 +277,7 @@ export async function POST(req: NextRequest) {
       }
       let count = 0;
       for (const uid of userIds) {
-        if (uid !== auth.userId || newRole === 'ADMIN') {
+        if (uid !== auth?.userId || newRole === 'ADMIN') {
           try {
             if (isDatabaseConfigured) {
               await prisma.user.update({ where: { id: uid }, data: { role: newRole } }).catch(() => updateLocalUserRole(uid, newRole));
@@ -314,7 +322,7 @@ export async function POST(req: NextRequest) {
 export async function PUT(req: NextRequest) {
   try {
     const auth = getAuthUser(req);
-    if (!auth || (auth.role !== 'ADMIN' && auth.role !== 'OWNER')) {
+    if (!isAdminOrOwner(auth)) {
       return NextResponse.json({ success: false, error: 'Bạn không có quyền thực hiện' }, { status: 403 });
     }
 

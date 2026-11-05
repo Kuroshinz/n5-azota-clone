@@ -953,13 +953,13 @@ export default function AdminDashboardPage() {
       {/* Admin Top Header Banner */}
       <div className="border-b border-gray-200 bg-white/95 px-4 sm:px-6 py-4 shadow-sm">
         <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-4">
-          <div className="flex items-center gap-3">
-            <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-gradient-to-tr from-purple-700 to-indigo-600 text-white shadow-md shadow-purple-200">
-              <ShieldAlert className="h-6 w-6" />
+          <div className="flex items-start sm:items-center gap-3 min-w-0">
+            <div className="flex h-10 w-10 sm:h-11 sm:w-11 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-tr from-purple-700 to-indigo-600 text-white shadow-md shadow-purple-200">
+              <ShieldAlert className="h-5 w-5 sm:h-6 sm:w-6" />
             </div>
-            <div>
-              <div className="flex items-center gap-2">
-                <h1 className="text-lg sm:text-xl font-black text-gray-900">
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
+                <h1 className="text-base sm:text-xl font-black text-gray-900 leading-tight">
                   Trung tâm Quản trị Hệ thống
                 </h1>
                 {user?.role === 'OWNER' ? (
@@ -1024,7 +1024,7 @@ export default function AdminDashboardPage() {
       {/* Main Admin Content */}
       <main className="mx-auto max-w-7xl px-3 sm:px-6 pt-6">
         {/* Navigation Tabs (5 Tabs) */}
-        <div className="mb-6 flex items-center gap-2 overflow-x-auto border-b border-gray-200 pb-3 scrollbar-none">
+        <div className="mb-6 flex items-center gap-2 overflow-x-auto border-b border-gray-200 pb-3 -mx-3 px-3 sm:mx-0 sm:px-0 scrollbar-none">
           <button
             type="button"
             onClick={() => setActiveTab('overview')}
@@ -1316,6 +1316,7 @@ export default function AdminDashboardPage() {
                 <option value="">Tất cả vai trò</option>
                 <option value="USER">Người dùng (Giáo viên / Học sinh)</option>
                 <option value="ADMIN">Quản trị viên (Admin)</option>
+                <option value="OWNER">Chủ Sở Hữu (OWNER)</option>
               </select>
 
               <button
@@ -2109,6 +2110,94 @@ export default function AdminDashboardPage() {
                 </tbody>
               </table>
             </div>
+
+            {/* Mobile Cards View for Submissions */}
+            <div className="block md:hidden space-y-3">
+              {submissionsList.map((s) => (
+                <div
+                  key={s.id}
+                  className="rounded-2xl border border-gray-200 p-4 transition bg-white shadow-xs space-y-3"
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="font-bold text-gray-900 text-sm leading-snug break-words">
+                        {s.studentName}
+                      </div>
+                      <div className="text-[11px] font-mono text-gray-400 mt-0.5">
+                        SĐT: {s.studentPhone || '—'}
+                      </div>
+                    </div>
+                    <span className={`inline-flex items-center gap-1 font-black px-2.5 py-1 rounded-full text-xs shrink-0 ${
+                      s.score >= 8
+                        ? 'bg-emerald-100 text-emerald-800'
+                        : s.score >= 5
+                        ? 'bg-blue-100 text-blue-800'
+                        : 'bg-rose-100 text-rose-800'
+                    }`}>
+                      {s.score} / {s.totalScore} đ
+                    </span>
+                  </div>
+
+                  <div className="bg-slate-50 p-2.5 rounded-xl border border-gray-100 text-xs space-y-1.5">
+                    <div>
+                      <span className="text-[10px] text-gray-400 block">Đề thi:</span>
+                      <span className="font-medium text-gray-800 break-words">{s.examTitle}</span>
+                      <span className="text-[10px] font-mono text-gray-400 block mt-0.5">ID: {s.examId}</span>
+                    </div>
+                    <div className="flex items-center justify-between text-[11px] text-gray-500 pt-1.5 border-t border-gray-200/60">
+                      <span>Thời gian nộp:</span>
+                      <span>{s.submittedAt ? new Date(s.submittedAt).toLocaleString('vi-VN') : '—'}</span>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center justify-between gap-2 pt-1">
+                    <div>
+                      {s.hasViolation ? (
+                        <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-bold bg-rose-100 text-rose-800 border border-rose-200">
+                          <ShieldAlert className="w-3.5 h-3.5 text-rose-600 shrink-0" />
+                          <span>Rời {s.proctoringReport?.outScreenCount} lần</span>
+                        </span>
+                      ) : (
+                        <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-100">
+                          <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                          <span>Hợp lệ</span>
+                        </span>
+                      )}
+                    </div>
+
+                    <div className="flex items-center gap-1">
+                      <button
+                        onClick={() => handleOpenSubDetail(s.id)}
+                        className="p-2 rounded-lg text-slate-600 bg-slate-100 hover:bg-emerald-50 hover:text-emerald-600 transition cursor-pointer"
+                        title="Xem chi tiết bài làm"
+                      >
+                        <Eye className="h-4 w-4" />
+                      </button>
+                      <Link
+                        href={`/exam/${s.examId}/result/${s.id}`}
+                        target="_blank"
+                        className="p-2 rounded-lg text-slate-600 bg-slate-100 hover:bg-indigo-50 hover:text-indigo-600 transition"
+                        title="Xem trang kết quả thí sinh"
+                      >
+                        <ExternalLink className="h-4 w-4" />
+                      </Link>
+                      <button
+                        onClick={() => handleDeleteSubmission(s.id, s.studentName)}
+                        className="p-2 rounded-lg text-slate-600 bg-slate-100 hover:bg-rose-50 hover:text-rose-600 transition cursor-pointer"
+                        title="Xóa bài nộp"
+                      >
+                        <Trash2 className="h-4 w-4" />
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              ))}
+              {submissionsList.length === 0 && (
+                <div className="rounded-2xl border border-gray-200 bg-white p-8 text-center text-gray-400 text-xs">
+                  Không tìm thấy bài làm nào
+                </div>
+              )}
+            </div>
           </div>
         )}
 
@@ -2281,7 +2370,7 @@ export default function AdminDashboardPage() {
       {/* ========================================================== */}
       {addUserModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-xs p-4 animate-in fade-in">
-          <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl border border-gray-200">
+          <div className="w-full max-w-md max-h-[92vh] overflow-y-auto rounded-2xl bg-white p-4 sm:p-6 shadow-2xl border border-gray-200">
             <div className="flex items-center justify-between border-b border-gray-100 pb-3 mb-4">
               <h3 className="text-base font-bold text-gray-900 flex items-center gap-2">
                 <UserPlus className="w-5 h-5 text-purple-600" />
@@ -2389,7 +2478,7 @@ export default function AdminDashboardPage() {
       {/* ========================================================== */}
       {resetPassModalOpen && targetUserForPass && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-xs p-4 animate-in fade-in">
-          <div className="w-full max-w-sm rounded-2xl bg-white p-6 shadow-2xl border border-gray-200">
+          <div className="w-full max-w-sm max-h-[92vh] overflow-y-auto rounded-2xl bg-white p-4 sm:p-6 shadow-2xl border border-gray-200">
             <div className="flex items-center justify-between border-b border-gray-100 pb-3 mb-4">
               <h3 className="text-base font-bold text-gray-900 flex items-center gap-2">
                 <KeyRound className="w-5 h-5 text-indigo-600" />
@@ -2541,10 +2630,10 @@ export default function AdminDashboardPage() {
       {examDetailModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-xs p-4 animate-in fade-in">
           <div className="w-full max-w-3xl max-h-[90vh] flex flex-col rounded-2xl bg-white shadow-2xl border border-gray-200 overflow-hidden">
-            <div className="flex items-center justify-between border-b border-gray-200 px-6 py-4 bg-slate-50">
+            <div className="flex items-center justify-between border-b border-gray-200 px-4 sm:px-6 py-3 sm:py-4 bg-slate-50">
               <div>
                 <h3 className="text-base font-bold text-gray-900 flex items-center gap-2">
-                  <FileText className="w-5 h-5 text-indigo-600" />
+                  <FileText className="w-5 h-5 text-indigo-600 shrink-0" />
                   Chi tiết đề thi & Đáp án chuẩn (Admin View)
                 </h3>
                 <p className="text-xs text-gray-500 mt-0.5">
@@ -2559,7 +2648,7 @@ export default function AdminDashboardPage() {
               </button>
             </div>
 
-            <div className="flex-1 overflow-y-auto p-6 space-y-5">
+            <div className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-5">
               {loadingExamDetail ? (
                 <div className="py-12 flex justify-center">
                   <div className="w-8 h-8 border-4 border-indigo-600 border-t-transparent rounded-full animate-spin" />
@@ -2683,10 +2772,10 @@ export default function AdminDashboardPage() {
       {subDetailModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-xs p-4 animate-in fade-in">
           <div className="w-full max-w-2xl max-h-[90vh] flex flex-col rounded-2xl bg-white shadow-2xl border border-gray-200 overflow-hidden">
-            <div className="flex items-center justify-between border-b border-gray-200 px-6 py-4 bg-slate-50">
+            <div className="flex items-center justify-between border-b border-gray-200 px-4 sm:px-6 py-3 sm:py-4 bg-slate-50">
               <div>
                 <h3 className="text-base font-bold text-gray-900 flex items-center gap-2">
-                  <CheckSquare className="w-5 h-5 text-emerald-600" />
+                  <CheckSquare className="w-5 h-5 text-emerald-600 shrink-0" />
                   Chi tiết bài làm & Nhật ký giám sát (Admin View)
                 </h3>
                 <p className="text-xs text-gray-500 mt-0.5">
@@ -2701,7 +2790,7 @@ export default function AdminDashboardPage() {
               </button>
             </div>
 
-            <div className="flex-1 overflow-y-auto p-6 space-y-5">
+            <div className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-5">
               {loadingSubDetail ? (
                 <div className="py-12 flex justify-center">
                   <div className="w-8 h-8 border-4 border-emerald-600 border-t-transparent rounded-full animate-spin" />
@@ -2781,7 +2870,7 @@ export default function AdminDashboardPage() {
       {/* ========================================================== */}
       {quickEditModalOpen && targetExamForEdit && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-xs p-4 animate-in fade-in">
-          <div className="w-full max-w-lg rounded-2xl bg-white shadow-2xl border border-gray-200 overflow-hidden">
+          <div className="w-full max-w-lg max-h-[92vh] overflow-y-auto rounded-2xl bg-white shadow-2xl border border-gray-200">
             <div className="flex items-center justify-between border-b border-gray-200 px-6 py-4 bg-slate-50">
               <h3 className="text-base font-bold text-gray-900 flex items-center gap-2">
                 <Sliders className="w-5 h-5 text-purple-600" />
@@ -2915,10 +3004,10 @@ export default function AdminDashboardPage() {
       {analyticsModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-xs p-4 animate-in fade-in">
           <div className="w-full max-w-3xl max-h-[90vh] flex flex-col rounded-2xl bg-white shadow-2xl border border-gray-200 overflow-hidden">
-            <div className="flex items-center justify-between border-b border-gray-200 px-6 py-4 bg-slate-50">
+            <div className="flex items-center justify-between border-b border-gray-200 px-4 sm:px-6 py-3 sm:py-4 bg-slate-50">
               <div>
                 <h3 className="text-base font-bold text-gray-900 flex items-center gap-2">
-                  <BarChart3 className="w-5 h-5 text-amber-600" />
+                  <BarChart3 className="w-5 h-5 text-amber-600 shrink-0" />
                   Phân Tích Phổ Điểm & Độ Khó Câu Hỏi
                 </h3>
                 <p className="text-xs text-gray-500 mt-0.5 max-w-lg truncate">
@@ -2933,7 +3022,7 @@ export default function AdminDashboardPage() {
               </button>
             </div>
 
-            <div className="flex-1 overflow-y-auto p-6 space-y-6">
+            <div className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-6">
               {loadingAnalytics ? (
                 <div className="py-16 flex flex-col items-center justify-center gap-3">
                   <div className="w-9 h-9 border-4 border-amber-600 border-t-transparent rounded-full animate-spin" />
@@ -3066,7 +3155,7 @@ export default function AdminDashboardPage() {
       {/* ========================================================== */}
       {restoreModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-xs p-4 animate-in fade-in">
-          <div className="w-full max-w-lg rounded-2xl bg-white p-6 shadow-2xl border border-gray-200">
+          <div className="w-full max-w-lg max-h-[92vh] overflow-y-auto rounded-2xl bg-white p-4 sm:p-6 shadow-2xl border border-gray-200">
             <div className="flex items-center justify-between border-b border-gray-100 pb-3 mb-4">
               <h3 className="text-base font-bold text-gray-900 flex items-center gap-2">
                 <UploadCloud className="w-5 h-5 text-purple-600" />

@@ -296,7 +296,7 @@ export const Navbar: React.FC<NavbarProps> = ({ examTitle, showLinks = true }) =
             <span className="text-[10px] font-bold">Tạo đề</span>
           </Link>
 
-          {user?.role === 'ADMIN' ? (
+          {(user?.role === 'ADMIN' || user?.role === 'OWNER') ? (
             <Link
               href="/admin"
               className={`flex flex-col items-center gap-0.5 py-1 px-2.5 rounded-xl transition ${

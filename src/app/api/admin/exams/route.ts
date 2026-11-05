@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma, isDatabaseConfigured } from '@/server/prisma';
-import { getAuthUser } from '@/server/authService';
+import { getAuthUser , isAdminOrOwner } from '@/server/authService';
 import { listExams as listLocalExams, updateExam as updateLocalExam, deleteExam as deleteLocalExam, getSubmissions as getLocalSubmissions } from '@/storage/examStorage';
 
 /**
@@ -10,7 +10,7 @@ import { listExams as listLocalExams, updateExam as updateLocalExam, deleteExam 
 export async function GET(req: NextRequest) {
   try {
     const auth = getAuthUser(req);
-    if (!auth || (auth.role !== 'ADMIN' && auth.role !== 'OWNER')) {
+    if (!isAdminOrOwner(auth)) {
       return NextResponse.json(
         { success: false, error: 'Bạn không có quyền truy cập' },
         { status: 403 }
@@ -252,7 +252,7 @@ export async function GET(req: NextRequest) {
 export async function POST(req: NextRequest) {
   try {
     const auth = getAuthUser(req);
-    if (!auth || (auth.role !== 'ADMIN' && auth.role !== 'OWNER')) {
+    if (!isAdminOrOwner(auth)) {
       return NextResponse.json(
         { success: false, error: 'Bạn không có quyền thực hiện' },
         { status: 403 }
@@ -315,7 +315,7 @@ export async function POST(req: NextRequest) {
         title: '[Bản sao] ' + original.title,
         isPublic: false, // Default private for admin review
         createdAt: new Date().toISOString(),
-        authorId: original.authorId || auth.userId,
+        authorId: original.authorId || auth?.userId || "admin",
       };
 
       await examService.saveExam(cloned);
@@ -339,7 +339,7 @@ export async function POST(req: NextRequest) {
 export async function PUT(req: NextRequest) {
   try {
     const auth = getAuthUser(req);
-    if (!auth || (auth.role !== 'ADMIN' && auth.role !== 'OWNER')) {
+    if (!isAdminOrOwner(auth)) {
       return NextResponse.json(
         { success: false, error: 'Bạn không có quyền thực hiện' },
         { status: 403 }
@@ -386,7 +386,7 @@ export async function PUT(req: NextRequest) {
 export async function PATCH(req: NextRequest) {
   try {
     const auth = getAuthUser(req);
-    if (!auth || (auth.role !== 'ADMIN' && auth.role !== 'OWNER')) {
+    if (!isAdminOrOwner(auth)) {
       return NextResponse.json(
         { success: false, error: 'Bạn không có quyền thực hiện' },
         { status: 403 }
@@ -432,7 +432,7 @@ export async function PATCH(req: NextRequest) {
 export async function DELETE(req: NextRequest) {
   try {
     const auth = getAuthUser(req);
-    if (!auth || (auth.role !== 'ADMIN' && auth.role !== 'OWNER')) {
+    if (!isAdminOrOwner(auth)) {
       return NextResponse.json(
         { success: false, error: 'Bạn không có quyền thực hiện' },
         { status: 403 }

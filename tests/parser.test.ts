@@ -395,6 +395,70 @@ D. Kết quả 4
     expect(exam.questions[0].options).toHaveLength(4);
   });
 
+  it('parses English exams: UNIT headings, answer explanations and ordering choices', () => {
+    const rawExam = `UNIT 1 - A LONG AND HEALTHY LIFE
+
+I. LANGUAGE
+
+Câu 1: The doctor fully _____ her but couldn\u2019t find anything wrong.
+A. surveyed
+B. explored
+*C. examined
+D. reviewed
+Lời giải: “examine somebody” nghĩa là khám bệnh[cite: 14].
+
+Câu 2: Sắp xếp các câu sau để tạo thành đoạn hội thoại hợp lí:
+a. John: Do you think sleeping enough really affects health?
+b. Sarah: It helps your body recover and keeps your brain sharp.
+c. John: Then I need to stop sleeping only 5 hours a night!
+d. Sarah: Yes, sleep is as important as food and exercise.
+e. John: Why is that?
+A. c-e-d-b-a
+B. a-b-e-d-c
+C. d-e-a-b-c
+*D. a-d-e-b-c
+Lời giải: John hỏi (a) rồi Sarah giải thích (b)[cite: 14].
+
+UNIT 2 - THE GENERATION GAP
+
+I. LANGUAGE`;
+
+    const exam = parseExamText(rawExam);
+
+    expect(exam.questions).toHaveLength(2);
+
+    const [first, second] = exam.questions;
+    expect(first.type).toBe('multiple_choice');
+    expect(first.correctAnswer).toBe('C');
+    expect(first.options.map((o) => o.content)).toEqual(['surveyed', 'explored', 'examined', 'reviewed']);
+    expect(first.explanation).not.toContain('[cite');
+    expect(first.explanation).not.toContain('UNIT');
+
+    // Ordering questions keep their a-e statements and are NOT treated as true/false
+    expect(second.type).toBe('multiple_choice');
+    expect(second.content).toContain('e. John: Why is that?');
+    expect(second.options.map((o) => o.content)).toEqual(['c-e-d-b-a', 'a-b-e-d-c', 'd-e-a-b-c', 'a-d-e-b-c']);
+    expect(second.correctAnswer).toBe('D');
+    expect(second.explanation).not.toContain('UNIT 2');
+  });
+
+  it('parses English question headers and Answer/Explanation keywords', () => {
+    const rawExam = `Question 1: Which word is a synonym of "happy"?
+A. sad
+B. glad
+C. angry
+D. tired
+Answer: B
+Explanation: "Glad" means happy.`;
+
+    const exam = parseExamText(rawExam);
+    expect(exam.questions).toHaveLength(1);
+    expect(exam.questions[0].content).toContain('synonym of "happy"');
+    expect(exam.questions[0].options).toHaveLength(4);
+    expect(exam.questions[0].correctAnswer).toBe('B');
+    expect(exam.questions[0].explanation).toBe('"Glad" means happy.');
+  });
+
   it('detects Part II true/false questions even when the answer key line is missing', () => {
     const rawExam = `Câu 1: Cho các phát biểu sau:
 a) Mệnh đề thứ nhất.

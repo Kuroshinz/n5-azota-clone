@@ -26,9 +26,12 @@ import { normalizeMathFormulas } from './mathConverter';
 
 const OPTION_KEYS: OptionKey[] = ['A', 'B', 'C', 'D'];
 
-/** "PHẦN I. ...", "PHẦN II: ...", "PART III ...", "I. TRẮC NGHIỆM ..." */
+/**
+ * Section headings: "PHẦN I. ...", "PART III ...", "UNIT 2 – ...", "SECTION A ...",
+ * "I. LANGUAGE", "II. READING", "I. TRẮC NGHIỆM ..."
+ */
 const PART_HEADING_REGEX =
-  /^[ \t]*(?:(?:PHẦN|PHAN|PART)\s+(?:I{1,3}|IV|V|\d+)\b|(?:I{1,3}|IV)\.\s*(?:TRẮC|PHẦN|CÂU HỎI|BÀI))[^\n]*$/i;
+  /^[ \t]*(?:(?:PHẦN|PHAN|PART|SECTION|UNIT)\s+(?:I{1,3}|IV|V|VI|[A-D]|\d+)\b.*|(?:I{1,3}|IV|V|VI)\.\s+[A-Z][A-Z\s&\/\-–]*)$/i;
 /** End-of-exam markers such as "HẾT", "---", "***" */
 const END_MARKER_REGEX = /^[ \t]*(?:HẾT|--+|__+|\*{3,})[ \t]*$/i;
 
@@ -119,7 +122,7 @@ export function normalizeQuestion(q: Question): Question {
 
     opts = opts.map(opt => {
       let content = (opt.content || '').trim();
-      content = content.replace(/^(\*?[A-D][.:)\-]\s*)+/i, '').trim();
+      content = content.replace(new RegExp(`^\\*?${opt.key}[.:)\\-]\\s*`), '').trim();
       return { ...opt, content };
     });
 
@@ -292,8 +295,10 @@ export function parseExamText(rawText: string, metadata?: Partial<Exam>): Exam {
     };
     let subMatches = collectSubMatches();
 
-    // Check if the block has True/False answer markers (e.g. "[ĐÚNG]", "[SAI]", "Đáp án: a) Đ", etc.)
-    const hasTfIndicators = /(?:\[\s*(?:ĐÚNG|SAI|TRUE|FALSE|Đ|S)\s*\]|[→\-—\:]\s*(?:ĐÚNG|SAI|TRUE|FALSE)|(?:Đáp án|Key)[\s.:]+[a-d][\s.:\)\-_]+[ĐS])/i.test(blockContent);
+    // Check if the block has True/False answer markers (e.g. "[ĐÚNG]", "[SAI]", "Đáp án: a) Đ", "Answer: a) True")
+    // The arrow/colon marker must end the line, so prose like "Quang: True, but..." is not mistaken for an answer.
+    const hasTfIndicators =
+      /(?:\[\s*(?:ĐÚNG|SAI|TRUE|FALSE|Đ|S)\s*\]|(?:Đáp án|Answer|Key)[\s.:]+[a-d][\s.:\)\-_]+(?:Đ|S|Đúng|Sai|True|False)|[→\-—:]\s*(?:ĐÚNG|SAI|TRUE|FALSE)\s*$)/im.test(blockContent);
 
     // Part II questions always carry 4 statements a) b) c) d); Part I uses uppercase A-D options
     const hasFourSubItems = ['a', 'b', 'c', 'd'].every((k) => subMatches.some((m) => m.key === k));
@@ -310,10 +315,10 @@ export function parseExamText(rawText: string, metadata?: Partial<Exam>): Exam {
       subItems = [];
       const tfExplanations: string[] = [];
 
-      // Parse external answer line if present (e.g. "Đáp án: a) Đ, b) S, c) Đ, d) S")
+      // Parse external answer line if present (e.g. "Đáp án: a) Đ, b) S, c) Đ, d) S" / "Answer: a) True, b) False")
       // and remove it from the block BEFORE splitting sub-items so it never leaks into item d)
       const tfAnswersMap = new Map<string, boolean>();
-      const ansMatch = blockContent.match(/(?:^|\n)[ \t]*(?:Đáp án|Đáp số|Chọn|Key|Kết quả|ĐA)[\s.:]+([^\n\r]+)/i);
+      const ansMatch = blockContent.match(/(?:^|\n)[ \t]*(?:Đáp án|Đáp số|Chọn|Key|Kết quả|ĐA|Answer(?:\s*key)?|Correct answer|Ans)[\s.:]+([^\n\r]+)/i);
       if (ansMatch && ansMatch.index !== undefined) {
         const tfRegex = /([a-d])[\s.:\)\-_]+([ĐS]|Đúng|Sai|True|False)(?=[,\s;.]|$)/gi;
         let tfM: RegExpExecArray | null;
@@ -366,14 +371,14 @@ export function parseExamText(rawText: string, metadata?: Partial<Exam>): Exam {
       }
     } else {
       // Step B: For Part I Multiple Choice and Part III Short Answer
-      const expMatch = blockContent.match(/(?:^|\n)[ \t]*(?:Lời giải(?:\s+chi\s+tiết)?|Hướng dẫn giải|Giải thích|HDG)[\s.:]+([\s\S]*)$/i);
+      const expMatch = blockContent.match(/(?:^|\n)[ \t]*(?:Lời giải(?:\s+chi\s+tiết)?|Hướng dẫn giải|Giải thích|HDG|Explanation|Solution)[\s.:]+([\s\S]*)$/i);
       if (expMatch && expMatch.index !== undefined) {
         explanation = expMatch[1].trim();
         blockContent = blockContent.substring(0, expMatch.index).trim();
       }
 
       let rawAnswerLine = '';
-      const ansMatch = blockContent.match(/(?:^|\n)[ \t]*(?:Đáp án|Đáp số|Chọn|Key|Kết quả|ĐA)[\s.:]+([^\n\r]+)/i);
+      const ansMatch = blockContent.match(/(?:^|\n)[ \t]*(?:Đáp án|Đáp số|Chọn|Key|Kết quả|ĐA|Answer(?:\s*key)?|Correct answer|Ans)[\s.:]+([^\n\r]+)/i);
       if (ansMatch && ansMatch.index !== undefined) {
         rawAnswerLine = ansMatch[1].trim();
         blockContent = blockContent.substring(0, ansMatch.index) + blockContent.substring(ansMatch.index + ansMatch[0].length);
@@ -419,7 +424,9 @@ if (optionMatches.length > 0) {
           const optStart = currOpt.index + currOpt.length;
           const optEnd = nextOpt ? nextOpt.index : blockContent.length;
           let optText = blockContent.substring(optStart, optEnd).trim();
-          optText = optText.replace(/^(\*?[A-D][.:)\-]\s*)+/i, '').trim();
+          // Strip only this option's own label (not repeated labels, which would eat
+          // answers such as "c-a-e-b-d" -> "e-b-d")
+          optText = optText.replace(new RegExp(`^\\*?${currOpt.key}[.:)\\-]\\s*`), '').trim();
           if (optText.length === 0 && j < optionMatches.length - 1) continue;
 
           if (currOpt.isAsterisk) {

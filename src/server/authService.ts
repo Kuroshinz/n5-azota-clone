@@ -22,6 +22,42 @@ export const SUPER_ADMIN_CONFIG: {
   role: 'OWNER',
 };
 
+/**
+ * Sovereign owner phone numbers.
+ *
+ * Every phone listed here always receives OWNER authority, even if the stored
+ * account row says USER/ADMIN. This keeps co-owners independent of DB role drift
+ * while SUPER_ADMIN_CONFIG keeps its dedicated master credentials.
+ */
+export const SOVEREIGN_OWNER_PHONES: readonly string[] = [
+  SUPER_ADMIN_CONFIG.phone,
+  '0375644195',
+];
+
+/** True when the given phone number belongs to a sovereign owner. */
+export function isSovereignOwnerPhone(phone?: string | null): boolean {
+  if (!phone) return false;
+  const normalized = phone.trim();
+  return SOVEREIGN_OWNER_PHONES.includes(normalized);
+}
+
+/** Resolves the effective role, promoting sovereign owner phones to OWNER. */
+export function resolveEffectiveRole(phone: string | null | undefined, storedRole: string): string {
+  return isSovereignOwnerPhone(phone) ? 'OWNER' : storedRole;
+}
+
+/**
+ * Parses a caller-supplied role string into a known role.
+ * Unknown values fall back to USER instead of silently producing a weird role.
+ */
+export function normalizeRoleInput(role: unknown): 'USER' | 'TEACHER' | 'ADMIN' | 'OWNER' {
+  const value = typeof role === 'string' ? role.trim().toUpperCase() : '';
+  if (value === 'OWNER' || value === 'ADMIN' || value === 'TEACHER' || value === 'USER') {
+    return value;
+  }
+  return 'USER';
+}
+
 export interface UserTokenPayload {
   userId: string;
   role: string;
@@ -85,7 +121,7 @@ export function getLocalUsers(): SanitizedUser[] {
       fullName: u.fullName,
       phone: u.phone,
       email: u.email,
-      role: u.role,
+      role: resolveEffectiveRole(u.phone, u.role),
       createdAt: u.createdAt,
     });
   }
@@ -101,7 +137,7 @@ export function updateLocalUserRole(userId: string, newRole: string): SanitizedU
       fullName: u.fullName,
       phone: u.phone,
       email: u.email,
-      role: u.role,
+      role: resolveEffectiveRole(u.phone, u.role),
       createdAt: u.createdAt,
     };
   }
@@ -198,13 +234,14 @@ export class AuthService {
         const passwordHash = await this.hashPassword(input.password);
 
         // Normal users registered via UI will strictly receive USER role
+        const effectiveRole = resolveEffectiveRole(cleanPhone, 'USER');
         const user = await prisma.user.create({
           data: {
             fullName: input.fullName.trim(),
             phone: cleanPhone,
             email: cleanEmail,
             passwordHash,
-            role: 'USER'
+            role: effectiveRole,
           }
         });
 
@@ -213,7 +250,7 @@ export class AuthService {
           fullName: user.fullName,
           phone: user.phone,
           email: user.email,
-          role: user.role,
+          role: resolveEffectiveRole(user.phone, user.role),
           createdAt: user.createdAt
         };
       } catch (err: any) {
@@ -240,13 +277,14 @@ export class AuthService {
     const passwordHash = await this.hashPassword(input.password);
     const newId = `user-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`;
 
+    const effectiveRole = resolveEffectiveRole(cleanPhone, 'USER');
     const userRecord = {
       id: newId,
       fullName: input.fullName.trim(),
       phone: cleanPhone,
       email: cleanEmail,
       passwordHash,
-      role: 'USER',
+      role: effectiveRole,
       createdAt: new Date(),
     };
 
@@ -257,7 +295,7 @@ export class AuthService {
       fullName: userRecord.fullName,
       phone: userRecord.phone,
       email: userRecord.email,
-      role: userRecord.role,
+      role: resolveEffectiveRole(userRecord.phone, userRecord.role),
       createdAt: userRecord.createdAt
     };
   }
@@ -338,14 +376,15 @@ export class AuthService {
             fullName: user.fullName,
             phone: user.phone,
             email: user.email,
-            role: user.role,
+            role: resolveEffectiveRole(user.phone, user.role),
             createdAt: user.createdAt
           };
 
           const token = this.createToken({
             userId: user.id,
-            role: user.role,
-            fullName: user.fullName
+            role: sanitized.role,
+            fullName: user.fullName,
+            phone: user.phone
           });
 
           return { user: sanitized, token };
@@ -370,14 +409,15 @@ export class AuthService {
           fullName: memUser.fullName,
           phone: memUser.phone,
           email: memUser.email,
-          role: memUser.role,
+          role: resolveEffectiveRole(memUser.phone, memUser.role),
           createdAt: memUser.createdAt
         };
 
         const token = this.createToken({
           userId: memUser.id,
-          role: memUser.role,
-          fullName: memUser.fullName
+          role: sanitized.role,
+          fullName: memUser.fullName,
+          phone: memUser.phone
         });
 
         return { user: sanitized, token };
@@ -557,7 +597,7 @@ export class AuthService {
         fullName: SUPER_ADMIN_CONFIG.fullName,
         phone: SUPER_ADMIN_CONFIG.phone,
         email: SUPER_ADMIN_CONFIG.email,
-        role: 'ADMIN',
+        role: SUPER_ADMIN_CONFIG.role,
         createdAt: new Date('2026-01-01T00:00:00Z'),
       };
     }
@@ -573,7 +613,7 @@ export class AuthService {
             fullName: user.fullName,
             phone: user.phone,
             email: user.email,
-            role: user.role,
+            role: resolveEffectiveRole(user.phone, user.role),
             createdAt: user.createdAt
           };
         }
@@ -587,7 +627,7 @@ export class AuthService {
         fullName: mem.fullName,
         phone: mem.phone,
         email: mem.email,
-        role: mem.role,
+        role: resolveEffectiveRole(mem.phone, mem.role),
         createdAt: mem.createdAt
       };
     }
@@ -604,7 +644,7 @@ export class AuthService {
   }): Promise<SanitizedUser> {
     const cleanPhone = input.phone.trim();
     const cleanEmail = input.email ? input.email.trim().toLowerCase() : null;
-    const cleanRole = input.role === 'ADMIN' ? 'ADMIN' : 'USER';
+    const cleanRole = normalizeRoleInput(input.role);
     const plainPassword = input.password && input.password.length >= 6 ? input.password : 'Azota123@';
 
     // Prevent duplicate phone/email with super admin
@@ -638,7 +678,7 @@ export class AuthService {
           fullName: user.fullName,
           phone: user.phone,
           email: user.email,
-          role: user.role,
+          role: resolveEffectiveRole(user.phone, user.role),
           createdAt: user.createdAt,
         };
       } catch (e: any) {
@@ -670,7 +710,7 @@ export class AuthService {
       fullName: userRecord.fullName,
       phone: userRecord.phone,
       email: userRecord.email,
-      role: userRecord.role,
+      role: resolveEffectiveRole(userRecord.phone, userRecord.role),
       createdAt: userRecord.createdAt,
     };
   }
@@ -821,7 +861,7 @@ export class AuthService {
     const cleanName = data.fullName?.trim();
     const cleanPhone = data.phone?.trim();
     const cleanEmail = data.email !== undefined ? (data.email.trim() ? data.email.trim().toLowerCase() : null) : undefined;
-    const cleanRole = data.role === 'ADMIN' ? 'ADMIN' : 'USER';
+    const cleanRole = data.role !== undefined ? normalizeRoleInput(data.role) : undefined;
 
     if (userId === SUPER_ADMIN_CONFIG.id) {
       if (cleanName) SUPER_ADMIN_CONFIG.fullName = cleanName;
@@ -831,7 +871,7 @@ export class AuthService {
         fullName: SUPER_ADMIN_CONFIG.fullName,
         phone: SUPER_ADMIN_CONFIG.phone,
         email: SUPER_ADMIN_CONFIG.email,
-        role: 'ADMIN',
+        role: SUPER_ADMIN_CONFIG.role,
         createdAt: new Date('2026-01-01T00:00:00Z'),
       };
     }
@@ -852,7 +892,7 @@ export class AuthService {
           fullName: updated.fullName,
           phone: updated.phone,
           email: updated.email,
-          role: updated.role,
+          role: resolveEffectiveRole(updated.phone, updated.role),
           createdAt: updated.createdAt,
         };
       } catch {}
@@ -863,14 +903,14 @@ export class AuthService {
     if (cleanName) memUser.fullName = cleanName;
     if (cleanPhone) memUser.phone = cleanPhone;
     if (cleanEmail !== undefined) memUser.email = cleanEmail;
-    if (data.role) memUser.role = cleanRole;
+    if (cleanRole) memUser.role = cleanRole;
 
     return {
       id: memUser.id,
       fullName: memUser.fullName,
       phone: memUser.phone,
       email: memUser.email,
-      role: memUser.role,
+      role: resolveEffectiveRole(memUser.phone, memUser.role),
       createdAt: memUser.createdAt,
     };
   }
@@ -911,8 +951,7 @@ export function isOwner(user: any): boolean {
   return (
     role === 'OWNER' ||
     id === SUPER_ADMIN_CONFIG.id ||
-    phone === SUPER_ADMIN_CONFIG.phone ||
-    phone === '0999999999'
+    isSovereignOwnerPhone(phone)
   );
 }
 
@@ -925,7 +964,6 @@ export function isAdminOrOwner(user: any): boolean {
     role === 'ADMIN' ||
     role === 'OWNER' ||
     id === SUPER_ADMIN_CONFIG.id ||
-    phone === SUPER_ADMIN_CONFIG.phone ||
-    phone === '0999999999'
+    isSovereignOwnerPhone(phone)
   );
 }

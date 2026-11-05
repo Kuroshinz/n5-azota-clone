@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma, isDatabaseConfigured } from '@/server/prisma';
-import { getAuthUser, getLocalUsers } from '@/server/authService';
+import { getAuthUser, getLocalUsers , isAdminOrOwner , isOwner } from '@/server/authService';
 import {
   listExams as listLocalExams,
   getSubmissions as getLocalSubmissions,
@@ -11,7 +11,7 @@ import {
 export async function GET(req: NextRequest) {
   try {
     const auth = getAuthUser(req);
-    if (!auth || (auth.role !== 'ADMIN' && auth.role !== 'OWNER')) {
+    if (!isAdminOrOwner(auth)) {
       return NextResponse.json({ success: false, error: 'Bạn không có quyền truy cập' }, { status: 403 });
     }
 
@@ -119,12 +119,12 @@ export async function GET(req: NextRequest) {
 export async function POST(req: NextRequest) {
   try {
     const auth = getAuthUser(req);
-    if (!auth || (auth.role !== 'ADMIN' && auth.role !== 'OWNER')) {
+    if (!isAdminOrOwner(auth)) {
       return NextResponse.json({ success: false, error: 'Bạn không có quyền truy cập' }, { status: 403 });
     }
 
     // Sovereign Authority Check: Only OWNER can execute system maintenance, backup restore, or purge
-    if (auth.role !== 'OWNER') {
+    if (!isOwner(auth)) {
       return NextResponse.json({
         success: false,
         error: 'Chỉ duy nhất Chủ sở hữu (OWNER) mới có toàn quyền thực hiện các thao tác bảo trì và khôi phục hệ thống'

@@ -40,7 +40,19 @@ import {
   Copy,
   Check,
   ExternalLink,
+  Search,
+  X,
 } from 'lucide-react';
+
+/** Lowercases and strips Vietnamese diacritics so "hoa hoc" matches "hóa học". */
+function normalizeSearchText(value: string): string {
+  return value
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/đ/g, 'd')
+    .replace(/Đ/g, 'D')
+    .toLowerCase();
+}
 
 export default function EditExamPage() {
   const params = useParams();
@@ -67,6 +79,7 @@ export default function EditExamPage() {
   const [normalizeToast, setNormalizeToast] = useState<string | null>(null);
   const [draggedIndex, setDraggedIndex] = useState<number | null>(null);
   const [dragOverIndex, setDragOverIndex] = useState<number | null>(null);
+  const [searchQuery, setSearchQuery] = useState('');
 
   // Load exam
   useEffect(() => {
@@ -268,7 +281,7 @@ export default function EditExamPage() {
       const indexed = imported.map((q, idx) => ({ ...q, id: startId + idx + 1 }));
       setQuestions([...questions, ...indexed]);
     }
-    setNormalizeToast(`?? n?p ${imported.length} c?u h?i m?i v?o ?? thi!`);
+    setNormalizeToast(`Đã nạp ${imported.length} câu hỏi mới vào đề thi!`);
     setTimeout(() => setNormalizeToast(null), 3000);
   };
 
@@ -402,6 +415,30 @@ export default function EditExamPage() {
   };
 
   const totalScore = questions.reduce((sum, q) => sum + (q.score || 0), 0);
+
+  // Live question search: matches content, options, sub-items, accepted answers and explanations.
+  // Diacritics are ignored, so typing "hoa hoc" also finds "hóa học".
+  const normalizedSearchQuery = normalizeSearchText(searchQuery.trim());
+  const filteredQuestionEntries = questions
+    .map((question, index) => ({ question, index }))
+    .filter(({ question }) => {
+      if (!normalizedSearchQuery) return true;
+      const haystack = normalizeSearchText(
+        [
+          question.content,
+          question.explanation || '',
+          ...(question.options || []).map((option) => `${option.key}. ${option.content}`),
+          ...(question.subItems || []).map((subItem) => `${subItem.key}) ${subItem.content}`),
+          ...(question.acceptedAnswers || []),
+          question.type === 'true_false'
+            ? 'đúng sai'
+            : question.type === 'short_answer'
+            ? 'trả lời ngắn'
+            : 'trắc nghiệm',
+        ].join(' ')
+      );
+      return haystack.includes(normalizedSearchQuery);
+    });
 
   if (isLoading || authLoading) {
     return (
@@ -763,7 +800,9 @@ export default function EditExamPage() {
         <div className="space-y-4">
           <div className="flex items-center justify-between">
             <h2 className="text-sm font-bold text-gray-900 uppercase tracking-wider">
-              Nội dung câu hỏi ({questions.length})
+              {normalizedSearchQuery
+                ? `Kết quả tìm kiếm (${filteredQuestionEntries.length}/${questions.length} câu)`
+                : `Nội dung câu hỏi (${questions.length})`}
             </h2>
             <div className="flex items-center gap-2">
               {questions.length > 0 && (
@@ -788,8 +827,40 @@ export default function EditExamPage() {
             </div>
           </div>
 
+          {/* Live Question Search */}
+          {questions.length > 0 && (
+            <div className="relative">
+              <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-gray-400" />
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Escape') setSearchQuery('');
+                }}
+                placeholder="Tìm câu hỏi: nhập vài chữ trong nội dung, đáp án hoặc lời giải..."
+                className="w-full rounded-xl border border-gray-200 bg-white py-2 pl-9 pr-28 text-xs font-medium text-gray-800 shadow-2xs focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500"
+              />
+              {searchQuery && (
+                <div className="absolute right-2 top-1.5 flex items-center gap-1.5">
+                  <span className="rounded-md bg-indigo-50 px-2 py-0.5 text-[10px] font-bold text-indigo-700">
+                    {filteredQuestionEntries.length}/{questions.length} câu
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setSearchQuery('')}
+                    className="rounded-md p-1 text-gray-400 hover:bg-gray-100 hover:text-gray-700"
+                    title="Xóa từ khóa tìm kiếm (Esc)"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
+
           {/* Quick Tip for Drag & Drop Reordering */}
-          {questions.length > 1 && (
+          {questions.length > 1 && !normalizedSearchQuery && (
             <div className="flex items-center gap-2 text-[11px] text-gray-600 bg-slate-50/80 px-3.5 py-2 rounded-xl border border-gray-200 shadow-2xs">
               <span className="font-bold text-indigo-600 shrink-0">💡 Mẹo sắp xếp:</span>
               <span>
@@ -798,10 +869,10 @@ export default function EditExamPage() {
             </div>
           )}
 
-          {questions.map((q, idx) => (
+          {filteredQuestionEntries.map(({ question: q, index: idx }) => (
             <React.Fragment key={q.id || idx}>
-              {/* Insertion Separator Between Questions */}
-              {idx > 0 && (
+              {/* Insertion Separator Between Questions (hidden while searching) */}
+              {idx > 0 && !normalizedSearchQuery && (
                 <div className="group relative my-3 flex items-center justify-center py-1">
                   <div className="absolute inset-0 flex items-center">
                     <div className="w-full border-t border-dashed border-gray-200 transition-colors group-hover:border-indigo-400" />
@@ -819,7 +890,7 @@ export default function EditExamPage() {
               )}
 
               <div
-                draggable={true}
+                draggable={!normalizedSearchQuery}
                 onDragStart={(e) => handleDragStart(e, idx)}
                 onDragOver={(e) => handleDragOver(e, idx)}
                 onDragLeave={() => { if (dragOverIndex === idx) setDragOverIndex(null); }}
@@ -843,6 +914,26 @@ export default function EditExamPage() {
               </div>
             </React.Fragment>
           ))}
+
+          {questions.length > 0 && normalizedSearchQuery && filteredQuestionEntries.length === 0 && (
+            <div className="rounded-2xl border-2 border-dashed border-gray-200 bg-white p-10 text-center">
+              <Search className="mx-auto mb-2 h-9 w-9 text-gray-300" />
+              <p className="text-sm font-semibold text-gray-700">
+                Không tìm thấy câu hỏi nào chứa “{searchQuery.trim()}”
+              </p>
+              <p className="mt-1 text-xs text-gray-400">
+                Thử từ khóa ngắn hơn, hoặc tìm theo nội dung đáp án / lời giải.
+              </p>
+              <button
+                type="button"
+                onClick={() => setSearchQuery('')}
+                className="mt-4 inline-flex items-center gap-1.5 rounded-xl border border-gray-200 bg-white px-4 py-2 text-xs font-semibold text-gray-600 hover:bg-gray-50 transition"
+              >
+                <X className="h-3.5 w-3.5" />
+                <span>Xóa từ khóa</span>
+              </button>
+            </div>
+          )}
 
           {questions.length === 0 && (
             <div className="rounded-2xl border-2 border-dashed border-gray-200 bg-white p-12 text-center">

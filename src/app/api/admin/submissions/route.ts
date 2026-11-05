@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma, isDatabaseConfigured } from '@/server/prisma';
-import { getAuthUser } from '@/server/authService';
+import { getAuthUser , isAdminOrOwner } from '@/server/authService';
 import { getSubmissions as getLocalSubmissions, deleteSubmission as deleteLocalSubmission, getExam as getLocalExam } from '@/storage/examStorage';
 
 /**
@@ -10,7 +10,7 @@ import { getSubmissions as getLocalSubmissions, deleteSubmission as deleteLocalS
 export async function GET(req: NextRequest) {
   try {
     const auth = getAuthUser(req);
-    if (!auth || (auth.role !== 'ADMIN' && auth.role !== 'OWNER')) {
+    if (!isAdminOrOwner(auth)) {
       return NextResponse.json(
         { success: false, error: 'Bạn không có quyền truy cập' },
         { status: 403 }
@@ -203,7 +203,7 @@ export async function GET(req: NextRequest) {
 export async function DELETE(req: NextRequest) {
   try {
     const auth = getAuthUser(req);
-    if (!auth || (auth.role !== 'ADMIN' && auth.role !== 'OWNER')) {
+    if (!isAdminOrOwner(auth)) {
       return NextResponse.json(
         { success: false, error: 'Bạn không có quyền thực hiện' },
         { status: 403 }

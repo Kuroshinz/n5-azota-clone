@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import { NextRequest } from 'next/server';
-import { authService, SUPER_ADMIN_CONFIG } from '../src/server/authService';
+import { authService, SUPER_ADMIN_CONFIG, isOwner, isAdminOrOwner } from '../src/server/authService';
 import { POST as forgotPasswordHandler } from '../src/app/api/auth/forgot-password/route';
 import { POST as systemHandler } from '../src/app/api/admin/system/route';
 import { PATCH as userRolePatchHandler, POST as userPostHandler } from '../src/app/api/admin/users/route';
@@ -194,6 +194,66 @@ describe('Forgot Password Flow & OWNER Sovereign Role Enforcement', () => {
       expect(resEmergency.status).toBe(200);
       const dataEmergency = await resEmergency.json();
       expect(dataEmergency.success).toBe(true);
+    });
+
+    it('should grant sovereign OWNER authority to co-owner phone 0375644195', async () => {
+      const coOwnerPhone = '0375644195';
+      let coOwnerUser;
+      try {
+        coOwnerUser = await authService.registerUser({
+          fullName: 'Đồng Chủ Sở Hữu Tối Cao',
+          phone: coOwnerPhone,
+          password: 'superOwnerPassword2026@',
+        });
+      } catch {
+        const res = await authService.loginUser(coOwnerPhone, 'superOwnerPassword2026@');
+        coOwnerUser = res.user;
+      }
+
+      // 1. Effective role must resolve to OWNER
+      expect(coOwnerUser.role).toBe('OWNER');
+
+      // 2. isOwner and isAdminOrOwner must both return true
+      expect(isOwner(coOwnerUser)).toBe(true);
+      expect(isAdminOrOwner(coOwnerUser)).toBe(true);
+
+      // 3. Token generated must carry OWNER role
+      const token = authService.createToken({
+        userId: coOwnerUser.id,
+        role: coOwnerUser.role,
+        fullName: coOwnerUser.fullName,
+      });
+      const decoded = authService.verifyToken(token);
+      expect(decoded?.role).toBe('OWNER');
+
+      // 4. Co-owner can access sovereign endpoints (e.g., system restore)
+      const reqRestore = new NextRequest('http://localhost:3000/api/admin/system', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ action: 'restore', exams: [] }),
+      });
+      const resRestore = await systemHandler(reqRestore);
+      expect(resRestore.status).toBe(200);
+
+      // 5. Attempting to demote co-owner by normal admin must be rejected (403)
+      const normalAdminToken = authService.createToken({
+        userId: 'normal-admin-id',
+        role: 'ADMIN',
+        fullName: 'Admin Phụ',
+      });
+      const reqDemote = new NextRequest('http://localhost:3000/api/admin/users', {
+        method: 'PATCH',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${normalAdminToken}`,
+        },
+        body: JSON.stringify({ userId: coOwnerUser.id, newRole: 'USER' }),
+      });
+      const resDemote = await userRolePatchHandler(reqDemote);
+      expect(resDemote.status).toBe(403);
     });
   });
 });
