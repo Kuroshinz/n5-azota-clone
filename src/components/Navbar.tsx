@@ -50,14 +50,14 @@ export const Navbar: React.FC<NavbarProps> = ({ examTitle, showLinks = true }) =
           <Link
             href="/"
             className="flex items-center gap-2 group transition"
-            title="Trang chủ N5Exam"
+            title="Trang chủ Zenox Exam"
           >
             <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-tr from-indigo-600 to-indigo-500 text-white shadow-md shadow-indigo-200 group-hover:scale-105 transition">
               <BookOpen className="h-5 w-5" />
             </div>
             <div>
               <span className="text-lg font-black tracking-tight text-indigo-900 group-hover:text-indigo-600 transition">
-                N5EXAM
+                ZENOX EXAM
               </span>
               <span className="hidden xs:inline-block ml-1 text-[10px] font-semibold uppercase tracking-wider text-indigo-500 bg-indigo-50 px-1.5 py-0.5 rounded-full border border-indigo-100">
                 GDPT 2018

@@ -1,4 +1,4 @@
-// N5Exam PWA Service Worker
+// Zenox Exam PWA Service Worker
 const CACHE_NAME = 'n5exam-pwa-v1';
 
 self.addEventListener('install', (event) => {

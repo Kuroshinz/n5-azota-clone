@@ -33,7 +33,7 @@ export default function ExamPrintPage() {
   const [showExplanations, setShowExplanations] = useState(false);
   const [includeAnswerSheet, setIncludeAnswerSheet] = useState(true);
   const [examCode, setExamCode] = useState('101');
-  const [schoolHeader, setSchoolHeader] = useState('BỘ GIÁO DỤC VÀ ĐÀO TẠO / HỆ THỐNG KHẢO THÍ N5EXAM');
+  const [schoolHeader, setSchoolHeader] = useState('BỘ GIÁO DỤC VÀ ĐÀO TẠO / HỆ THỐNG KHẢO THÍ ZENOX EXAM');
   const [fontSize, setFontSize] = useState<'sm' | 'base' | 'lg'>('base');
 
   const printAreaRef = useRef<HTMLDivElement>(null);
@@ -266,7 +266,7 @@ export default function ExamPrintPage() {
             <div className="grid grid-cols-12 gap-3 text-center">
               <div className="col-span-6 text-left">
                 <p className="font-bold uppercase tracking-wide text-xs">{schoolHeader}</p>
-                <p className="text-xs text-gray-700 font-semibold mt-0.5">HỆ THỐNG KHẢO THÍ CHUẨN N5EXAM</p>
+                <p className="text-xs text-gray-700 font-semibold mt-0.5">HỆ THỐNG KHẢO THÍ CHUẨN ZENOX EXAM</p>
                 <div className="mt-2 text-xs border border-gray-400 p-1.5 inline-block rounded">
                   <span className="font-bold">MÃ ĐỀ THI: {examCode}</span>
                 </div>

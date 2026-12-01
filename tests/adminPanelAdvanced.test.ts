@@ -16,6 +16,7 @@ describe('Admin Panel Advanced Features & Bulk Operations', () => {
       {
         id: 1,
         type: 'multiple_choice',
+        rawText: '1 + 1 = ?',
         content: '1 + 1 = ?',
         options: [{ key: 'A', content: '2' }],
         correctAnswer: 'A',
@@ -35,6 +36,7 @@ describe('Admin Panel Advanced Features & Bulk Operations', () => {
       {
         id: 1,
         type: 'multiple_choice',
+        rawText: '2 + 2 = ?',
         content: '2 + 2 = ?',
         options: [{ key: 'A', content: '4' }],
         correctAnswer: 'A',

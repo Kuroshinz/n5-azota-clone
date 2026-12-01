@@ -136,7 +136,7 @@ export default function ExamLeaderboardPage() {
                 Bảng Vàng Vinh Danh
                 <span className="text-xs font-bold px-2 py-0.5 rounded-md bg-amber-100 text-amber-800 border border-amber-200 flex items-center gap-1">
                   <Trophy className="w-3.5 h-3.5 text-amber-600" />
-                  N5Exam
+                  Zenox Exam
                 </span>
               </h1>
             </div>
@@ -183,14 +183,14 @@ export default function ExamLeaderboardPage() {
         {loading ? (
           <div className="py-20 flex flex-col items-center justify-center gap-3">
             <div className="w-10 h-10 border-4 border-indigo-600 border-t-transparent rounded-full animate-spin" />
-            <p className="text-xs font-semibold text-slate-500">Đang tải bảng xếp hạng N5Exam...</p>
+            <p className="text-xs font-semibold text-slate-500">Đang tải bảng xếp hạng Zenox Exam...</p>
           </div>
         ) : leaderboard.length === 0 ? (
           <div className="py-16 text-center bg-white rounded-2xl border border-slate-200 p-8 shadow-xs">
             <Trophy className="w-12 h-12 text-slate-300 mx-auto mb-3" />
             <h3 className="text-base font-bold text-slate-800">Chưa có thí sinh nào nộp bài</h3>
             <p className="text-xs text-slate-500 mt-1 mb-5">
-              Hãy là người đầu tiên chinh phục điểm 10 và ghi tên trên Bảng Vàng N5Exam!
+              Hãy là người đầu tiên chinh phục điểm 10 và ghi tên trên Bảng Vàng Zenox Exam!
             </p>
             <Link
               href={`/exam/${examId}`}
@@ -209,7 +209,7 @@ export default function ExamLeaderboardPage() {
                   Top Xuất Sắc Nhất
                 </span>
                 <h3 className="text-lg sm:text-xl font-black mt-2 text-white">
-                  Ngôi Đền Danh Vọng N5Exam
+                  Ngôi Đền Danh Vọng Zenox Exam
                 </h3>
               </div>
 

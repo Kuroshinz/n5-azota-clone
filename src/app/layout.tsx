@@ -4,13 +4,13 @@ import { Providers } from '@/components/Providers';
 import { PwaInstallPrompt } from '@/components/PwaInstallPrompt';
 
 export const metadata: Metadata = {
-  title: 'N5Exam - Nền tảng Khảo thí & Luyện thi Trực tuyến GDPT 2018',
+  title: 'Zenox Exam - Nền tảng Khảo thí & Luyện thi Trực tuyến GDPT 2018',
   description: 'Hệ thống giám sát thi trực tuyến, nhận diện toán học KaTeX và chấm thi tự động.',
   manifest: '/manifest.json',
   appleWebApp: {
     capable: true,
     statusBarStyle: 'default',
-    title: 'N5Exam',
+    title: 'Zenox Exam',
   },
   icons: {
     icon: '/icons/icon-192.png',

@@ -544,7 +544,7 @@ export default function ExamTakingPage() {
               </div>
 
               <div className="flex items-center justify-between text-xs text-gray-500 pt-0.5">
-                <span>Đã có tài khoản N5Exam?</span>
+                <span>Đã có tài khoản Zenox Exam?</span>
                 <Link
                   href={`/login?redirect=/exam/${exam.id}`}
                   className="font-semibold text-indigo-600 hover:text-indigo-800 transition underline underline-offset-2 flex items-center gap-1"

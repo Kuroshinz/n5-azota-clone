@@ -1,4 +1,6 @@
 import { describe, it, expect, beforeEach } from 'vitest';
+import { NextRequest } from 'next/server';
+import { GET as getExamHandler } from '../src/app/api/exams/[id]/route';
 import { examService } from '../src/server/examService';
 import { prisma } from '../src/server/prisma';
 
@@ -41,6 +43,22 @@ D. 4
     expect(found).not.toBeNull();
     expect(found?.id).toBe(exam.id);
     expect(found?.title).toBe(exam.title);
+  });
+
+  it('keeps listening audio available in the student exam view', async () => {
+    const exam = await examService.createExamFromText(sampleExamText);
+    const audioUrl = 'https://example.com/listening.mp3';
+    exam.questions[0].audioUrl = audioUrl;
+    exam.questions[0].audioPlayLimit = 2;
+    await examService.saveExam(exam);
+
+    const request = new NextRequest('http://localhost:3000/api/exams/' + exam.id);
+    const response = await getExamHandler(request, { params: { id: exam.id } });
+    expect(response.status).toBe(200);
+    const data = await response.json();
+    expect(data.exam.questions[0]).toMatchObject({ audioUrl, audioPlayLimit: 2 });
+    expect(data.exam.questions[0]).not.toHaveProperty('correctAnswer');
+    expect(data.exam.questions[1]).not.toHaveProperty('audioUrl');
   });
 
   it('handles student submission, scoring, and proctoring telemetry', async () => {

@@ -15,6 +15,7 @@ describe('N5Exam Leaderboard & Admin Capabilities', () => {
       {
         id: 1,
         type: 'multiple_choice',
+        rawText: 'Nghiệm của phương trình $2^x = 8$ là:',
         content: 'Nghiệm của phương trình $2^x = 8$ là:',
         options: [
           { key: 'A', content: '$x = 3$' },
@@ -26,7 +27,9 @@ describe('N5Exam Leaderboard & Admin Capabilities', () => {
       {
         id: 2,
         type: 'short_answer',
+        rawText: 'Tìm số nguyên dương nhỏ nhất.',
         content: 'Tìm số nguyên dương nhỏ nhất.',
+        options: [],
         acceptedAnswers: ['1'],
         score: 5.0,
       },
@@ -48,7 +51,7 @@ describe('N5Exam Leaderboard & Admin Capabilities', () => {
       studentName: 'Học sinh Hạng 2',
       studentPhone: '0911000002',
       answers: { 1: 'A' }, // 5.0 đ
-      proctoringViolations: [],
+      proctoringReport: { outScreenCount: 0, fullscreenExitCount: 0, totalOutDurationSeconds: 0, events: [] },
     });
 
     await examService.submitExam({
@@ -56,7 +59,7 @@ describe('N5Exam Leaderboard & Admin Capabilities', () => {
       studentName: 'Học sinh Hạng 1',
       studentPhone: '0911000001',
       answers: { 1: 'A', 2: '1' }, // 10.0 đ
-      proctoringViolations: [],
+      proctoringReport: { outScreenCount: 0, fullscreenExitCount: 0, totalOutDurationSeconds: 0, events: [] },
     });
 
     await examService.submitExam({
@@ -64,7 +67,7 @@ describe('N5Exam Leaderboard & Admin Capabilities', () => {
       studentName: 'Học sinh Hạng 3',
       studentPhone: '0911000003',
       answers: {}, // 0 đ
-      proctoringViolations: [],
+      proctoringReport: { outScreenCount: 0, fullscreenExitCount: 0, totalOutDurationSeconds: 0, events: [] },
     });
 
     const subs = await examService.getSubmissions(sampleExam.id);
@@ -85,7 +88,7 @@ describe('N5Exam Leaderboard & Admin Capabilities', () => {
       studentName: 'Nguyễn Văn Bảo Mật',
       studentPhone: '0988776655',
       answers: { 1: 'A' },
-      proctoringViolations: [],
+      proctoringReport: { outScreenCount: 0, fullscreenExitCount: 0, totalOutDurationSeconds: 0, events: [] },
     });
 
     const subs = await examService.getSubmissions(sampleExam.id);

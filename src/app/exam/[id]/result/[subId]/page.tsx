@@ -894,7 +894,7 @@ export default function ExamResultPage() {
             </div>
 
             <div className="text-[11px] font-black uppercase tracking-widest text-amber-600">
-              N5EXAM EDUCATION CERTIFICATION
+              ZENOX EXAM EDUCATION CERTIFICATION
             </div>
             <h2 className="text-2xl sm:text-3xl font-black text-slate-900 tracking-tight mt-1 font-serif">
               GIẤY CHỨNG NHẬN HOÀN THÀNH
@@ -906,7 +906,7 @@ export default function ExamResultPage() {
             <div className="my-6 border-y border-amber-200/60 py-5 bg-gradient-to-r from-amber-50/20 via-amber-50/70 to-amber-50/20 rounded-2xl">
               <p className="text-xs font-semibold text-slate-600">Trân trọng vinh danh thí sinh:</p>
               <h3 className="text-2xl font-black text-indigo-950 mt-1 tracking-tight">
-                {submission.studentName || 'Thí sinh N5Exam'}
+                {submission.studentName || 'Thí sinh Zenox Exam'}
               </h3>
               <p className="text-xs text-slate-600 mt-2">
                 Đã hoàn thành bài kiểm tra trực tuyến:{' '}

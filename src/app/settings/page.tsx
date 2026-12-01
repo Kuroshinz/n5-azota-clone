@@ -372,7 +372,7 @@ export default function SettingsPage() {
                       />
                     </div>
                     <p className="text-[11px] text-slate-400 mt-1">
-                      Số điện thoại là mã định danh chính cho tài khoản N5Exam của bạn.
+                      Số điện thoại là mã định danh chính cho tài khoản Zenox Exam của bạn.
                     </p>
                   </div>
 
@@ -387,7 +387,7 @@ export default function SettingsPage() {
                         type="email"
                         value={email}
                         onChange={(e) => setEmail(e.target.value)}
-                        placeholder="example@n5exam.vn"
+                        placeholder="name@example.com"
                         className="w-full pl-10 pr-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm font-medium text-slate-900 focus:bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-600 transition"
                       />
                     </div>
@@ -578,7 +578,7 @@ export default function SettingsPage() {
                     Quản lý phiên làm việc & Đăng xuất
                   </h2>
                   <p className="text-xs text-slate-500 mt-1">
-                    Theo dõi trạng thái thiết bị và đăng xuất an toàn khỏi hệ thống N5Exam.
+                    Theo dõi trạng thái thiết bị và đăng xuất an toàn khỏi hệ thống Zenox Exam.
                   </p>
                 </div>
 

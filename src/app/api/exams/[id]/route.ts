@@ -37,6 +37,8 @@ export async function GET(
           content: q.content,
           score: q.score,
           options: q.options || [],
+          audioUrl: q.audioUrl,
+          audioPlayLimit: q.audioPlayLimit,
         };
 
         // For True/False subItems: strip correctAnswer

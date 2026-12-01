@@ -54,6 +54,8 @@ export default function AdminDashboardPage() {
 
   const [activeTab, setActiveTab] = useState<TabType>('overview');
   const [loading, setLoading] = useState(false);
+  const [statsError, setStatsError] = useState<string | null>(null);
+  const [statsReady, setStatsReady] = useState(false);
 
   // Overview Stats State
   const [stats, setStats] = useState({
@@ -179,11 +181,15 @@ export default function AdminDashboardPage() {
       if (data.success) {
         setStats(data.stats);
         setRecentData(data.recent);
+        setStatsError(null);
+        setStatsReady(true);
       } else {
-        showToast(data.error || 'Lỗi tải thống kê', 'error');
+        setStatsError(data.error || 'Không tải được thống kê.');
+        setStatsReady(false);
       }
     } catch {
-      showToast('Lỗi kết nối máy chủ', 'error');
+      setStatsError('Không kết nối được máy chủ để tải thống kê.');
+      setStatsReady(false);
     } finally {
       setLoading(false);
     }
@@ -201,9 +207,6 @@ export default function AdminDashboardPage() {
       const data = await res.json();
       if (data.success) {
         setUsersList(data.users);
-        if (!userSearch && !userRoleFilter) {
-          setStats(prev => ({ ...prev, totalUsers: Math.max(prev.totalUsers, data.users.length) }));
-        }
       }
     } catch {
       showToast('Lỗi tải danh sách người dùng', 'error');
@@ -224,9 +227,6 @@ export default function AdminDashboardPage() {
       const data = await res.json();
       if (data.success) {
         setExamsList(data.exams);
-        if (!examSearch && !examVisibilityFilter) {
-          setStats(prev => ({ ...prev, totalExams: Math.max(prev.totalExams, data.exams.length) }));
-        }
       }
     } catch {
       showToast('Lỗi tải danh sách đề thi', 'error');
@@ -247,9 +247,6 @@ export default function AdminDashboardPage() {
       const data = await res.json();
       if (data.success) {
         setSubmissionsList(data.submissions);
-        if (!submissionSearch && !violationsOnly) {
-          setStats(prev => ({ ...prev, totalSubmissions: Math.max(prev.totalSubmissions, data.submissions.length) }));
-        }
       }
     } catch {
       showToast('Lỗi tải danh sách bài làm', 'error');
@@ -918,7 +915,7 @@ export default function AdminDashboardPage() {
         const url = URL.createObjectURL(blob);
         const link = document.createElement('a');
         link.href = url;
-        link.download = `N5Exam_System_Backup_${new Date().toISOString().slice(0, 10)}.json`;
+        link.download = `Zenox_Exam_System_Backup_${new Date().toISOString().slice(0, 10)}.json`;
         link.click();
         URL.revokeObjectURL(url);
         showToast('Đã tải xuống bản sao lưu toàn bộ hệ thống (JSON)');
@@ -1038,6 +1035,12 @@ export default function AdminDashboardPage() {
 
       {/* Main Admin Content */}
       <main className="mx-auto max-w-7xl px-3 sm:px-6 pt-6">
+        {statsError && (
+          <div role="alert" className="mb-4 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-950">
+            <p className="font-semibold">Chưa xác minh được dữ liệu hệ thống</p>
+            <p>{statsError} Các danh sách có thể đang hiển thị dữ liệu tạm. Trạng thái này chưa cho biết dữ liệu cũ đã bị xóa.</p>
+          </div>
+        )}
         {/* Navigation Tabs (5 Tabs) */}
         <div className="mb-6 flex items-center gap-2 overflow-x-auto border-b border-gray-200 pb-3 -mx-3 px-3 sm:mx-0 sm:px-0 scrollbar-none">
           <button
@@ -1063,7 +1066,7 @@ export default function AdminDashboardPage() {
             }`}
           >
             <Users className="h-4 w-4" />
-            <span>Người dùng ({Math.max(stats.totalUsers, usersList.length)})</span>
+            <span>Người dùng{statsReady && ` (${stats.totalUsers})`}</span>
           </button>
 
           <button
@@ -1076,7 +1079,7 @@ export default function AdminDashboardPage() {
             }`}
           >
             <FileText className="h-4 w-4" />
-            <span>Đề thi ({Math.max(stats.totalExams, examsList.length)})</span>
+            <span>Đề thi{statsReady && ` (${stats.totalExams})`}</span>
           </button>
 
           <button
@@ -1089,8 +1092,8 @@ export default function AdminDashboardPage() {
             }`}
           >
             <CheckSquare className="h-4 w-4" />
-            <span>Bài nộp ({Math.max(stats.totalSubmissions, submissionsList.length)})</span>
-            {stats.violationCount > 0 && (
+            <span>Bài nộp{statsReady && ` (${stats.totalSubmissions})`}</span>
+            {statsReady && stats.violationCount > 0 && (
               <span className="rounded-full bg-rose-500 text-white px-1.5 py-0.2 text-[10px]">
                 {stats.violationCount}
               </span>
@@ -1114,7 +1117,7 @@ export default function AdminDashboardPage() {
         </div>
 
         {/* TAB 1: OVERVIEW */}
-        {activeTab === 'overview' && (
+        {activeTab === 'overview' && statsReady && (
           <div className="space-y-6">
             {/* Top 4 KPI Metrics */}
             <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
@@ -2447,7 +2450,7 @@ export default function AdminDashboardPage() {
                 </label>
                 <input
                   type="text"
-                  placeholder="Mặc định nếu trống: N5Exam123@"
+                  placeholder="Nhập mật khẩu ban đầu (tùy chọn)"
                   value={newUserData.password}
                   onChange={(e) => setNewUserData({ ...newUserData, password: e.target.value })}
                   className="w-full px-3.5 py-2 bg-slate-50 border border-gray-200 rounded-xl text-xs font-medium focus:bg-white focus:outline-none focus:ring-2 focus:ring-purple-500/20"
@@ -2974,7 +2977,7 @@ export default function AdminDashboardPage() {
                     className="w-full px-3.5 py-2 bg-slate-50 border border-gray-200 rounded-xl text-xs font-medium focus:outline-none"
                   >
                     <option value={1}>1 lần (Nghiêm ngặt)</option>
-                    <option value={3}>3 lần (Tiêu chuẩn N5Exam)</option>
+                    <option value={3}>3 lần (Tiêu chuẩn Zenox Exam)</option>
                     <option value={5}>5 lần (Linh hoạt)</option>
                     <option value={0}>Không thu bài</option>
                   </select>
@@ -3190,7 +3193,7 @@ export default function AdminDashboardPage() {
 
             <div className="space-y-4">
               <p className="text-xs text-gray-600 leading-relaxed">
-                Tải lên tệp JSON sao lưu đã xuất từ hệ thống N5Exam. Dữ liệu các đề thi, tài khoản người dùng và bài làm sẽ được khôi phục nguyên vẹn.
+                Tải lên tệp JSON sao lưu đã xuất từ hệ thống Zenox Exam. Dữ liệu các đề thi, tài khoản người dùng và bài làm sẽ được khôi phục nguyên vẹn.
               </p>
 
               <div className="border-2 border-dashed border-purple-200 bg-purple-50/40 rounded-2xl p-6 text-center hover:bg-purple-50 transition cursor-pointer">
@@ -3207,7 +3210,7 @@ export default function AdminDashboardPage() {
                     Click để chọn tệp sao lưu (.json)
                   </span>
                   <span className="text-[11px] text-purple-600 mt-1 block">
-                    Hỗ trợ tệp export JSON của N5Exam
+                    Hỗ trợ tệp export JSON của Zenox Exam
                   </span>
                 </label>
               </div>

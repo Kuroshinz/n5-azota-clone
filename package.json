@@ -1,10 +1,10 @@
 {
-  "name": "azota-clone",
+  "name": "zenox-exam",
   "version": "0.1.0",
   "private": true,
   "scripts": {
     "dev": "next dev",
-    "build": "node scripts/db-sync.js && prisma generate && next build",
+    "build": "prisma generate && next build",
     "start": "next start",
     "test": "vitest run",
     "test:watch": "vitest",

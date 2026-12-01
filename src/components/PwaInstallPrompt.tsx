@@ -59,7 +59,7 @@ export function PwaInstallPrompt() {
     // 7. Global custom event to open manual install prompt
     const handleManualOpen = () => {
       if (checkStandalone()) {
-        alert('Ứng dụng N5Exam đã được cài đặt và đang chạy ở chế độ app!');
+        alert('Ứng dụng Zenox Exam đã được cài đặt và đang chạy ở chế độ app!');
         return;
       }
       if (isAppleDevice) {
@@ -124,7 +124,7 @@ export function PwaInstallPrompt() {
               </div>
               <div className="flex-1 min-w-0">
                 <div className="flex items-center gap-1.5">
-                  <h4 className="font-bold text-sm text-slate-900 truncate">Cài đặt Ứng dụng N5Exam</h4>
+                  <h4 className="font-bold text-sm text-slate-900 truncate">Cài đặt Ứng dụng Zenox Exam</h4>
                   <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded text-[10px] font-semibold bg-indigo-50 text-indigo-700 border border-indigo-100">
                     <Sparkles className="w-3 h-3 text-indigo-600" /> App
                   </span>
@@ -222,7 +222,7 @@ export function PwaInstallPrompt() {
                     Nhấn "Thêm" (Add) ở góc trên bên phải
                   </p>
                   <p className="mt-0.5 text-slate-600">
-                    Biểu tượng ứng dụng <strong>N5Exam</strong> sẽ xuất hiện trực tiếp trên màn hình chính của bạn.
+                    Biểu tượng ứng dụng <strong>Zenox Exam</strong> sẽ xuất hiện trực tiếp trên màn hình chính của bạn.
                   </p>
                 </div>
               </div>

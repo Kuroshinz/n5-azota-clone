@@ -13,10 +13,12 @@ describe('PWA Manifest & Configuration', () => {
     const content = fs.readFileSync(manifestPath, 'utf8');
     const manifest = JSON.parse(content);
 
-    expect(manifest.name).toBe('N5Exam - Nền tảng Khảo thí & Luyện thi Trực tuyến');
-    expect(manifest.short_name).toBe('N5Exam');
+    expect(manifest.name).toBe('Zenox Exam - Nền tảng Khảo thí & Luyện thi Trực tuyến');
+    expect(manifest.short_name).toBe('Zenox Exam');
     expect(manifest.display).toBe('standalone');
     expect(manifest.start_url).toBe('/');
+    expect(manifest.id).toBe('/');
+    expect(manifest.scope).toBe('/');
     expect(manifest.theme_color).toBe('#4f46e5');
     expect(Array.isArray(manifest.icons)).toBe(true);
     expect(manifest.icons.length).toBeGreaterThanOrEqual(2);

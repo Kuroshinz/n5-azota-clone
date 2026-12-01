@@ -153,7 +153,7 @@ export default function ForgotPasswordPage() {
               Khôi phục mật khẩu
             </h1>
             <p className="text-xs text-slate-500 mt-1">
-              Lấy lại quyền truy cập tài khoản N5Exam nhanh chóng và bảo mật
+              Lấy lại quyền truy cập tài khoản Zenox Exam nhanh chóng và bảo mật
             </p>
 
             {/* Stepper Dots */}

@@ -1,5 +1,5 @@
 /**
- * Global Omnibar Search Helper for N5Exam Admin Dashboard
+ * Global Omnibar Search Helper for Zenox Exam Admin Dashboard
  */
 
 export interface OmnibarUser {
