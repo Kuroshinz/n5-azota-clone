@@ -43,26 +43,17 @@ export const Navbar: React.FC<NavbarProps> = ({ examTitle, showLinks = true }) =
   }, []);
 
   return (
-    <nav className="sticky top-0 z-30 border-b border-gray-200 bg-white/95 backdrop-blur shadow-sm">
-      <div className="mx-auto flex max-w-7xl items-center justify-between px-3 sm:px-6 py-2 sm:py-2.5">
+    <nav className="zenox-navigation sticky top-0 z-30">
+      <div className="zenox-navigation-inner mx-auto flex max-w-7xl items-center justify-between px-4 sm:px-6">
         {/* Left: Brand & Home */}
         <div className="flex items-center gap-4">
           <Link
             href="/"
-            className="flex items-center gap-2 group transition"
+            className="flex shrink-0 items-center gap-2.5"
             title="Trang chủ Zenox Exam"
           >
-            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-tr from-indigo-600 to-indigo-500 text-white shadow-md shadow-indigo-200 group-hover:scale-105 transition">
-              <BookOpen className="h-5 w-5" />
-            </div>
-            <div>
-              <span className="text-lg font-black tracking-tight text-indigo-900 group-hover:text-indigo-600 transition">
-                ZENOX EXAM
-              </span>
-              <span className="hidden xs:inline-block ml-1 text-[10px] font-semibold uppercase tracking-wider text-indigo-500 bg-indigo-50 px-1.5 py-0.5 rounded-full border border-indigo-100">
-                GDPT 2018
-              </span>
-            </div>
+            <span className="zenox-brand-icon"><BookOpen size={20} aria-hidden="true" /></span>
+            <span className="zenox-brand">Zenox<span> Exam</span></span>
           </Link>
 
           {examTitle && (
@@ -74,12 +65,12 @@ export const Navbar: React.FC<NavbarProps> = ({ examTitle, showLinks = true }) =
 
         {/* Right: Quick Navigation & User Profile */}
         {showLinks && (
-          <div className="flex items-center gap-2 sm:gap-3">
+          <div className="flex min-w-0 items-center gap-2 sm:gap-3">
             <Link
               href="/"
-              className={`flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-semibold transition ${
+              className={`hidden items-center gap-1.5 rounded-xl px-3 py-2 text-sm md:flex font-semibold transition ${
                 pathname === '/'
-                  ? 'bg-indigo-50 text-indigo-700'
+                  ? 'bg-emerald-50 text-emerald-900'
                   : 'text-gray-600 hover:bg-gray-100 hover:text-gray-900'
               }`}
             >
@@ -89,9 +80,9 @@ export const Navbar: React.FC<NavbarProps> = ({ examTitle, showLinks = true }) =
 
             <Link
               href="/teacher/exams"
-              className={`flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-semibold transition ${
+              className={`hidden items-center gap-1.5 rounded-xl px-3 py-2 text-sm md:flex font-semibold transition ${
                 pathname.startsWith('/teacher/exams')
-                  ? 'bg-indigo-50 text-indigo-700'
+                  ? 'bg-emerald-50 text-emerald-900'
                   : 'text-gray-600 hover:bg-gray-100 hover:text-gray-900'
               }`}
             >
@@ -101,7 +92,7 @@ export const Navbar: React.FC<NavbarProps> = ({ examTitle, showLinks = true }) =
 
             <Link
               href="/teacher/create"
-              className="flex items-center gap-1.5 rounded-xl bg-indigo-600 px-3.5 py-1.5 text-xs font-bold text-white shadow-md shadow-indigo-100 hover:bg-indigo-700 active:scale-95 transition"
+              className="zenox-primary hidden items-center gap-1.5 rounded-xl px-3.5 py-2 text-sm font-semibold md:flex"
             >
               <PlusCircle className="h-4 w-4" />
               <span className="hidden sm:inline">Tạo đề mới</span>
@@ -110,10 +101,10 @@ export const Navbar: React.FC<NavbarProps> = ({ examTitle, showLinks = true }) =
             {(user?.role === 'ADMIN' || user?.role === 'OWNER') && (
               <Link
                 href="/admin"
-                className={`flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold transition shadow-xs ${
+                className={`hidden items-center gap-1.5 rounded-xl px-3 py-2 text-sm md:flex font-bold transition shadow-xs ${
                   pathname.startsWith('/admin')
-                    ? 'bg-purple-600 text-white shadow-purple-200'
-                    : 'bg-purple-50 text-purple-700 hover:bg-purple-100 border border-purple-200'
+                    ? 'bg-emerald-50 text-emerald-900'
+                    : 'text-slate-600 hover:bg-slate-100'
                 }`}
               >
                 <ShieldAlert className="h-3.5 w-3.5 text-current" />
@@ -132,11 +123,12 @@ export const Navbar: React.FC<NavbarProps> = ({ examTitle, showLinks = true }) =
                     onClick={() => setDropdownOpen(!dropdownOpen)}
                     className="flex items-center gap-1.5 bg-gray-50 hover:bg-gray-100 border border-gray-200/90 rounded-xl px-2.5 py-1 transition cursor-pointer select-none"
                     title="Menu tài khoản"
+                    aria-expanded={dropdownOpen}
                   >
                     <div className="flex h-6 w-6 items-center justify-center rounded-lg bg-indigo-600 text-white font-black text-xs uppercase shadow-xs">
                       {user.fullName.charAt(0)}
                     </div>
-                    <span className="text-xs font-bold text-gray-800 max-w-[80px] sm:max-w-[130px] truncate">
+                    <span className="hidden text-xs font-bold text-gray-800 sm:block sm:max-w-[130px] truncate">
                       {user.fullName}
                     </span>
                     <ChevronDown className={`h-3.5 w-3.5 text-gray-400 transition-transform ${dropdownOpen ? 'rotate-180' : ''}`} />
@@ -263,12 +255,12 @@ export const Navbar: React.FC<NavbarProps> = ({ examTitle, showLinks = true }) =
       </div>
       {/* Mobile Bottom Navigation Bar (Fixed bottom for mobile web app experience) */}
       {showLinks && (
-        <div className="fixed bottom-0 left-0 right-0 z-40 md:hidden bg-white/95 backdrop-blur-md border-t border-gray-200 shadow-xl px-2 py-1.5 flex items-center justify-around select-none">
+        <div className="zenox-mobile-navigation fixed bottom-0 left-0 right-0 z-40 flex items-center justify-around px-2 md:hidden">
           <Link
             href="/"
             className={`flex flex-col items-center gap-0.5 py-1 px-2.5 rounded-xl transition ${
               pathname === '/'
-                ? 'text-indigo-600 font-bold'
+                ? 'text-emerald-800 font-bold'
                 : 'text-gray-500 hover:text-gray-900 font-medium'
             }`}
           >
@@ -280,7 +272,7 @@ export const Navbar: React.FC<NavbarProps> = ({ examTitle, showLinks = true }) =
             href="/teacher/exams"
             className={`flex flex-col items-center gap-0.5 py-1 px-2.5 rounded-xl transition ${
               pathname.startsWith('/teacher/exams')
-                ? 'text-indigo-600 font-bold'
+                ? 'text-emerald-800 font-bold'
                 : 'text-gray-500 hover:text-gray-900 font-medium'
             }`}
           >
@@ -290,7 +282,7 @@ export const Navbar: React.FC<NavbarProps> = ({ examTitle, showLinks = true }) =
 
           <Link
             href="/teacher/create"
-            className="flex flex-col items-center gap-0.5 py-1 px-3.5 -mt-3.5 rounded-2xl bg-gradient-to-tr from-indigo-600 to-purple-600 text-white shadow-md shadow-indigo-300 active:scale-95 transition"
+            className="flex flex-col items-center gap-0.5 py-1 px-3.5 -mt-3.5 rounded-2xl zenox-primary active:scale-95 transition"
           >
             <PlusCircle className="h-5 w-5" />
             <span className="text-[10px] font-bold">Tạo đề</span>
@@ -301,7 +293,7 @@ export const Navbar: React.FC<NavbarProps> = ({ examTitle, showLinks = true }) =
               href="/admin"
               className={`flex flex-col items-center gap-0.5 py-1 px-2.5 rounded-xl transition ${
                 pathname.startsWith('/admin')
-                  ? 'text-purple-600 font-bold'
+                  ? 'text-emerald-800 font-bold'
                   : 'text-gray-500 hover:text-gray-900 font-medium'
               }`}
             >
@@ -313,7 +305,7 @@ export const Navbar: React.FC<NavbarProps> = ({ examTitle, showLinks = true }) =
               href="/settings"
               className={`flex flex-col items-center gap-0.5 py-1 px-2.5 rounded-xl transition ${
                 pathname === '/settings'
-                  ? 'text-indigo-600 font-bold'
+                  ? 'text-emerald-800 font-bold'
                   : 'text-gray-500 hover:text-gray-900 font-medium'
               }`}
             >

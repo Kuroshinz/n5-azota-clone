@@ -12,32 +12,20 @@ import {
   Clock,
   HelpCircle,
   Play,
-  CheckCircle2,
-  AlertCircle,
   Copy,
-  ExternalLink,
   Shield,
-  Shuffle,
-  Sparkles,
   ArrowRight,
-  GraduationCap,
   History,
   Check,
-  Filter,
-  FileText,
   RotateCcw,
   Eye,
-  Award,
   Trophy,
   Calendar,
-  Layers,
   ArrowUpRight,
-  PlusCircle,
   Globe,
   Lock,
   Edit3,
   Users,
-  User,
   Plus,
 } from 'lucide-react';
 
@@ -127,108 +115,51 @@ export default function StudentDashboardPage() {
   };
 
   return (
-    <div className="min-h-screen bg-slate-100 text-slate-800 pb-20">
+    <div className="zenox-workspace min-h-screen pb-24">
       {/* Universal Top Navigation */}
       <Navbar />
 
-      {/* Hero Banner with Quick Code Entry */}
-      <div className="border-b border-indigo-100/80 bg-gradient-to-r from-indigo-900 via-indigo-800 to-indigo-950 text-white py-10 px-4 sm:px-6 shadow-md">
-        <div className="mx-auto max-w-6xl">
-          <div className="grid grid-cols-1 md:grid-cols-12 gap-8 items-center">
-            {/* Left Column: Heading & Info */}
-            <div className="md:col-span-7 space-y-3">
-              <div className="inline-flex items-center gap-2 rounded-full bg-indigo-700/60 border border-indigo-500/40 px-3 py-1 text-xs font-semibold text-indigo-200">
-                <Sparkles className="h-3.5 w-3.5 text-indigo-300" />
-                <span>Nền tảng Khảo thí & Luyện thi Trực tuyến Chuẩn GDPT 2018</span>
-              </div>
-              <h1 className="text-2xl sm:text-3xl lg:text-4xl font-black tracking-tight leading-tight">
-                {user ? `Xin chào, ${user.fullName}!` : 'Không gian làm bài thi & Kiểm tra'}
-                <br />
-                <span className="text-indigo-300 font-semibold text-xl sm:text-2xl">
-                  Bảo mật tài khoản - Phân quyền riêng biệt
-                </span>
-              </h1>
-              <p className="text-xs sm:text-sm text-indigo-200/90 leading-relaxed max-w-xl">
-                Tự do tạo đề thi của riêng bạn, chia sẻ công khai cho học sinh làm bài hoặc dán mã đề từ người khác để vào thi ngay lập tức.
-              </p>
-            </div>
-
-            {/* Right Column: Direct Exam Code Input Box */}
-            <div className="md:col-span-5">
-              <div className="rounded-2xl bg-white/10 p-5 backdrop-blur-md border border-white/20 shadow-xl">
-                <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-indigo-200 mb-2">
-                  <Play className="h-3.5 w-3.5 text-amber-300 fill-amber-300" />
-                  <span>Vào phòng thi nhanh bằng mã đề hoặc link</span>
-                </div>
-                <form onSubmit={handleEnterCode} className="space-y-3">
-                  <div className="relative">
-                    <input
-                      type="text"
-                      placeholder="Dán mã đề hoặc link đề thi..."
-                      value={examCodeInput}
-                      onChange={(e) => setExamCodeInput(e.target.value)}
-                      className="w-full rounded-xl border border-white/30 bg-white/95 px-3.5 py-2.5 text-xs sm:text-sm font-semibold text-gray-900 placeholder:text-gray-400 focus:bg-white focus:outline-none focus:ring-2 focus:ring-amber-400 shadow-inner"
-                    />
-                  </div>
-                  <button
-                    type="submit"
-                    className="w-full flex items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-amber-500 to-amber-600 px-4 py-2.5 text-xs font-bold text-white shadow-md hover:from-amber-600 hover:to-amber-700 active:scale-98 transition cursor-pointer"
-                  >
-                    <span>Vào làm bài ngay</span>
-                    <ArrowRight className="h-4 w-4" />
-                  </button>
-                </form>
-                <p className="text-[11px] text-indigo-200/80 mt-2 text-center">
-                  Dán link phòng thi do người khác chia sẻ để làm bài
-                </p>
-              </div>
-            </div>
-          </div>
+      <header className="zenox-home-hero">
+        <div className="zenox-home-intro">
+          {user && <p className="zenox-greeting">Xin chào, {user.fullName}</p>}
+          <h1>Không gian thi<br className="hidden sm:block" /> và luyện đề</h1>
+          <p>Tạo đề, chia sẻ phòng thi và xem lại kết quả trong cùng một nơi.</p>
+          <Link href="/teacher/create" className="zenox-hero-link">
+            <Plus size={18} aria-hidden="true" /> Tạo đề thi <ArrowUpRight size={16} aria-hidden="true" />
+          </Link>
         </div>
-      </div>
+        <form onSubmit={handleEnterCode} className="zenox-join-card">
+          <span className="zenox-feature-icon"><BookOpen size={22} aria-hidden="true" /></span>
+          <h2>Vào phòng thi</h2>
+          <label htmlFor="exam-code">Mã đề hoặc liên kết được chia sẻ</label>
+          <input
+            id="exam-code"
+            type="text"
+            placeholder="Nhập mã đề hoặc dán liên kết"
+            value={examCodeInput}
+            onChange={(event) => setExamCodeInput(event.target.value)}
+            autoComplete="off"
+            required
+          />
+          <button type="submit" className="zenox-join-button">
+            Vào làm bài <ArrowRight size={18} aria-hidden="true" />
+          </button>
+        </form>
+      </header>
 
       {/* Main Content Area */}
-      <main className="mx-auto max-w-6xl px-4 sm:px-6 pt-8">
-        {/* Navigation Tabs & Header Bar */}
-        <div className="mb-6 flex flex-wrap items-center justify-between gap-4 border-b border-gray-200 pb-3">
-          {/* Tabs */}
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={() => setActiveTab('my_exams')}
-              className={`flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-bold transition cursor-pointer ${
-                activeTab === 'my_exams'
-                  ? 'bg-indigo-600 text-white shadow-sm'
-                  : 'bg-white text-gray-600 hover:bg-gray-50 border border-gray-200'
-              }`}
-            >
-              <BookOpen className="h-4 w-4" />
-              <span>Đề thi của tôi ({exams.length})</span>
+      <main className="zenox-home-content">
+        <div className="zenox-section-header">
+          <h2>{user ? 'Bảng làm việc của bạn' : 'Kho đề và luyện tập'}</h2>
+          <div className="zenox-home-tabs" role="group" aria-label="Chọn nội dung">
+            <button type="button" aria-pressed={activeTab === 'my_exams'} onClick={() => setActiveTab('my_exams')}>
+              <BookOpen size={17} aria-hidden="true" />
+              {user ? 'Đề thi của tôi' : 'Đề thi công khai'}
+              <span>{exams.length}</span>
             </button>
-
-            <button
-              type="button"
-              onClick={() => setActiveTab('history')}
-              className={`flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-bold transition cursor-pointer ${
-                activeTab === 'history'
-                  ? 'bg-indigo-600 text-white shadow-sm'
-                  : 'bg-white text-gray-600 hover:bg-gray-50 border border-gray-200'
-              }`}
-            >
-              <History className="h-4 w-4" />
-              <span>Lịch sử làm bài của tôi ({submissions.length})</span>
+            <button type="button" aria-pressed={activeTab === 'history'} onClick={() => setActiveTab('history')}>
+              <History size={17} aria-hidden="true" /> Lịch sử làm bài <span>{submissions.length}</span>
             </button>
-          </div>
-
-          {/* Action Button: Create New Exam */}
-          <div className="flex items-center gap-2">
-            <Link
-              href="/teacher/create"
-              className="flex items-center gap-1.5 text-xs font-bold text-white bg-indigo-600 hover:bg-indigo-700 px-4 py-2 rounded-xl shadow-sm transition"
-            >
-              <Plus className="h-4 w-4" />
-              <span>Tạo đề thi mới</span>
-            </Link>
           </div>
         </div>
 
@@ -236,16 +167,17 @@ export default function StudentDashboardPage() {
         {activeTab === 'my_exams' && (
           <div className="space-y-6">
             {/* Filter & Search Bar */}
-            <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 bg-white p-3.5 rounded-2xl border border-gray-200 shadow-xs">
+            <div className="zenox-filterbar flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
               {/* Search input */}
               <div className="relative flex-1">
-                <Search className="pointer-events-none absolute left-3.5 top-2.5 h-4 w-4 text-gray-400" />
+                <Search className="pointer-events-none absolute left-3.5 top-3.5 h-4 w-4 text-slate-500" />
                 <input
                   type="text"
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder="Tìm kiếm theo tên đề thi hoặc mã đề..."
-                  className="w-full rounded-xl border border-gray-200 py-2 pl-9 pr-4 text-xs font-medium text-gray-800 placeholder:text-gray-400 focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500"
+                  aria-label="Tìm đề theo tên hoặc mã"
+                  placeholder="Tìm theo tên hoặc mã đề"
+                  className="zenox-search-input"
                 />
               </div>
 
@@ -253,10 +185,11 @@ export default function StudentDashboardPage() {
               <div className="flex items-center gap-1.5 overflow-x-auto pb-1 sm:pb-0">
                 <button
                   type="button"
+                  aria-pressed={selectedFilter === 'all'}
                   onClick={() => setSelectedFilter('all')}
                   className={`rounded-xl px-3 py-1.5 text-xs font-bold transition shrink-0 cursor-pointer ${
                     selectedFilter === 'all'
-                      ? 'bg-indigo-100 text-indigo-800'
+                      ? 'bg-emerald-100 text-emerald-900'
                       : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
                   }`}
                 >
@@ -264,6 +197,7 @@ export default function StudentDashboardPage() {
                 </button>
                 <button
                   type="button"
+                  aria-pressed={selectedFilter === 'public'}
                   onClick={() => setSelectedFilter('public')}
                   className={`flex items-center gap-1 rounded-xl px-3 py-1.5 text-xs font-bold transition shrink-0 cursor-pointer ${
                     selectedFilter === 'public'
@@ -272,10 +206,11 @@ export default function StudentDashboardPage() {
                   }`}
                 >
                   <Globe className="h-3 w-3" />
-                  <span>Công khai (Public)</span>
+                  <span>Công khai</span>
                 </button>
                 <button
                   type="button"
+                  aria-pressed={selectedFilter === 'private'}
                   onClick={() => setSelectedFilter('private')}
                   className={`flex items-center gap-1 rounded-xl px-3 py-1.5 text-xs font-bold transition shrink-0 cursor-pointer ${
                     selectedFilter === 'private'
@@ -290,24 +225,33 @@ export default function StudentDashboardPage() {
             </div>
 
             {/* Exam Cards Grid */}
-            {filteredExams.length === 0 ? (
-              <div className="rounded-3xl border border-dashed border-gray-300 bg-white p-12 text-center shadow-xs">
+            {isLoading || authLoading ? (
+              <p role="status" className="zenox-empty-state">Đang tải đề thi…</p>
+            ) : filteredExams.length === 0 ? (
+              <div className="zenox-empty-state">
                 <BookOpen className="h-10 w-10 text-gray-300 mx-auto mb-3" />
                 <h3 className="text-sm font-bold text-gray-800 mb-1">
-                  {searchQuery ? 'Không tìm thấy đề thi phù hợp' : 'Bạn chưa tạo đề thi nào'}
+                  {searchQuery || selectedFilter !== 'all'
+                    ? 'Không tìm thấy đề thi phù hợp'
+                    : user ? 'Bạn chưa tạo đề thi nào' : 'Chưa có đề thi công khai'}
                 </h3>
                 <p className="text-xs text-gray-500 max-w-sm mx-auto mb-5">
-                  {searchQuery
-                    ? 'Thử tìm kiếm với từ khóa khác hoặc xóa bộ lọc để xem toàn bộ danh sách.'
-                    : 'Hãy tạo đề thi đầu tiên của bạn bằng cách tải file Word hoặc soạn câu hỏi.'}
+                  {searchQuery || selectedFilter !== 'all'
+                    ? 'Thử tìm với từ khóa khác hoặc xóa bộ lọc.'
+                    : user ? 'Tải tệp Word hoặc soạn câu hỏi để tạo đề đầu tiên.' : 'Bạn có thể vào phòng thi bằng mã đề hoặc liên kết được chia sẻ.'}
                 </p>
-                <Link
-                  href="/teacher/create"
-                  className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-4 py-2 text-xs font-bold text-white shadow-sm hover:bg-indigo-700 transition"
-                >
-                  <PlusCircle className="h-4 w-4" />
-                  <span>Tạo đề thi mới ngay</span>
-                </Link>
+                {(searchQuery || selectedFilter !== 'all') && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSearchQuery('');
+                      setSelectedFilter('all');
+                    }}
+                    className="zenox-primary rounded-xl px-4 py-2 text-sm font-semibold"
+                  >
+                    Xóa bộ lọc
+                  </button>
+                )}
               </div>
             ) : (
               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
@@ -319,11 +263,11 @@ export default function StudentDashboardPage() {
                   return (
                     <div
                       key={exam.id}
-                      className="group flex flex-col justify-between rounded-2xl border border-gray-200 bg-white p-5 shadow-xs transition hover:-translate-y-1 hover:shadow-lg hover:border-indigo-200"
+                      className="zenox-exam-card group flex flex-col justify-between"
                     >
                       <div>
                         {/* Top Badges */}
-                        <div className="flex items-center justify-between gap-2 mb-3">
+                        <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
                           <span className="font-mono text-[11px] font-semibold text-gray-400 bg-slate-100 px-2 py-0.5 rounded-md truncate max-w-[130px]">
                             {exam.id}
                           </span>
@@ -351,7 +295,7 @@ export default function StudentDashboardPage() {
                         </div>
 
                         {/* Title */}
-                        <h3 className="text-sm font-bold text-gray-900 group-hover:text-indigo-600 transition leading-snug line-clamp-2 mb-3">
+                        <h3 className="text-base font-bold text-gray-900 group-hover:text-emerald-800 transition leading-snug line-clamp-2 mb-3">
                           {exam.title}
                         </h3>
 
@@ -435,7 +379,7 @@ export default function StudentDashboardPage() {
 
                           <Link
                             href={`/exam/${exam.id}`}
-                            className="flex-1 flex items-center justify-center gap-1.5 rounded-xl bg-indigo-600 py-1.5 text-xs font-bold text-white shadow-sm hover:bg-indigo-700 active:scale-95 transition"
+                            className="zenox-primary flex-1 flex items-center justify-center gap-1.5 rounded-xl py-2 text-xs font-bold active:scale-95 transition"
                           >
                             <Play className="h-3.5 w-3.5 fill-white" />
                             <span>Vào thi thử</span>
@@ -453,8 +397,10 @@ export default function StudentDashboardPage() {
         {/* TAB 2: MY EXAM HISTORY (LỊCH SỬ BÀI ĐÃ LÀM CỦA TÔI) */}
         {activeTab === 'history' && (
           <div className="space-y-4">
-            {submissions.length === 0 ? (
-              <div className="rounded-3xl border border-dashed border-gray-300 bg-white p-12 text-center shadow-xs">
+            {isLoading || authLoading ? (
+              <p role="status" className="zenox-empty-state">Đang tải lịch sử…</p>
+            ) : submissions.length === 0 ? (
+              <div className="zenox-empty-state">
                 <History className="h-10 w-10 text-gray-300 mx-auto mb-3" />
                 <h3 className="text-sm font-bold text-gray-800 mb-1">Bạn chưa hoàn thành bài thi nào</h3>
                 <p className="text-xs text-gray-500 max-w-sm mx-auto mb-5">
@@ -463,7 +409,7 @@ export default function StudentDashboardPage() {
                 <button
                   type="button"
                   onClick={() => setActiveTab('my_exams')}
-                  className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-4 py-2 text-xs font-bold text-white shadow-sm hover:bg-indigo-700 transition cursor-pointer"
+                  className="zenox-primary inline-flex items-center gap-2 rounded-xl px-4 py-2 text-sm font-semibold transition"
                 >
                   <BookOpen className="h-4 w-4" />
                   <span>Xem danh sách đề thi của bạn</span>

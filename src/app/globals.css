@@ -17,3 +17,402 @@ body {
 * {
   box-sizing: border-box;
 }
+
+:root {
+  --zenox-ink: #18302a;
+  --zenox-green: #175747;
+  --zenox-green-hover: #104638;
+  --zenox-canvas: #f4f5ef;
+  --zenox-line: #dce4dc;
+  --zenox-surface: #fff;
+  --zenox-content: 76rem;
+}
+
+.zenox-workspace {
+  color: var(--zenox-ink);
+  background: var(--zenox-canvas);
+}
+
+.zenox-navigation {
+  background: rgb(255 255 255 / 96%);
+  border-bottom: 1px solid var(--zenox-line);
+}
+
+.zenox-navigation-inner {
+  min-height: 4.25rem;
+  gap: 1rem;
+}
+
+.zenox-brand-icon {
+  display: inline-grid;
+  width: 2.4rem;
+  height: 2.4rem;
+  place-items: center;
+  border-radius: 0.8rem;
+  background: var(--zenox-green);
+  color: white;
+}
+
+.zenox-brand {
+  color: var(--zenox-ink);
+  font-size: 1.15rem;
+  font-weight: 800;
+  letter-spacing: -0.045em;
+  white-space: nowrap;
+}
+
+.zenox-brand span {
+  color: var(--zenox-green);
+  font-weight: 600;
+}
+
+.zenox-primary {
+  color: white;
+  background: var(--zenox-green);
+}
+
+.zenox-primary:hover {
+  color: white;
+  background: var(--zenox-green-hover);
+}
+
+.zenox-mobile-navigation {
+  padding-top: 0.45rem;
+  padding-bottom: max(0.45rem, env(safe-area-inset-bottom));
+  background: rgb(255 255 255 / 98%);
+  border-top: 1px solid var(--zenox-line);
+  box-shadow: 0 -4px 24px rgb(19 45 34 / 6%);
+}
+
+.zenox-home-hero,
+.zenox-home-content {
+  width: min(calc(100% - 2.5rem), var(--zenox-content));
+  margin-inline: auto;
+}
+
+.zenox-home-hero {
+  display: grid;
+  grid-template-columns: minmax(0, 1.2fr) minmax(17rem, 0.8fr);
+  align-items: center;
+  gap: clamp(1.5rem, 5vw, 5rem);
+  margin-top: clamp(1rem, 3vw, 2.5rem);
+  padding: clamp(1.5rem, 4.3vw, 4.25rem);
+  overflow: hidden;
+  border-radius: clamp(1.2rem, 3vw, 2rem);
+  color: #f7fbf3;
+  background-color: #123c31;
+  background-image:
+    radial-gradient(ellipse at 100% 0%, rgb(168 222 162 / 24%), transparent 55%),
+    repeating-linear-gradient(135deg, transparent 0 29px, rgb(227 249 218 / 6%) 29px 30px, transparent 30px 58px),
+    linear-gradient(110deg, #12382e, #205747);
+  box-shadow: 0 18px 36px -30px #1c483b;
+}
+
+.zenox-home-intro {
+  min-width: 0;
+}
+
+.zenox-home-intro h1 {
+  margin: 0;
+  font-size: clamp(2.35rem, 5.5vw, 4.9rem);
+  line-height: 1.06;
+  font-weight: 750;
+  letter-spacing: -0.065em;
+  text-wrap: balance;
+}
+
+.zenox-home-intro p {
+  margin-top: 1rem;
+  max-width: 33rem;
+  color: #d5e6dc;
+  line-height: 1.55;
+}
+
+.zenox-home-intro .zenox-greeting {
+  margin: 0 0 0.8rem;
+  color: #c2e8ba;
+  font-size: 0.9rem;
+  font-weight: 650;
+  overflow-wrap: anywhere;
+}
+
+.zenox-hero-link,
+.zenox-join-button {
+  display: inline-flex;
+  min-height: 2.75rem;
+  align-items: center;
+  justify-content: center;
+  gap: 0.6rem;
+  border-radius: 0.7rem;
+  font-size: 0.9rem;
+  font-weight: 700;
+  transition: background-color 150ms ease;
+}
+
+.zenox-hero-link {
+  margin-top: 1.35rem;
+  padding: 0 0.85rem;
+  color: #16352c;
+  background: #daefcd;
+}
+
+.zenox-hero-link:hover {
+  background: #f0f9e9;
+}
+
+.zenox-join-card {
+  min-width: 0;
+  padding: clamp(1.2rem, 2.6vw, 2.1rem);
+  border: 1px solid rgb(255 255 255 / 80%);
+  border-radius: 1.3rem;
+  background: #f9fbf6;
+  color: var(--zenox-ink);
+  box-shadow: 0 20px 40px rgb(7 31 24 / 22%);
+}
+
+.zenox-feature-icon {
+  display: inline-grid;
+  width: 2.8rem;
+  height: 2.8rem;
+  place-items: center;
+  border-radius: 0.75rem;
+  background: #deeddd;
+  color: var(--zenox-green);
+}
+
+.zenox-join-card h2 {
+  margin: 0.8rem 0 0.65rem;
+  font-size: 1.5rem;
+  font-weight: 750;
+  letter-spacing: -0.045em;
+}
+
+.zenox-join-card label {
+  display: block;
+  margin-bottom: 0.45rem;
+  color: #436056;
+  font-size: 0.86rem;
+  font-weight: 600;
+}
+
+.zenox-join-card input,
+.zenox-search-input {
+  display: block;
+  width: 100%;
+  min-height: 2.75rem;
+  border: 1px solid var(--zenox-line);
+  border-radius: 0.7rem;
+  background: var(--zenox-surface);
+  color: var(--zenox-ink);
+  padding: 0.65rem 0.85rem;
+  font-size: 0.9rem;
+}
+
+.zenox-search-input {
+  padding-left: 2.35rem;
+}
+
+.zenox-join-button {
+  width: 100%;
+  margin-top: 0.75rem;
+  background: var(--zenox-green);
+  color: white;
+}
+
+.zenox-join-button:hover {
+  background: var(--zenox-green-hover);
+}
+
+.zenox-workspace :where(button, a, input):focus-visible,
+.zenox-navigation :where(button, a):focus-visible {
+  outline: 2px solid #2a7a59;
+  outline-offset: 3px;
+}
+
+.zenox-home-hero a:focus-visible {
+  outline-color: #daefcd;
+}
+
+.zenox-home-content {
+  padding-block: clamp(1.7rem, 4vw, 3.5rem);
+}
+
+.zenox-section-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.85rem;
+  margin-bottom: 1.2rem;
+}
+
+.zenox-section-header h2,
+.zenox-admin-title {
+  font-size: clamp(1.45rem, 3vw, 2rem);
+  line-height: 1.15;
+  font-weight: 750;
+  letter-spacing: -0.045em;
+}
+
+.zenox-home-tabs,
+.zenox-admin-tabs {
+  padding: 0.25rem;
+  border: 1px solid var(--zenox-line);
+  border-radius: 0.85rem;
+  background: #eaf0e8;
+}
+
+.zenox-home-tabs {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 0.2rem;
+}
+
+.zenox-home-tabs button {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2.5rem;
+  justify-content: center;
+  gap: 0.4rem;
+  padding: 0.45rem 0.65rem;
+  border-radius: 0.6rem;
+  color: #4a6358;
+  font-size: 0.83rem;
+  font-weight: 650;
+}
+
+.zenox-home-tabs button:hover,
+.zenox-home-tabs button[aria-pressed='true'] {
+  background: white;
+  color: var(--zenox-green);
+}
+
+.zenox-home-tabs button[aria-pressed='true'] {
+  box-shadow: 0 1px 4px rgb(20 55 44 / 10%);
+}
+
+.zenox-home-tabs button span {
+  padding: 0 0.35rem;
+  border-radius: 0.35rem;
+  background: #edf3e9;
+  font-variant-numeric: tabular-nums;
+}
+
+.zenox-filterbar,
+.zenox-exam-card,
+.zenox-empty-state {
+  border: 1px solid var(--zenox-line);
+  border-radius: 1.05rem;
+  background: var(--zenox-surface);
+}
+
+.zenox-filterbar {
+  padding: 0.75rem;
+}
+
+.zenox-filterbar button {
+  min-height: 2.35rem;
+}
+
+.zenox-exam-card {
+  padding: 1.3rem;
+  box-shadow: 0 3px 12px rgb(20 55 44 / 4%);
+  transition: border-color 150ms ease, box-shadow 150ms ease;
+}
+
+.zenox-exam-card:hover,
+.zenox-exam-card:focus-within {
+  border-color: #abc5b2;
+  box-shadow: 0 10px 30px rgb(20 55 44 / 8%);
+}
+
+.zenox-empty-state {
+  padding: clamp(2rem, 6vw, 4rem) 1rem;
+  text-align: center;
+}
+
+.zenox-empty-state > svg {
+  width: 3rem;
+  height: 3rem;
+  padding: 0.7rem;
+  border-radius: 0.95rem;
+  background: #eaf0e8;
+  color: var(--zenox-green);
+}
+
+.zenox-empty-state h3 {
+  font-size: 1.05rem;
+}
+
+.zenox-empty-state p {
+  font-size: 0.85rem;
+  line-height: 1.55;
+}
+
+.zenox-admin-header {
+  padding-block: clamp(1.2rem, 3.6vw, 2.5rem);
+  border-bottom: 1px solid var(--zenox-line);
+  background: linear-gradient(110deg, #fdfefb, #e9f0e6);
+}
+
+.zenox-admin-tabs {
+  width: fit-content;
+  max-width: 100%;
+}
+
+.zenox-admin-tabs button {
+  min-height: 2.65rem;
+}
+
+.zenox-admin-metrics > div,
+.zenox-admin-activity > div {
+  padding: clamp(0.8rem, 2.3vw, 1.35rem);
+  border-radius: 1.05rem;
+  box-shadow: 0 4px 14px rgb(20 55 44 / 4%);
+}
+
+.zenox-admin-metrics > div:not(:last-child),
+.zenox-admin-activity > div {
+  border-color: var(--zenox-line);
+}
+
+.zenox-admin-metrics > div:not(:last-child) > div:first-child > span {
+  color: #496158;
+}
+
+.zenox-metric-value {
+  font-size: clamp(1.85rem, 4vw, 2.65rem);
+  line-height: 1.1;
+  font-weight: 750;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.05em;
+}
+
+@media (max-width: 767px) {
+  .zenox-navigation-inner {
+    min-height: 3.75rem;
+  }
+
+  .zenox-home-hero,
+  .zenox-home-content {
+    width: calc(100% - 1.5rem);
+  }
+
+  .zenox-home-hero {
+    grid-template-columns: minmax(0, 1fr);
+    padding: 1.25rem;
+  }
+
+  .zenox-home-tabs {
+    width: 100%;
+  }
+
+  .zenox-home-tabs button {
+    flex: 1;
+  }
+
+  .zenox-join-card input,
+  .zenox-search-input {
+    font-size: 1rem;
+  }
+}

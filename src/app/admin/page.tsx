@@ -959,25 +959,25 @@ export default function AdminDashboardPage() {
   }
 
   return (
-    <div className="min-h-screen bg-slate-100 pb-28 sm:pb-20 font-sans">
+    <div className="zenox-workspace min-h-screen pb-28 sm:pb-20">
       <Navbar />
 
       {/* Admin Top Header Banner */}
-      <div className="border-b border-gray-200 bg-white/95 px-4 sm:px-6 py-4 shadow-sm">
+      <div className="zenox-admin-header px-4 sm:px-6">
         <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-4">
           <div className="flex items-start sm:items-center gap-3 min-w-0">
-            <div className="flex h-10 w-10 sm:h-11 sm:w-11 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-tr from-purple-700 to-indigo-600 text-white shadow-md shadow-purple-200">
+            <div className="zenox-brand-icon h-11 w-11 shrink-0 sm:h-14 sm:w-14">
               <ShieldAlert className="h-5 w-5 sm:h-6 sm:w-6" />
             </div>
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
-                <h1 className="text-base sm:text-xl font-black text-gray-900 leading-tight">
-                  Trung tâm Quản trị Hệ thống
+                <h1 className="zenox-admin-title">
+                  Quản trị hệ thống
                 </h1>
                 {user?.role === 'OWNER' ? (
                   <span className="inline-flex items-center gap-1 rounded-full bg-gradient-to-r from-amber-100 to-yellow-100 px-3 py-0.5 text-[10px] font-black uppercase text-amber-900 border border-amber-300 shadow-xs ring-2 ring-amber-400/20">
                     <Crown className="w-3.5 h-3.5 text-amber-600 fill-amber-500" />
-                    Chủ Sở Hữu (OWNER)
+                    Chủ sở hữu
                   </span>
                 ) : (
                   <span className="rounded-full bg-purple-100 px-2.5 py-0.5 text-[10px] font-black uppercase text-purple-700 border border-purple-200">
@@ -985,7 +985,7 @@ export default function AdminDashboardPage() {
                   </span>
                 )}
               </div>
-              <p className="text-xs text-gray-500 mt-0.5">
+              <p className="text-sm text-slate-600 mt-1.5">
                 Quản lý toàn diện người dùng, đề thi, lượt làm bài và theo dõi vi phạm thi cử
               </p>
             </div>
@@ -1042,13 +1042,13 @@ export default function AdminDashboardPage() {
           </div>
         )}
         {/* Navigation Tabs (5 Tabs) */}
-        <div className="mb-6 flex items-center gap-2 overflow-x-auto border-b border-gray-200 pb-3 -mx-3 px-3 sm:mx-0 sm:px-0 scrollbar-none">
+        <div className="zenox-admin-tabs mb-6 flex items-center gap-1 overflow-x-auto">
           <button
             type="button"
             onClick={() => setActiveTab('overview')}
             className={`flex items-center gap-2 rounded-xl px-4 py-2 text-xs sm:text-sm font-bold transition whitespace-nowrap cursor-pointer ${
               activeTab === 'overview'
-                ? 'bg-purple-600 text-white shadow-md shadow-purple-200'
+                ? 'zenox-primary'
                 : 'bg-white text-gray-600 hover:bg-gray-100 border border-gray-200'
             }`}
           >
@@ -1061,7 +1061,7 @@ export default function AdminDashboardPage() {
             onClick={() => setActiveTab('users')}
             className={`flex items-center gap-2 rounded-xl px-4 py-2 text-xs sm:text-sm font-bold transition whitespace-nowrap cursor-pointer ${
               activeTab === 'users'
-                ? 'bg-purple-600 text-white shadow-md shadow-purple-200'
+                ? 'zenox-primary'
                 : 'bg-white text-gray-600 hover:bg-gray-100 border border-gray-200'
             }`}
           >
@@ -1074,7 +1074,7 @@ export default function AdminDashboardPage() {
             onClick={() => setActiveTab('exams')}
             className={`flex items-center gap-2 rounded-xl px-4 py-2 text-xs sm:text-sm font-bold transition whitespace-nowrap cursor-pointer ${
               activeTab === 'exams'
-                ? 'bg-purple-600 text-white shadow-md shadow-purple-200'
+                ? 'zenox-primary'
                 : 'bg-white text-gray-600 hover:bg-gray-100 border border-gray-200'
             }`}
           >
@@ -1087,7 +1087,7 @@ export default function AdminDashboardPage() {
             onClick={() => setActiveTab('submissions')}
             className={`flex items-center gap-2 rounded-xl px-4 py-2 text-xs sm:text-sm font-bold transition whitespace-nowrap cursor-pointer ${
               activeTab === 'submissions'
-                ? 'bg-purple-600 text-white shadow-md shadow-purple-200'
+                ? 'zenox-primary'
                 : 'bg-white text-gray-600 hover:bg-gray-100 border border-gray-200'
             }`}
           >
@@ -1111,7 +1111,7 @@ export default function AdminDashboardPage() {
               }`}
             >
               <Crown className="h-4 w-4 text-amber-500 fill-amber-500" />
-              <span>Khu vực Chủ Sở Hữu (Sovereign Console)</span>
+              <span>Khu vực chủ sở hữu</span>
             </button>
           )}
         </div>
@@ -1120,7 +1120,7 @@ export default function AdminDashboardPage() {
         {activeTab === 'overview' && statsReady && (
           <div className="space-y-6">
             {/* Top 4 KPI Metrics */}
-            <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+            <div className="zenox-admin-metrics grid grid-cols-2 gap-3 lg:grid-cols-4 lg:gap-4">
               <div className="rounded-2xl border border-gray-200 bg-white p-5 shadow-sm">
                 <div className="flex items-center justify-between">
                   <span className="text-xs font-bold text-gray-400 uppercase">Người dùng</span>
@@ -1128,7 +1128,7 @@ export default function AdminDashboardPage() {
                     <Users className="h-5 w-5" />
                   </div>
                 </div>
-                <div className="mt-2 text-3xl font-black text-gray-900">{stats.totalUsers}</div>
+                <div className="zenox-metric-value mt-2 text-gray-900">{stats.totalUsers}</div>
                 <div className="mt-1 text-[11px] text-gray-500">Giáo viên & Học sinh đã đăng ký</div>
               </div>
 
@@ -1139,7 +1139,7 @@ export default function AdminDashboardPage() {
                     <FileText className="h-5 w-5" />
                   </div>
                 </div>
-                <div className="mt-2 text-3xl font-black text-gray-900">{stats.totalExams}</div>
+                <div className="zenox-metric-value mt-2 text-gray-900">{stats.totalExams}</div>
                 <div className="mt-1 text-[11px] text-gray-500">Chuẩn GDPT 2018 trên hệ thống</div>
               </div>
 
@@ -1150,7 +1150,7 @@ export default function AdminDashboardPage() {
                     <CheckSquare className="h-5 w-5" />
                   </div>
                 </div>
-                <div className="mt-2 text-3xl font-black text-gray-900">{stats.totalSubmissions}</div>
+                <div className="zenox-metric-value mt-2 text-gray-900">{stats.totalSubmissions}</div>
                 <div className="mt-1 text-[11px] text-gray-500">Bài thi được chấm tự động</div>
               </div>
 
@@ -1161,13 +1161,13 @@ export default function AdminDashboardPage() {
                     <ShieldAlert className="h-5 w-5" />
                   </div>
                 </div>
-                <div className="mt-2 text-3xl font-black text-rose-700">{stats.violationCount}</div>
+                <div className="zenox-metric-value mt-2 text-rose-700">{stats.violationCount}</div>
                 <div className="mt-1 text-[11px] text-rose-600">Bài làm có rời màn hình / gian lận</div>
               </div>
             </div>
 
             {/* Recent Activities Section */}
-            <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
+            <div className="zenox-admin-activity grid grid-cols-1 gap-4 lg:grid-cols-3">
               {/* Recent Users */}
               <div className="rounded-2xl border border-gray-200 bg-white p-5 shadow-sm">
                 <div className="mb-4 flex items-center justify-between">
