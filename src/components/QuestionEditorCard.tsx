@@ -102,13 +102,13 @@ export const QuestionEditorCard: React.FC<QuestionEditorCardProps> = ({
         { key: 'C', content: '' },
         { key: 'D', content: '' },
       ];
-      updated.correctAnswer = 'A';
+      updated.correctAnswer = undefined;
     } else if (newType === 'true_false' && (!updated.subItems || updated.subItems.length === 0)) {
       updated.subItems = [
-        { key: 'a', content: '', correctAnswer: true },
-        { key: 'b', content: '', correctAnswer: false },
-        { key: 'c', content: '', correctAnswer: true },
-        { key: 'd', content: '', correctAnswer: false },
+        { key: 'a', content: '' },
+        { key: 'b', content: '' },
+        { key: 'c', content: '' },
+        { key: 'd', content: '' },
       ];
     } else if (newType === 'short_answer' && (!updated.acceptedAnswers || updated.acceptedAnswers.length === 0)) {
       updated.acceptedAnswers = [''];
@@ -143,9 +143,10 @@ export const QuestionEditorCard: React.FC<QuestionEditorCardProps> = ({
 
   const handleAddOption = () => {
     const nextOptions = [...(question.options || [])];
-    if (nextOptions.length >= 4) return;
-    const nextKey = OPTION_KEYS[nextOptions.length] || 'D';
+    const nextKey = OPTION_KEYS.find((key) => !nextOptions.some((option) => option.key === key));
+    if (nextOptions.length >= 4 || !nextKey) return;
     nextOptions.push({ key: nextKey, content: '' });
+    nextOptions.sort((left, right) => left.key.localeCompare(right.key));
     onChange({ ...question, options: nextOptions });
   };
 
@@ -153,7 +154,7 @@ export const QuestionEditorCard: React.FC<QuestionEditorCardProps> = ({
     const nextOptions = (question.options || []).filter((_, idx) => idx !== index);
     let nextCorrect = question.correctAnswer;
     if (question.correctAnswer === question.options?.[index]?.key) {
-      nextCorrect = nextOptions[0]?.key || 'A';
+      nextCorrect = undefined;
     }
     onChange({ ...question, options: nextOptions, correctAnswer: nextCorrect });
   };
@@ -177,10 +178,11 @@ export const QuestionEditorCard: React.FC<QuestionEditorCardProps> = ({
 
   const handleAddSubItem = () => {
     const nextSubItems = [...(question.subItems || [])];
-    if (nextSubItems.length >= 4) return;
     const keys: Array<'a' | 'b' | 'c' | 'd'> = ['a', 'b', 'c', 'd'];
-    const nextKey = keys[nextSubItems.length] || 'd';
-    nextSubItems.push({ key: nextKey, content: '', correctAnswer: true });
+    const nextKey = keys.find((key) => !nextSubItems.some((item) => item.key === key));
+    if (nextSubItems.length >= 4 || !nextKey) return;
+    nextSubItems.push({ key: nextKey, content: '' });
+    nextSubItems.sort((left, right) => left.key.localeCompare(right.key));
     onChange({ ...question, subItems: nextSubItems });
   };
 
@@ -191,8 +193,7 @@ export const QuestionEditorCard: React.FC<QuestionEditorCardProps> = ({
 
   // Short Answer Handlers
   const handleAcceptedAnswersChange = (raw: string) => {
-    const parts = raw.split(',').map((s) => s.trim()).filter(Boolean);
-    onChange({ ...question, acceptedAnswers: parts });
+    onChange({ ...question, acceptedAnswers: raw.split(';') });
   };
 
   const hasFormulaSyntax = (str: string) => {
@@ -659,13 +660,13 @@ export const QuestionEditorCard: React.FC<QuestionEditorCardProps> = ({
       {qType === 'short_answer' && (
         <div className="mb-4">
           <label className="block text-xs font-semibold text-gray-700 mb-1">
-            Đáp án chấp nhận (các giá trị cách nhau bằng dấu phẩy):
+            Đáp án chấp nhận (ngăn cách bằng dấu chấm phẩy):
           </label>
           <input
             type="text"
-            value={(question.acceptedAnswers || []).join(', ')}
+            value={(question.acceptedAnswers || []).join(';')}
             onChange={(e) => handleAcceptedAnswersChange(e.target.value)}
-            placeholder="Ví dụ: 12.5, 25/2, 12,5"
+            placeholder="Ví dụ: 12,5; 25/2"
             className="w-full rounded-xl border border-gray-200 px-3 py-2 text-sm text-gray-800 focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500"
           />
           <p className="mt-1 text-[11px] text-gray-500">

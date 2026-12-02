@@ -422,7 +422,7 @@ export function calculateScore(
       if (typeof studentAns === 'string') {
         const norm = (s: string) => s.trim().replace(/,/g, '.').toLowerCase();
         const studentNorm = norm(studentAns);
-        const isMatch = q.acceptedAnswers.some(accepted => norm(accepted) === studentNorm);
+        const isMatch = studentNorm !== '' && q.acceptedAnswers.some(accepted => norm(accepted) === studentNorm);
         if (isMatch) {
           score += q.score;
           correctCount += 1;

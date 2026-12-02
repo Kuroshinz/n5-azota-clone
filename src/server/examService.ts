@@ -43,19 +43,22 @@ export class ExamService {
     return parsed;
   }
 
-  public async saveExam(exam: Exam): Promise<Exam> {
+  public async saveExam(exam: Exam, { durable = false } = {}): Promise<Exam> {
     if (!exam.settings) {
       exam.settings = { ...DEFAULT_EXAM_SETTINGS };
     }
-    saveLocalExam(exam);
+    if (durable && !isDatabaseConfigured && process.env.NODE_ENV === 'production') {
+      throw new Error('PostgreSQL is required to publish an exam');
+    }
+    if (!durable) saveLocalExam(exam);
 
     if (isDatabaseConfigured) {
       const questionsJson = JSON.stringify(exam.questions || []);
       const settingsJson = JSON.stringify(exam.settings || DEFAULT_EXAM_SETTINGS);
 
       // Verify authorId exists in DB to prevent foreign key violation P2003
-      let safeAuthorId: string | null = null;
-      if (exam.authorId) {
+      let safeAuthorId = durable ? exam.authorId ?? null : null;
+      if (!durable && exam.authorId) {
         try {
           const authorRecord = await prisma.user.findUnique({
             where: { id: exam.authorId },
@@ -94,6 +97,7 @@ export class ExamService {
           },
         });
       } catch (e: any) {
+        if (durable) throw e;
         console.warn('Prisma upsert retry without authorId:', e.message);
         // Fallback retry with authorId: null to guarantee exam is persisted in DB!
         try {
@@ -124,6 +128,7 @@ export class ExamService {
         }
       }
     }
+    if (durable) saveLocalExam(exam);
     return exam;
   }
 

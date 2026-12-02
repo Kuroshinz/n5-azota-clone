@@ -6,28 +6,24 @@ import Link from 'next/link';
 import { parseExamText } from '../../../parser/examParser';
 import { extractTextAndImagesFromDocx } from '../../../parser/wordExtractor';
 import { cleanPdfExamText, normalizePdfInlineChoices, extractTextFromPdf } from '../../../parser/pdfExtractor';
-import { saveExam } from '../../../storage/examStorage';
-import { QuestionCard } from '../../../components/QuestionCard';
+import { ExamQuestionReview } from '../../../components/ExamQuestionReview';
+import { reviewExamQuestions } from '../../../utils/examReview';
 import { ShareExamModal } from '../../../components/ShareExamModal';
 import { ExamSettingsModal } from '../../../components/ExamSettingsModal';
 import { Navbar } from '../../../components/Navbar';
 import { useAuth } from '@/context/AuthContext';
-import { ExamSettings, DEFAULT_EXAM_SETTINGS } from '../../../types/exam';
+import { type Exam, type ExamSettings, type Question, DEFAULT_EXAM_SETTINGS } from '../../../types/exam';
 import {
-  FilePlus,
-  Sparkles,
   Save,
   Clock,
   BookOpen,
   ArrowLeft,
   CheckCircle2,
-  AlertCircle,
   UploadCloud,
   FileText,
   FileCode,
   Image as ImageIcon,
   Loader2,
-  Share2,
   Settings,
   ShieldCheck,
   Edit3,
@@ -39,10 +35,7 @@ import {
   Sigma,
   FileCheck,
   RefreshCw,
-  HelpCircle,
   ListOrdered,
-  Eye,
-  Columns,
   Table,
 } from 'lucide-react';
 
@@ -94,9 +87,10 @@ export default function CreateExamPage() {
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const [inputMode, setInputMode] = useState<'upload' | 'text'>('upload');
-  const [title, setTitle] = useState('Đề thi minh họa chuẩn GDPT 2018');
+  const [title, setTitle] = useState('');
   const [durationMinutes, setDurationMinutes] = useState(45);
-  const [rawText, setRawText] = useState(SAMPLE_TEMPLATE);
+  const [rawText, setRawText] = useState('');
+  const [edited, setEdited] = useState<{ source: string; questions: Question[] } | null>(null);
   const [isPublic, setIsPublic] = useState(true);
 
   // Exam Settings state
@@ -108,6 +102,10 @@ export default function CreateExamPage() {
   const [extractProgressMessage, setExtractProgressMessage] = useState('');
   const [isDragging, setIsDragging] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
+  const [publishError, setPublishError] = useState('');
+  const publishIdentity = useRef<{ id: string; createdAt: string } | null>(null);
+  const saving = useRef(false);
+  const extracting = useRef(false);
   const [extractedInfo, setExtractedInfo] = useState<{
     fileName: string;
     fileSize: string;
@@ -117,33 +115,15 @@ export default function CreateExamPage() {
     detectedQuestions?: number;
   } | null>(null);
 
-  // Share Modal state
-  const [createdExamId, setCreatedExamId] = useState<string | null>(null);
-  const [isShareModalOpen, setIsShareModalOpen] = useState(false);
-
-  // Real-time parsing with memoization
-  const parsedExam = useMemo(() => {
-    return parseExamText(rawText, {
-      title,
-      durationMinutes: Number(durationMinutes) || 45,
-    });
-  }, [rawText, title, durationMinutes]);
-
-  // Breakdown of parsed question types
-  const questionTypeStats = useMemo(() => {
-    let mc = 0;
-    let tf = 0;
-    let sa = 0;
-    for (const q of parsedExam.questions) {
-      if (q.type === 'multiple_choice') mc++;
-      else if (q.type === 'true_false') tf++;
-      else if (q.type === 'short_answer') sa++;
-    }
-    return { mc, tf, sa, total: parsedExam.questions.length };
-  }, [parsedExam.questions]);
+  const [publishedExam, setPublishedExam] = useState<Exam | null>(null);
+  const parsedQuestions = useMemo(() => parseExamText(rawText).questions, [rawText]);
+  const questions = edited?.questions ?? parsedQuestions;
+  const sourceChanged = edited !== null && edited.source !== rawText;
+  const review = useMemo(() => reviewExamQuestions(questions), [questions]);
 
   // Unified File Processor (Handles PDF, Word DOCX, and TXT)
   const handleProcessFile = async (file: File) => {
+    if (extracting.current) return;
     const ext = file.name.split('.').pop()?.toLowerCase();
 
     if (ext !== 'pdf' && ext !== 'docx' && ext !== 'txt' && ext !== 'md') {
@@ -151,13 +131,11 @@ export default function CreateExamPage() {
       return;
     }
 
+    extracting.current = true;
     try {
       setIsExtracting(true);
 
       const baseTitle = file.name.replace(/\.[^/.]+$/, '').trim();
-      if (baseTitle && title === 'Đề thi minh họa chuẩn GDPT 2018') {
-        setTitle(baseTitle);
-      }
 
       // CASE 1: PDF Document (Direct in-browser extraction using Web Workers & ArrayBuffer)
       if (ext === 'pdf') {
@@ -220,6 +198,9 @@ export default function CreateExamPage() {
           const data = await res.json();
           if (!data.success) {
             throw new Error(data.error || 'Không thể trích xuất file PDF');
+          }
+          if (typeof data.text !== 'string' || !data.text.trim()) {
+            throw new Error('PDF không có lớp chữ. Hãy dùng bản Word hoặc PDF có thể chọn chữ.');
           }
 
           setRawText(data.text);
@@ -291,8 +272,8 @@ export default function CreateExamPage() {
       else if (ext === 'txt') {
         setExtractProgressMessage('Đang đọc văn bản...');
         const textContent = await file.text();
-        const cleaned = cleanPdfExamText(textContent);
-        setRawText(cleaned);
+        if (!textContent.trim()) throw new Error('Tệp văn bản trống.');
+        setRawText(textContent);
         setExtractedInfo({
           fileName: file.name,
           fileSize: `${(file.size / 1024).toFixed(1)} KB`,
@@ -303,8 +284,8 @@ export default function CreateExamPage() {
       else if (ext === 'md') {
         setExtractProgressMessage('Đang nạp và phân tích file Markdown (.md)...');
         const textContent = await file.text();
-        const cleaned = cleanPdfExamText(textContent);
-        setRawText(cleaned);
+        if (!textContent.trim()) throw new Error('Tệp Markdown trống.');
+        setRawText(textContent);
         setExtractedInfo({
           fileName: file.name,
           fileSize: `${(file.size / 1024).toFixed(1)} KB`,
@@ -313,11 +294,13 @@ export default function CreateExamPage() {
       }
 
       // Automatically switch to editable text mode for immediate inspection & refinement
+      setTitle((current) => current.trim() ? current : baseTitle);
       setInputMode('text');
     } catch (err: any) {
       console.error('Lỗi khi xử lý file:', err);
       alert('Lỗi xử lý file: ' + (err.message || 'Không thể đọc nội dung file'));
     } finally {
+      extracting.current = false;
       setIsExtracting(false);
       setExtractProgressMessage('');
     }
@@ -343,7 +326,7 @@ export default function CreateExamPage() {
   };
 
   const handleInsertTemplate = (type: 'mc' | 'tf' | 'sa' | 'math' | 'table' | 'data-table') => {
-    const nextNum = parsedExam.questions.length + 1;
+    const nextNum = parsedQuestions.length + 1;
     let snippet = '';
 
     if (type === 'mc') {
@@ -364,53 +347,67 @@ export default function CreateExamPage() {
   };
 
   const handleSaveExam = async () => {
+    if (saving.current || extracting.current || publishedExam) return;
+    setPublishError('');
+    if (!user) {
+      setPublishError('Đăng nhập để xuất bản đề thi.');
+      return;
+    }
     if (!title.trim()) {
-      alert('Vui lòng nhập tên đề thi!');
+      setPublishError('Nhập tên đề thi.');
+      return;
+    }
+    if (!Number.isInteger(durationMinutes) || durationMinutes < 1 || durationMinutes > 300) {
+      setPublishError('Thời gian làm bài phải từ 1 đến 300 phút.');
+      return;
+    }
+    if (sourceChanged || questions.length === 0 || review.invalidCount > 0) {
+      setPublishError(sourceChanged
+        ? 'Chọn bộ câu hỏi ở phần rà soát trước khi xuất bản.'
+        : questions.length === 0 ? 'Thêm ít nhất một câu hỏi.' : 'Hoàn tất các câu cần sửa trước khi xuất bản.');
       return;
     }
 
-    if (!parsedExam.questions || parsedExam.questions.length === 0) {
-      alert('Không tìm thấy câu hỏi hợp lệ trong đề thi. Vui lòng kiểm tra lại cấu trúc đề!');
-      return;
-    }
-
-    const newId = `exam-${Date.now()}`;
-    const examToSave = {
-      ...parsedExam,
-      id: newId,
-      title,
-      durationMinutes: Number(durationMinutes) || 45,
+    publishIdentity.current ??= { id: `exam-${crypto.randomUUID()}`, createdAt: new Date().toISOString() };
+    const exam: Exam = {
+      ...publishIdentity.current,
+      title: title.trim(),
+      durationMinutes,
+      totalQuestions: questions.length,
+      questions,
       settings,
-      authorId: user?.id || null,
       isPublic,
-      createdAt: new Date().toISOString(),
     };
-
+    saving.current = true;
     setIsSaving(true);
     try {
-      await fetch('/api/exams', {
+      const response = await fetch('/api/exams', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ exam: examToSave }),
+        body: JSON.stringify({ exam, publish: true }),
       });
-    } catch (e) {
-      console.warn('API save error, persisting to local cache', e);
+      const result = await response.json();
+      if (!response.ok || result.success !== true || result.exam?.id !== exam.id) {
+        setPublishError(typeof result.error === 'string' ? result.error : 'Không thể xác nhận đề đã được lưu. Hãy thử lại.');
+        return;
+      }
+      setPublishedExam(result.exam);
+    } catch {
+      setPublishError('Không thể xác nhận đề đã được lưu. Kiểm tra kết nối rồi thử lại.');
     } finally {
-      saveExam(examToSave);
-      setCreatedExamId(newId);
-      setIsShareModalOpen(true);
+      saving.current = false;
       setIsSaving(false);
     }
   };
 
   return (
-    <div className="min-h-screen bg-slate-100 pb-16">
+    <div className="zenox-workspace min-h-screen pb-28">
       {/* Universal Top Navigation */}
       <Navbar />
 
       {/* Main Sub-Header */}
-      <div className="border-b border-gray-200 bg-white/95 px-3 sm:px-6 py-3 sm:py-4 shadow-sm">
-        <div className="mx-auto flex max-w-7xl items-center justify-between">
+      <div className="zenox-admin-header px-3 sm:px-6">
+        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3">
             <Link
               href="/teacher/exams"
@@ -421,13 +418,13 @@ export default function CreateExamPage() {
             </Link>
             <div>
               <h1 className="text-lg font-bold text-gray-900 leading-tight flex items-center gap-2">
-                <span>Tạo đề thi thông minh</span>
+                <span>Tạo đề thi</span>
                 <span className="rounded-full bg-indigo-50 px-2.5 py-0.5 text-[11px] font-bold text-indigo-700 border border-indigo-200">
                   Chuẩn GDPT 2018
                 </span>
               </h1>
               <p className="text-xs text-gray-500 mt-0.5">
-                Hỗ trợ tải lên file <strong>PDF</strong>, <strong>Word (.docx)</strong>, <strong>Markdown (.md)</strong> hoặc văn bản để tự động bóc tách & chỉnh sửa
+                Nhập tệp, rà soát câu hỏi và cấu hình trước khi xuất bản.
               </p>
             </div>
           </div>
@@ -449,8 +446,8 @@ export default function CreateExamPage() {
             {/* Save Button */}
             <button
               onClick={handleSaveExam}
-              disabled={isSaving || parsedExam.questions.length === 0}
-              className="flex items-center gap-2 rounded-xl bg-indigo-600 px-5 py-2 text-xs font-bold text-white shadow-md shadow-indigo-100 hover:bg-indigo-700 active:scale-95 transition disabled:opacity-50 cursor-pointer"
+              disabled={isSaving || isExtracting || Boolean(publishedExam)}
+              className="zenox-primary flex items-center gap-2 rounded-xl px-5 py-2 text-sm font-semibold disabled:opacity-50"
             >
               {isSaving ? (
                 <>
@@ -460,7 +457,7 @@ export default function CreateExamPage() {
               ) : (
                 <>
                   <Save className="h-4 w-4" />
-                  <span>Hoàn tất & Xuất bản</span>
+                  <span>{isPublic ? 'Xuất bản đề' : 'Lưu đề riêng tư'}</span>
                 </>
               )}
             </button>
@@ -469,6 +466,14 @@ export default function CreateExamPage() {
       </div>
 
       <main className="mx-auto max-w-7xl px-3 sm:px-6 pt-4 sm:pt-6">
+        {publishError && (
+          <p role="alert" className="mb-4 rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm text-rose-900">{publishError}</p>
+        )}
+        {publishedExam?.isPublic === false && (
+          <div role="status" className="mb-4 rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-900">
+            Đã lưu đề riêng tư. <Link className="font-semibold underline" href="/teacher/exams">Về kho đề</Link>
+          </div>
+        )}
         {/* Exam Metadata bar */}
         <div className="mb-6 rounded-2xl border border-gray-200 bg-white p-4 sm:p-5 shadow-sm">
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-12 items-center">
@@ -528,9 +533,9 @@ export default function CreateExamPage() {
         </div>
 
         {/* Two-Column Editor Layout */}
-        <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
+        <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-2">
           {/* Column 1: Source Input (PDF / Word / Text) */}
-          <div className="flex flex-col rounded-2xl border border-gray-200 bg-white shadow-sm overflow-hidden">
+          <div className="flex min-w-0 flex-col overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-sm lg:sticky lg:top-20">
             {/* Tabs & Extraction Info */}
             <div className="flex flex-wrap items-center justify-between border-b border-gray-200 bg-slate-50/80 px-4 py-2.5 gap-2">
               <div className="flex items-center gap-2">
@@ -642,10 +647,10 @@ export default function CreateExamPage() {
                       </h3>
                       <p className="mt-1 text-xs text-gray-500 max-w-sm leading-relaxed">
                         Hỗ trợ định dạng <strong>PDF (.pdf)</strong>, <strong>Word (.docx)</strong>, <strong>Markdown (.md)</strong> hoặc <strong>Text (.txt)</strong>.
-                        Tự động nhận diện câu hỏi trắc nghiệm, đúng/sai, trả lời ngắn và công thức KaTeX.
+                        PDF cần có lớp chữ để chọn và sao chép. Với PDF scan, hãy chuyển sang Word hoặc PDF có lớp chữ.
                       </p>
 
-                      <div className="flex items-center gap-2 my-4">
+                      <div className="flex flex-wrap justify-center gap-2 my-4">
                         <span className="inline-flex items-center gap-1 rounded-lg bg-rose-50 border border-rose-200 px-2.5 py-1 text-xs font-bold text-rose-700">
                           <FileText className="h-3.5 w-3.5" />
                           Adobe PDF (.pdf)
@@ -669,8 +674,13 @@ export default function CreateExamPage() {
                         onClick={() => fileInputRef.current?.click()}
                         className="rounded-xl bg-indigo-600 px-5 py-2.5 text-xs font-bold text-white shadow-md shadow-indigo-100 hover:bg-indigo-700 active:scale-95 transition cursor-pointer"
                       >
-                        Chọn file từ máy tính
+                        Chọn tệp từ máy tính
                       </button>
+                      <button type="button" className="mt-3 text-sm font-semibold text-emerald-800 underline" onClick={() => {
+                        setRawText(SAMPLE_TEMPLATE);
+                        setExtractedInfo(null);
+                        setInputMode('text');
+                      }}>Mở đề mẫu</button>
                     </>
                   )}
                 </div>
@@ -757,6 +767,7 @@ export default function CreateExamPage() {
 
                   {/* Textarea for Direct Live Editing */}
                   <textarea
+                    aria-label="Văn bản nguồn của đề thi"
                     value={rawText}
                     onChange={e => setRawText(e.target.value)}
                     placeholder="Dán hoặc chỉnh sửa nội dung đề thi tại đây..."
@@ -767,71 +778,28 @@ export default function CreateExamPage() {
             </div>
           </div>
 
-          {/* Column 2: Live Real-time Visual Preview */}
-          <div className="flex flex-col rounded-2xl border border-gray-200 bg-white shadow-sm overflow-hidden">
-            {/* Live Stats Header */}
-            <div className="flex flex-wrap items-center justify-between border-b border-gray-200 bg-slate-50/80 px-4 py-3 gap-2">
-              <div className="flex items-center gap-2">
-                <Sparkles className="h-4 w-4 text-indigo-600" />
-                <h2 className="text-xs font-bold text-gray-800 uppercase tracking-wider">
-                  Xem trước trực quan ({questionTypeStats.total} câu)
-                </h2>
-              </div>
-
-              <div className="flex items-center gap-2">
-                <span className="rounded-full bg-indigo-50 border border-indigo-200 px-2.5 py-0.5 text-[11px] font-bold text-indigo-700">
-                  Phần I: {questionTypeStats.mc}
-                </span>
-                <span className="rounded-full bg-emerald-50 border border-emerald-200 px-2.5 py-0.5 text-[11px] font-bold text-emerald-700">
-                  Phần II: {questionTypeStats.tf}
-                </span>
-                <span className="rounded-full bg-purple-50 border border-purple-200 px-2.5 py-0.5 text-[11px] font-bold text-purple-700">
-                  Phần III: {questionTypeStats.sa}
-                </span>
-                <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-black text-slate-700">
-                  10.00 đ
-                </span>
-              </div>
-            </div>
-
-            {/* Questions List */}
-            <div className="flex-1 max-h-[580px] overflow-y-auto p-4 space-y-4">
-              {parsedExam.questions.length === 0 ? (
-                <div className="flex h-96 flex-col items-center justify-center text-center text-gray-400">
-                  <BookOpen className="mb-2 h-10 w-10 opacity-30" />
-                  <p className="text-xs font-semibold text-gray-600">Chưa có câu hỏi nào được bóc tách</p>
-                  <p className="text-[11px] text-gray-400 mt-1 max-w-xs">
-                    Kéo thả file <strong>PDF</strong>, <strong>Word</strong> hoặc nhập theo mẫu chuẩn GDPT (Câu 1, Câu 2...) để hệ thống tự động nhận diện.
-                  </p>
-                </div>
-              ) : (
-                parsedExam.questions.map((q, idx) => (
-                  <QuestionCard
-                    key={q.id || idx}
-                    displayNumber={idx + 1}
-                    question={q}
-                    showAnswer={true}
-                    readOnly={true}
-                  />
-                ))
-              )}
-            </div>
-          </div>
+          <ExamQuestionReview
+            questions={questions}
+            review={review}
+            sourceChanged={sourceChanged}
+            onReplaceFromSource={() => setEdited(null)}
+            onKeepReview={() => setEdited((current) => current ? { ...current, source: rawText } : null)}
+            onChange={(updated) => setEdited((current) => ({ source: current?.source ?? rawText, questions: updated }))}
+          />
         </div>
       </main>
 
       {/* Share Modal */}
-      {createdExamId && (
+      {publishedExam && publishedExam.isPublic !== false && (
         <ShareExamModal
-          isOpen={isShareModalOpen}
+          isOpen={true}
           onClose={() => {
-            setIsShareModalOpen(false);
             router.push('/teacher/exams');
           }}
-          examId={createdExamId}
-          examTitle={title}
-          durationMinutes={Number(durationMinutes) || 45}
-          totalQuestions={parsedExam.questions.length}
+          examId={publishedExam.id}
+          examTitle={publishedExam.title}
+          durationMinutes={publishedExam.durationMinutes}
+          totalQuestions={publishedExam.totalQuestions}
         />
       )}
 

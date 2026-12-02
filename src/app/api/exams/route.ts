@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { examService } from '@/server/examService';
 import { getAuthUser, isAdminOrOwner } from '@/server/authService';
+import { reviewExamQuestions } from '@/utils/examReview';
 
 export async function GET(request: NextRequest) {
   try {
@@ -39,8 +40,9 @@ export async function POST(request: NextRequest) {
 
     const body = await request.json();
     const authorId = currentUser.userId;
+    const publishing = body.publish === true;
 
-    if (body.rawText) {
+    if (body.rawText && !publishing) {
       const exam = await examService.createExamFromText(body.rawText, {
         title: body.title,
         durationMinutes: body.durationMinutes ? Number(body.durationMinutes) : 45,
@@ -54,6 +56,21 @@ export async function POST(request: NextRequest) {
     const targetExam = body.exam || (body.id && body.title && body.questions ? body : null);
 
     if (targetExam) {
+      if (publishing) {
+        try {
+          if (typeof targetExam.id !== 'string' || !targetExam.id ||
+              typeof targetExam.title !== 'string' || !targetExam.title.trim() ||
+              !Number.isInteger(targetExam.durationMinutes) ||
+              targetExam.durationMinutes < 1 || targetExam.durationMinutes > 300 ||
+              !Array.isArray(targetExam.questions) || targetExam.questions.length === 0 ||
+              reviewExamQuestions(targetExam.questions).invalidCount > 0) {
+            return NextResponse.json({ success: false, error: 'Kiểm tra tên đề, thời gian, điểm và đáp án trước khi xuất bản.' }, { status: 400 });
+          }
+        } catch {
+          return NextResponse.json({ success: false, error: 'Dữ liệu câu hỏi không hợp lệ.' }, { status: 400 });
+        }
+        targetExam.totalQuestions = targetExam.questions.length;
+      }
       const targetId = targetExam.id;
       let existing = null;
       if (targetId) {
@@ -72,7 +89,16 @@ export async function POST(request: NextRequest) {
         targetExam.authorId = authorId;
       }
       if (targetExam.isPublic === undefined) targetExam.isPublic = true;
-      await examService.saveExam(targetExam);
+      try {
+        await examService.saveExam(targetExam, { durable: publishing });
+      } catch (error) {
+        if (!publishing) throw error;
+        console.error('Unable to publish exam to PostgreSQL', { name: error instanceof Error ? error.name : 'UnknownError' });
+        return NextResponse.json({
+          success: false,
+          error: 'Máy chủ chưa xác nhận lưu đề. Kiểm tra kết nối rồi thử lại, các câu đang soạn vẫn ở trên màn hình.',
+        }, { status: 503 });
+      }
       return NextResponse.json({ success: true, exam: targetExam });
     }
 

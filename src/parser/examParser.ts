@@ -136,20 +136,9 @@ export function normalizeQuestion(q: Question): Question {
       opts = trueChoices;
     }
 
-    const oldCorrect = updated.correctAnswer;
-    let newCorrect = oldCorrect;
-    opts = opts.map((opt, index) => {
-      const standardKey = OPTION_KEYS[index] || ('D' as OptionKey);
-      if (oldCorrect === opt.key && !newCorrect) newCorrect = standardKey;
-      return { ...opt, key: standardKey };
-    });
-
-    if (newCorrect && !opts.some(o => o.key === newCorrect)) {
-      newCorrect = opts[0]?.key || 'A';
-    }
-
-    updated.options = opts;
-    updated.correctAnswer = newCorrect;
+    const correctIndexes = opts.flatMap((option, index) => option.key === updated.correctAnswer ? [index] : []);
+    updated.options = opts.map((option, index) => ({ ...option, key: OPTION_KEYS[index] }));
+    updated.correctAnswer = correctIndexes.length === 1 ? OPTION_KEYS[correctIndexes[0]] : undefined;
   } else if (updated.type === 'true_false') {
     const subKeys: Array<'a' | 'b' | 'c' | 'd'> = ['a', 'b', 'c', 'd'];
     let subs = [...(updated.subItems || [])];
@@ -182,7 +171,12 @@ export function parseExamText(rawText: string, metadata?: Partial<Exam>): Exam {
   }
 
   // Step 1: Normalize formulas and split inline options ("A. ... B. ... C. ... D. ...")
-  let text = normalizeInlineChoiceLines(normalizeMathFormulas(rawText.trim()));
+  const source = rawText.trim()
+    .replace(/^ {0,3}#{1,6}[ \t]+(?=(?:\*\*|__)?(?:Câu|Bài|Question)\s*\d|(?:\*\*|__)?(?:BẢNG ĐÁP ÁN|BẢNG TRẢ LỜI|ANSWER KEY))/gim, '')
+    .replace(/^(\*\*|__)((?:Câu|Bài|Question)\s*\d+\s*[.:]?|(?:Đáp án|Đáp số|Key|Hướng dẫn giải)[ \t]*[.:]?|BẢNG ĐÁP ÁN|BẢNG TRẢ LỜI|ANSWER KEY)\1(?=[ \t.:]|$)/gim, '$2')
+    .replace(/^(\*\*|__)((?:Đáp án|Đáp số|Key)[ \t]*[:.][^\r\n]+)\1[ \t]*$/gim, '$2')
+    .replace(/^[ \t]*[-+][ \t]+(?=(?:[A-D]|[a-d])[.):][ \t])/gm, '');
+  let text = normalizeInlineChoiceLines(normalizeMathFormulas(source));
 
   // Step 2: Extract document title if not explicitly provided
   let detectedTitle = metadata?.title;
@@ -318,7 +312,7 @@ export function parseExamText(rawText: string, metadata?: Partial<Exam>): Exam {
       // Parse external answer line if present (e.g. "Đáp án: a) Đ, b) S, c) Đ, d) S" / "Answer: a) True, b) False")
       // and remove it from the block BEFORE splitting sub-items so it never leaks into item d)
       const tfAnswersMap = new Map<string, boolean>();
-      const ansMatch = blockContent.match(/(?:^|\n)[ \t]*(?:Đáp án|Đáp số|Chọn|Key|Kết quả|ĐA|Answer(?:\s*key)?|Correct answer|Ans)[\s.:]+([^\n\r]+)/i);
+      const ansMatch = blockContent.match(/\n[ \t]*(?:Đáp án|Đáp số|Chọn|Key|Kết quả|ĐA|Answer(?:\s*key)?|Correct answer|Ans)[\s.:]+([^\n\r]+)/i);
       if (ansMatch && ansMatch.index !== undefined) {
         const tfRegex = /([a-d])[\s.:\)\-_]+([ĐS]|Đúng|Sai|True|False)(?=[,\s;.]|$)/gi;
         let tfM: RegExpExecArray | null;
@@ -378,7 +372,7 @@ export function parseExamText(rawText: string, metadata?: Partial<Exam>): Exam {
       }
 
       let rawAnswerLine = '';
-      const ansMatch = blockContent.match(/(?:^|\n)[ \t]*(?:Đáp án|Đáp số|Chọn|Key|Kết quả|ĐA|Answer(?:\s*key)?|Correct answer|Ans)[\s.:]+([^\n\r]+)/i);
+      const ansMatch = blockContent.match(/\n[ \t]*(?:Đáp án|Đáp số|Chọn|Key|Kết quả|ĐA|Answer(?:\s*key)?|Correct answer|Ans)[\s.:]+([^\n\r]+)/i);
       if (ansMatch && ansMatch.index !== undefined) {
         rawAnswerLine = ansMatch[1].trim();
         blockContent = blockContent.substring(0, ansMatch.index) + blockContent.substring(ansMatch.index + ansMatch[0].length);
