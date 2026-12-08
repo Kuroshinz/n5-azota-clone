@@ -24,6 +24,7 @@ import {
 } from 'lucide-react';
 import { Navbar } from '@/components/Navbar';
 import { useAuth } from '@/context/AuthContext';
+import { RecoveryCodeSettings } from '@/components/RecoveryCodeSettings';
 
 type TabType = 'profile' | 'security' | 'session';
 
@@ -103,8 +104,8 @@ export default function SettingsPage() {
       setPasswordError('Vui lòng nhập mật khẩu hiện tại');
       return;
     }
-    if (!newPassword || newPassword.length < 6) {
-      setPasswordError('Mật khẩu mới phải có tối thiểu 6 ký tự');
+    if (!newPassword || newPassword.length < 8) {
+      setPasswordError('Mật khẩu mới phải có tối thiểu 8 ký tự');
       return;
     }
     if (newPassword !== confirmPassword) {
@@ -161,18 +162,10 @@ export default function SettingsPage() {
         </span>
       );
     }
-    if (user.role === 'TEACHER') {
-      return (
-        <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-bold bg-blue-100 text-blue-800 border border-blue-200">
-          <User className="w-3.5 h-3.5 text-blue-600" />
-          Giáo viên
-        </span>
-      );
-    }
     return (
       <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-bold bg-emerald-100 text-emerald-800 border border-emerald-200">
         <User className="w-3.5 h-3.5 text-emerald-600" />
-        Học sinh / Thí sinh
+        Tài khoản thường
       </span>
     );
   };
@@ -180,7 +173,7 @@ export default function SettingsPage() {
   const passStrength = getPasswordStrength(newPassword);
 
   return (
-    <div className="min-h-screen bg-slate-50/80 flex flex-col font-sans">
+    <div className="zenox-workspace min-h-screen flex flex-col pb-20">
       <Navbar />
 
       <main className="flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6 py-6 sm:py-10">
@@ -491,7 +484,7 @@ export default function SettingsPage() {
                         type={showNewPass ? 'text' : 'password'}
                         value={newPassword}
                         onChange={(e) => setNewPassword(e.target.value)}
-                        placeholder="Tối thiểu 6 ký tự..."
+                        placeholder="Tối thiểu 8 ký tự..."
                         required
                         className="w-full pl-10 pr-11 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm font-medium text-slate-900 focus:bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-600 transition"
                       />
@@ -513,7 +506,7 @@ export default function SettingsPage() {
                           <div className={`h-full flex-1 rounded-full ${passStrength >= 3 ? 'bg-emerald-500' : 'bg-slate-200'}`} />
                         </div>
                         <p className="text-[11px] text-slate-500 flex items-center justify-between">
-                          <span>Độ mạnh: {passStrength === 1 ? 'Yếu (>= 6 ký tự)' : passStrength === 2 ? 'Khá (có số & chữ hoa)' : 'Rất mạnh (có ký tự đặc biệt)'}</span>
+                          <span>Độ mạnh: {passStrength === 1 ? 'Yếu (>= 8 ký tự)' : passStrength === 2 ? 'Khá (có số & chữ hoa)' : 'Rất mạnh (có ký tự đặc biệt)'}</span>
                           <span className="text-slate-400 font-mono">{newPassword.length} ký tự</span>
                         </p>
                       </div>
@@ -566,6 +559,7 @@ export default function SettingsPage() {
                     </button>
                   </div>
                 </form>
+                <RecoveryCodeSettings />
               </div>
             )}
 

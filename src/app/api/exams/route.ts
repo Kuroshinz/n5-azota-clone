@@ -21,7 +21,15 @@ export async function GET(request: NextRequest) {
 
     // 2. Unauthenticated visitors, guests, and public browsing: return public exams & demo templates
     const allExams = await examService.listExams();
-    const publicExams = allExams.filter(e => e.isPublic !== false);
+    const publicExams = allExams.filter(exam => exam.isPublic !== false).map(exam => ({
+      id: exam.id,
+      title: exam.title,
+      durationMinutes: exam.durationMinutes,
+      totalQuestions: exam.totalQuestions,
+      isPublic: exam.isPublic,
+      createdAt: exam.createdAt,
+      submissionCount: exam.submissionCount,
+    }));
     return NextResponse.json({ success: true, exams: publicExams });
   } catch (error: any) {
     return NextResponse.json({ success: false, error: error.message }, { status: 500 });

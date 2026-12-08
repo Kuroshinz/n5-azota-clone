@@ -98,18 +98,24 @@ export async function POST(request: NextRequest) {
     // Accept submission from logged in user or guest student
     const studentName = (currentUser ? currentUser.fullName : (body.studentName && body.studentName.trim())) || 'Học sinh';
     const studentPhone = body.studentPhone || null;
-    const userId = currentUser ? currentUser.userId : (body.userId || null);
+    const userId = currentUser?.userId ?? null;
+    const attemptId = typeof body.attemptId === 'string' && /^[a-f0-9-]{36}$/i.test(body.attemptId)
+      ? body.attemptId : undefined;
 
     const submission = await examService.submitExam({
       examId: body.examId,
+      attemptId,
       userId,
       studentName,
       studentPhone,
       answers: body.answers,
       proctoringReport: body.proctoringReport,
-    });
+    }, { durable: true });
     return NextResponse.json({ success: true, submission });
-  } catch (error: any) {
-    return NextResponse.json({ success: false, error: error.message }, { status: 500 });
+  } catch {
+    return NextResponse.json({
+      success: false,
+      error: 'Máy chủ chưa xác nhận nộp bài. Hãy thử lại.',
+    }, { status: 503 });
   }
 }

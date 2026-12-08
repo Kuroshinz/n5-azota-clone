@@ -163,7 +163,7 @@ export const Navbar: React.FC<NavbarProps> = ({ examTitle, showLinks = true }) =
                           ) : (
                             <span className="inline-flex items-center gap-1 text-[11px] font-bold text-indigo-700 bg-indigo-50 border border-indigo-100 px-2 py-0.5 rounded-full">
                               <UserCheck className="h-3 w-3" />
-                              {user.role === 'TEACHER' ? 'Giáo viên' : 'Học sinh'}
+                              Tài khoản thường
                             </span>
                           )}
                           <span className="text-[10px] text-gray-400">Đang hoạt động</span>

@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { authService, getAuthUser } from '@/server/authService';
+import { passwordIsSupported } from '@/server/recoveryCodes';
 
 export async function POST(req: NextRequest) {
   try {
@@ -18,9 +19,9 @@ export async function POST(req: NextRequest) {
         { status: 400 }
       );
     }
-    if (!body.newPassword || body.newPassword.length < 6) {
+    if (!passwordIsSupported(body.newPassword)) {
       return NextResponse.json(
-        { success: false, error: 'Mật khẩu mới phải có tối thiểu 6 ký tự' },
+        { success: false, error: 'Mật khẩu mới phải có tối thiểu 8 ký tự và tối đa 72 byte' },
         { status: 400 }
       );
     }

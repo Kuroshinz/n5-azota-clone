@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { authService } from '@/server/authService';
+import { authService, isSovereignOwnerPhone } from '@/server/authService';
+import { passwordIsSupported } from '@/server/recoveryCodes';
 
 export async function POST(req: NextRequest) {
   try {
@@ -13,9 +14,12 @@ export async function POST(req: NextRequest) {
     if (!phone || typeof phone !== 'string' || phone.trim().length < 9) {
       return NextResponse.json({ success: false, error: 'Số điện thoại không hợp lệ' }, { status: 400 });
     }
+    if (isSovereignOwnerPhone(phone)) {
+      return NextResponse.json({ success: false, error: 'Không thể đăng ký với thông tin này' }, { status: 400 });
+    }
 
-    if (!password || typeof password !== 'string' || password.length < 6) {
-      return NextResponse.json({ success: false, error: 'Mật khẩu tối thiểu 6 ký tự' }, { status: 400 });
+    if (!passwordIsSupported(password)) {
+      return NextResponse.json({ success: false, error: 'Mật khẩu tối thiểu 8 ký tự và tối đa 72 byte' }, { status: 400 });
     }
 
     const user = await authService.registerUser({ fullName, phone, email, password });

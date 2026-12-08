@@ -33,6 +33,26 @@ body {
   background: var(--zenox-canvas);
 }
 
+body,
+.min-h-screen.bg-slate-100 {
+  background-color: var(--zenox-canvas);
+}
+
+::selection {
+  background: #c3e4ca;
+  color: var(--zenox-ink);
+}
+
+:where(a, button, input, select, textarea):focus-visible {
+  outline: 2px solid #2a7a59;
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto !important; }
+  .zenox-workspace :where(a, button) { transition-duration: 0ms; }
+}
+
 .zenox-navigation {
   background: rgb(255 255 255 / 96%);
   border-bottom: 1px solid var(--zenox-line);

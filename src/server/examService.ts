@@ -3,8 +3,10 @@ import { ProctoringReport } from '../types/proctoring';
 import { parseExamText } from '../parser/examParser';
 import { calculateScore, getExam as getLocalExam, saveExam as saveLocalExam, listExams as listLocalExams, getSubmissions as getLocalSubmissions, saveSubmission as saveLocalSubmission, deleteExam as deleteLocalExam } from '../storage/examStorage';
 import { prisma, isDatabaseConfigured } from './prisma';
+import { createHash } from 'node:crypto';
 
 export interface SubmitExamParams {
+  attemptId?: string;
   examId: string;
   userId?: string | null;
   studentName?: string;
@@ -269,7 +271,10 @@ export class ExamService {
     return true;
   }
 
-  public async submitExam(params: SubmitExamParams): Promise<Submission> {
+  public async submitExam(params: SubmitExamParams, { durable = false } = {}): Promise<Submission> {
+    if (durable && !isDatabaseConfigured && process.env.NODE_ENV === 'production') {
+      throw new Error('PostgreSQL is required to submit an exam');
+    }
     const exam = await this.getExam(params.examId);
     if (!exam) {
       throw new Error(`Exam with id ${params.examId} not found`);
@@ -277,7 +282,13 @@ export class ExamService {
 
     const { score, totalScore } = calculateScore(exam, params.answers);
 
-    const submissionId = `sub-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`;
+    const submissionId = params.attemptId
+      ? 'sub-' + createHash('sha256').update(JSON.stringify([params.examId, params.userId ?? null, params.attemptId])).digest('hex')
+      : `sub-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`;
+    if (!isDatabaseConfigured && params.attemptId) {
+      const existing = memorySubmissions.get(submissionId);
+      if (existing) return existing;
+    }
     const answersJson = JSON.stringify(params.answers || {});
     const proctoringReportJson = JSON.stringify(params.proctoringReport || DEFAULT_PROCTORING_REPORT);
 
@@ -294,12 +305,14 @@ export class ExamService {
       proctoringReport: params.proctoringReport,
     };
 
-    saveLocalSubmission(submissionObj);
-    memorySubmissions.set(submissionId, submissionObj);
+    if (!durable || !isDatabaseConfigured) {
+      saveLocalSubmission(submissionObj);
+      memorySubmissions.set(submissionId, submissionObj);
+    }
 
     if (isDatabaseConfigured) {
       // 1. Ensure exam exists in PostgreSQL so foreign key doesn't reject submission
-      try {
+      if (!durable) try {
         const dbExam = await prisma.exam.findUnique({
           where: { id: params.examId },
           select: { id: true },
@@ -313,8 +326,8 @@ export class ExamService {
       } catch {}
 
       // 2. Validate userId in PostgreSQL
-      let safeUserId: string | null = null;
-      if (params.userId) {
+      let safeUserId = durable ? params.userId ?? null : null;
+      if (!durable && params.userId) {
         try {
           const userRec = await prisma.user.findUnique({
             where: { id: params.userId },
@@ -362,6 +375,11 @@ export class ExamService {
           user: record.user,
         };
       } catch (e: any) {
+        if (params.attemptId && e.code === 'P2002') {
+          const existing = await this.getSubmission(submissionId);
+          if (existing) return existing;
+        }
+        if (durable) throw e;
         console.warn('Prisma retry submission with safe fallback:', e.message);
         try {
           const record = await prisma.submission.create({

@@ -347,7 +347,7 @@ export default function AdminDashboardPage() {
           fullName: targetUserForEdit.fullName,
           phone: targetUserForEdit.phone,
           email: targetUserForEdit.email,
-          role: targetUserForEdit.role,
+          role: user?.role === 'OWNER' ? targetUserForEdit.role : undefined,
         }),
       });
       const data = await res.json();
@@ -636,7 +636,7 @@ export default function AdminDashboardPage() {
       `"${(u.fullName || '').replace(/"/g, '""')}"`,
       `"${u.phone || ''}"`,
       `"${u.email || ''}"`,
-      u.role === 'ADMIN' ? 'Quản trị viên' : u.role === 'TEACHER' ? 'Giáo viên' : 'Học sinh',
+      u.role === 'ADMIN' ? 'Quản trị viên' : u.role === 'OWNER' ? 'Chủ sở hữu' : 'Tài khoản thường',
       u._count?.exams || 0,
       `"${new Date(u.createdAt).toLocaleString('vi-VN')}"`
     ]);
@@ -1332,7 +1332,7 @@ export default function AdminDashboardPage() {
                 className="w-full sm:w-48 py-2 px-3 bg-slate-50 border border-gray-200 rounded-xl text-xs font-semibold text-gray-700 focus:outline-none focus:ring-2 focus:ring-purple-500/20"
               >
                 <option value="">Tất cả vai trò</option>
-                <option value="USER">Người dùng (Giáo viên / Học sinh)</option>
+                <option value="USER">Tài khoản thường</option>
                 <option value="ADMIN">Quản trị viên (Admin)</option>
                 <option value="OWNER">Chủ Sở Hữu (OWNER)</option>
               </select>
@@ -1352,18 +1352,14 @@ export default function AdminDashboardPage() {
                   Đã chọn <span className="text-purple-700">{selectedUserIds.size}</span> người dùng:
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
-                  <button
-                    onClick={() => handleBulkUserRole('TEACHER')}
-                    className="px-2.5 py-1 bg-white hover:bg-purple-100 text-purple-700 border border-purple-300 rounded-lg font-bold transition shadow-2xs cursor-pointer"
-                  >
-                    Chuyển thành Giáo viên
-                  </button>
+                  {user.role === 'OWNER' && (
                   <button
                     onClick={() => handleBulkUserRole('USER')}
                     className="px-2.5 py-1 bg-white hover:bg-purple-100 text-purple-700 border border-purple-300 rounded-lg font-bold transition shadow-2xs cursor-pointer"
                   >
-                    Chuyển thành Học sinh
+                    Chuyển thành tài khoản thường
                   </button>
+                  )}
                   <button
                     onClick={handleBulkUserDelete}
                     className="px-2.5 py-1 bg-rose-600 hover:bg-rose-700 text-white rounded-lg font-bold transition shadow-2xs cursor-pointer"
@@ -1538,12 +1534,12 @@ export default function AdminDashboardPage() {
                     <span className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold shrink-0 ${
                       u.role === 'ADMIN'
                         ? 'bg-purple-100 text-purple-700 border border-purple-200'
-                        : u.role === 'TEACHER'
-                        ? 'bg-blue-100 text-blue-700 border border-blue-200'
+                        : u.role === 'OWNER'
+                        ? 'bg-amber-100 text-amber-800 border border-amber-200'
                         : 'bg-slate-100 text-slate-700 border border-slate-200'
                     }`}>
                       <UserCheck className="h-3 w-3" />
-                      {u.role === 'ADMIN' ? 'Quản trị' : u.role === 'TEACHER' ? 'Giáo viên' : 'Học sinh'}
+                      {u.role === 'ADMIN' ? 'Quản trị' : u.role === 'OWNER' ? 'Chủ sở hữu' : 'Tài khoản thường'}
                     </span>
                   </div>
 
@@ -2450,7 +2446,9 @@ export default function AdminDashboardPage() {
                 </label>
                 <input
                   type="text"
-                  placeholder="Nhập mật khẩu ban đầu (tùy chọn)"
+                  required
+                  minLength={8}
+                  placeholder="Tối thiểu 8 ký tự"
                   value={newUserData.password}
                   onChange={(e) => setNewUserData({ ...newUserData, password: e.target.value })}
                   className="w-full px-3.5 py-2 bg-slate-50 border border-gray-200 rounded-xl text-xs font-medium focus:bg-white focus:outline-none focus:ring-2 focus:ring-purple-500/20"
@@ -2466,8 +2464,8 @@ export default function AdminDashboardPage() {
                   onChange={(e) => setNewUserData({ ...newUserData, role: e.target.value })}
                   className="w-full px-3.5 py-2 bg-slate-50 border border-gray-200 rounded-xl text-xs font-bold text-gray-800"
                 >
-                  <option value="USER">Người dùng (Giáo viên / Học sinh)</option>
-                  <option value="ADMIN">Quản trị viên (Admin Master)</option>
+                  <option value="USER">Tài khoản thường</option>
+                  {user.role === 'OWNER' && <option value="ADMIN">Quản trị viên</option>}
                 </select>
               </div>
 
@@ -2614,10 +2612,11 @@ export default function AdminDashboardPage() {
                 </label>
                 <select
                   value={targetUserForEdit.role}
+                  disabled={user?.role !== 'OWNER'}
                   onChange={(e) => setTargetUserForEdit({ ...targetUserForEdit, role: e.target.value })}
                   className="w-full px-3.5 py-2 bg-slate-50 border border-gray-200 rounded-xl text-xs font-bold text-gray-800"
                 >
-                  <option value="USER">USER (Giáo viên / Học sinh)</option>
+                  <option value="USER">Tài khoản thường</option>
                   <option value="ADMIN">ADMIN (Quản trị viên)</option>
                 </select>
               </div>
@@ -3362,7 +3361,7 @@ export default function AdminDashboardPage() {
                               </div>
                             </div>
                             <span className="rounded-md bg-purple-100 px-2 py-0.5 text-[10px] font-bold text-purple-700">
-                              {u.role === 'ADMIN' ? 'Quản trị' : u.role === 'TEACHER' ? 'Giáo viên' : 'Học sinh'}
+                              {u.role === 'ADMIN' ? 'Quản trị' : u.role === 'OWNER' ? 'Chủ sở hữu' : 'Tài khoản thường'}
                             </span>
                           </div>
                         ))}

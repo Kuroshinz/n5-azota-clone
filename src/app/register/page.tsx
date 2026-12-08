@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { BookOpen, Lock, Phone, User, Mail, ArrowRight, AlertCircle, Loader2 } from 'lucide-react';
 import { useAuth } from '@/context/AuthContext';
+import { authRedirect } from '@/utils/authRedirect';
 
 function RegisterForm() {
   const [fullName, setFullName] = useState('');
@@ -17,7 +18,7 @@ function RegisterForm() {
 
   const { register } = useAuth();
   const searchParams = useSearchParams();
-  const redirectUrl = searchParams.get('redirect') || '/';
+  const redirectUrl = authRedirect(searchParams.get('redirect'));
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -31,8 +32,8 @@ function RegisterForm() {
       setError('Vui lòng nhập số điện thoại hợp lệ');
       return;
     }
-    if (!password || password.length < 6) {
-      setError('Mật khẩu phải có tối thiểu 6 ký tự');
+    if (!password || password.length < 8) {
+      setError('Mật khẩu phải có tối thiểu 8 ký tự');
       return;
     }
     if (password !== confirmPassword) {
@@ -58,12 +59,12 @@ function RegisterForm() {
   };
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-indigo-50/60 via-white to-slate-100 p-4">
+    <div className="zenox-workspace min-h-screen flex items-center justify-center p-4">
       <div className="w-full max-w-md">
         {/* Brand */}
         <div className="text-center mb-8">
           <Link href="/" className="inline-flex items-center gap-2.5 mb-2 group">
-            <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-indigo-600 text-white shadow-lg shadow-indigo-200 group-hover:scale-105 transition">
+            <div className="flex h-11 w-11 items-center justify-center rounded-2xl zenox-primary group-hover:scale-105 transition">
               <BookOpen className="h-6 w-6" />
             </div>
             <span className="text-2xl font-black tracking-tight text-indigo-950">ZENOX EXAM</span>
@@ -133,7 +134,7 @@ function RegisterForm() {
 
             <div>
               <label className="block text-xs font-bold text-gray-700 mb-1">
-                Mật khẩu (tối thiểu 6 ký tự)
+                Mật khẩu (tối thiểu 8 ký tự)
               </label>
               <div className="relative">
                 <input
@@ -166,7 +167,7 @@ function RegisterForm() {
             <button
               type="submit"
               disabled={submitting}
-              className="w-full mt-2 flex items-center justify-center gap-2 rounded-xl bg-indigo-600 px-4 py-2.5 text-xs sm:text-sm font-bold text-white shadow-md shadow-indigo-200 hover:bg-indigo-700 active:scale-98 transition disabled:opacity-50 cursor-pointer"
+              className="w-full mt-2 flex items-center justify-center gap-2 rounded-xl zenox-primary px-4 py-2.5 text-xs sm:text-sm font-bold text-white shadow-md shadow-indigo-200 active:scale-98 transition disabled:opacity-50 cursor-pointer"
             >
               {submitting ? (
                 <>

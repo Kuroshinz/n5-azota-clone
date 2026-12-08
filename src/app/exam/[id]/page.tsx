@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useParams, useRouter, useSearchParams } from 'next/navigation';
 import { useAuth } from '../../../context/AuthContext';
 import Link from 'next/link';
@@ -11,7 +11,6 @@ import {
   getDraft,
   saveDraft,
   clearDraft,
-  calculateScore,
   saveSubmission,
 } from '../../../storage/examStorage';
 import { shuffleExamQuestions, validateExamAccess } from '../../../utils/examSettings';
@@ -177,6 +176,9 @@ export default function ExamTakingPage() {
     }
   };
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [submitError, setSubmitError] = useState(false);
+  const pendingAttempt = useRef<string | null>(null);
+  const submitInFlight = useRef(false);
   const [isAutoSubmitting, setIsAutoSubmitting] = useState(false);
 
   const [answers, setAnswers] = useState<Record<number, StudentAnswerValue>>({});
@@ -339,63 +341,47 @@ export default function ExamTakingPage() {
   };
 
   const handleSubmitExam = async (forced = false) => {
-    if (!exam || isSubmitting) return;
-
+    if (!exam || submitInFlight.current) return;
+    pendingAttempt.current ??= crypto.randomUUID();
+    submitInFlight.current = true;
     setIsSubmitting(true);
-    const finalReport = getReport();
-
-    if (forced) {
-      finalReport.events.push({
-        type: 'out_screen',
-        timestamp: Date.now(),
-        details: 'Tự động thu bài do vi phạm quy chế thi vượt quá giới hạn cho phép',
-      });
-    }
-
-    const scoreResult = calculateScore(exam, answers);
-    const finalStudentName = user?.fullName || studentName.trim() || 'Học sinh';
-    const finalStudentPhone = user?.phone || studentPhone.trim() || null;
-
-    let finalSubmission: Submission = {
-      id: `sub-${Date.now()}`,
-      examId: exam.id,
-      userId: user?.id || null,
-      studentName: finalStudentName,
-      studentPhone: finalStudentPhone,
-      answers,
-      score: scoreResult.score,
-      totalScore: scoreResult.totalScore,
-      submittedAt: new Date().toISOString(),
-      proctoringReport: finalReport,
-    };
-
+    setSubmitError(false);
     try {
-      const res = await fetch('/api/submissions', {
+      const finalReport = getReport();
+      if (forced) {
+        finalReport.events.push({
+          type: 'out_screen',
+          timestamp: Date.now(),
+          details: 'Tự động thu bài do vượt giới hạn vi phạm',
+        });
+      }
+      const response = await fetch('/api/submissions', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           examId: exam.id,
-          userId: user?.id || null,
-          studentName: finalStudentName,
-          studentPhone: finalStudentPhone,
+          attemptId: pendingAttempt.current,
+          studentName: user?.fullName || studentName.trim() || 'Học sinh',
+          studentPhone: user?.phone || studentPhone.trim() || null,
           answers,
           proctoringReport: finalReport,
           isPreview,
         }),
       });
-      const data = await res.json();
-      if (data.success && data.submission) {
-        finalSubmission = data.submission;
+      const data = await response.json();
+      const submission: Submission | undefined = data.submission;
+      if (!response.ok || !data.success || !submission?.id) {
+        setSubmitError(true);
+        return;
       }
-    } catch (e) {
-      console.warn('Submission API error, falling back to local storage', e);
-    } finally {
-      if (!isPreview) {
-        saveSubmission(finalSubmission);
-      }
+      if (!isPreview) saveSubmission(submission);
       clearDraft(exam.id);
-      // Seamlessly redirect to the dedicated Result & Analysis Page!
-      router.push(`/exam/${exam.id}/result/${finalSubmission.id}${isPreview ? '?preview=true' : ''}`);
+      router.push(`/exam/${exam.id}/result/${submission.id}${isPreview ? '?preview=true' : ''}`);
+    } catch {
+      setSubmitError(true);
+    } finally {
+      submitInFlight.current = false;
+      setIsSubmitting(false);
     }
   };
 
@@ -623,7 +609,15 @@ export default function ExamTakingPage() {
 
   // Active Exam Taking Screen
   return (
-    <div className="min-h-screen bg-slate-100 pb-16">
+    <div className="zenox-workspace min-h-screen pb-16">
+      {submitError && (
+        <div role="alert" className="fixed inset-x-3 top-3 z-[70] mx-auto flex max-w-xl flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950 shadow-md">
+          <p>Máy chủ chưa xác nhận nộp bài. Câu trả lời đang được giữ.</p>
+          <button type="button" onClick={() => handleSubmitExam(isAutoSubmitting)} className="zenox-primary rounded-lg px-3 py-2 font-semibold">
+            Thử nộp lại
+          </button>
+        </div>
+      )}
       {/* Sticky Test Header */}
       <header className="sticky top-0 z-20 border-b border-gray-200 bg-white/95 px-3 sm:px-6 py-2.5 sm:py-3 backdrop-blur shadow-sm">
         <div className="mx-auto flex max-w-7xl items-center justify-between gap-2">
@@ -1089,7 +1083,7 @@ export default function ExamTakingPage() {
                   type="button"
                   disabled={isSubmitting}
                   onClick={() => handleSubmitExam()}
-                  className="px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-xs font-bold text-white shadow-md hover:shadow-indigo-200 transition disabled:opacity-50 cursor-pointer"
+                  className="px-5 py-2.5 rounded-xl zenox-primary text-xs font-bold shadow-sm transition disabled:opacity-50 cursor-pointer"
                 >
                   {isSubmitting ? 'Đang nộp...' : 'Xác nhận nộp bài'}
                 </button>

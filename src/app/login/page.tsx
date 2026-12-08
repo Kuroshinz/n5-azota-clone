@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { BookOpen, Lock, Phone, ArrowRight, AlertCircle, Loader2 } from 'lucide-react';
 import { useAuth } from '@/context/AuthContext';
+import { authRedirect } from '@/utils/authRedirect';
 
 function LoginForm() {
   const [identifier, setIdentifier] = useState('');
@@ -15,7 +16,7 @@ function LoginForm() {
   const { login } = useAuth();
   const router = useRouter();
   const searchParams = useSearchParams();
-  const redirectUrl = searchParams.get('redirect') || '/';
+  const redirectUrl = authRedirect(searchParams.get('redirect'));
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -42,12 +43,12 @@ function LoginForm() {
   };
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-indigo-50/60 via-white to-slate-100 p-4">
+    <div className="zenox-workspace min-h-screen flex items-center justify-center p-4">
       <div className="w-full max-w-md">
         {/* Brand */}
         <div className="text-center mb-8">
           <Link href="/" className="inline-flex items-center gap-2.5 mb-2 group">
-            <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-indigo-600 text-white shadow-lg shadow-indigo-200 group-hover:scale-105 transition">
+            <div className="flex h-11 w-11 items-center justify-center rounded-2xl zenox-primary group-hover:scale-105 transition">
               <BookOpen className="h-6 w-6" />
             </div>
             <span className="text-2xl font-black tracking-tight text-indigo-950">ZENOX EXAM</span>
@@ -74,6 +75,7 @@ function LoginForm() {
                 <input
                   type="text"
                   value={identifier}
+                  autoComplete="username"
                   onChange={(e) => setIdentifier(e.target.value)}
                   placeholder="Ví dụ: 0988xxxxxx hoặc email@domain.com"
                   className="w-full rounded-xl border border-gray-200 px-3.5 py-2.5 pl-10 text-xs sm:text-sm font-medium text-gray-900 placeholder:text-gray-400 focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500"
@@ -98,6 +100,7 @@ function LoginForm() {
               <div className="relative">
                 <input
                   type="password"
+                  autoComplete="current-password"
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   placeholder="Nhập mật khẩu..."
@@ -110,7 +113,7 @@ function LoginForm() {
             <button
               type="submit"
               disabled={submitting}
-              className="w-full flex items-center justify-center gap-2 rounded-xl bg-indigo-600 px-4 py-2.5 text-xs sm:text-sm font-bold text-white shadow-md shadow-indigo-200 hover:bg-indigo-700 active:scale-98 transition disabled:opacity-50 cursor-pointer"
+              className="w-full flex items-center justify-center gap-2 rounded-xl zenox-primary px-4 py-2.5 text-xs sm:text-sm font-bold text-white shadow-md shadow-indigo-200 active:scale-98 transition disabled:opacity-50 cursor-pointer"
             >
               {submitting ? (
                 <>

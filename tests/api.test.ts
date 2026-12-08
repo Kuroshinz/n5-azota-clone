@@ -1,6 +1,7 @@
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { NextRequest } from 'next/server';
 import { GET as getExamHandler } from '../src/app/api/exams/[id]/route';
+import { POST as submitHandler } from '../src/app/api/submissions/route';
 import { examService } from '../src/server/examService';
 import { prisma } from '../src/server/prisma';
 
@@ -59,6 +60,33 @@ D. 4
     expect(data.exam.questions[0]).toMatchObject({ audioUrl, audioPlayLimit: 2 });
     expect(data.exam.questions[0]).not.toHaveProperty('correctAnswer');
     expect(data.exam.questions[1]).not.toHaveProperty('audioUrl');
+  });
+
+  it('returns the same recorded submission when an attempt is retried', async () => {
+    const exam = await examService.createExamFromText(sampleExamText);
+    const body = JSON.stringify({ examId: exam.id, attemptId: '3bcbb482-2a5c-4f08-9e49-2c4872480452', answers: { 1: 'A' } });
+    const request = () => new NextRequest('http://localhost/api/submissions', { method: 'POST', body });
+    const first = await submitHandler(request());
+    const second = await submitHandler(request());
+    expect(first.status).toBe(200);
+    expect(second.status).toBe(200);
+    expect((await first.json()).submission.id).toBe((await second.json()).submission.id);
+    expect(await examService.getSubmissions(exam.id)).toHaveLength(1);
+  });
+
+  it('does not confirm a temporary submission when production has no database', async () => {
+    const exam = await examService.createExamFromText(sampleExamText);
+    vi.stubEnv('NODE_ENV', 'production');
+    try {
+      const result = await submitHandler(new NextRequest('http://localhost/api/submissions', {
+        method: 'POST',
+        body: JSON.stringify({ examId: exam.id, answers: { 1: 'A' } }),
+      }));
+      expect(result.status).toBe(503);
+      expect(await examService.getSubmissions(exam.id)).toHaveLength(0);
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 
   it('handles student submission, scoring, and proctoring telemetry', async () => {

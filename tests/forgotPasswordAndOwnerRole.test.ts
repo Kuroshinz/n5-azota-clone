@@ -31,69 +31,16 @@ describe('Forgot Password Flow & OWNER Sovereign Role Enforcement', () => {
   });
 
   describe('Part 1: Forgot Password & Account Recovery', () => {
-    it('should reject OTP request for non-existent account', async () => {
-      const req = new NextRequest('http://localhost:3000/api/auth/forgot-password', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action: 'request_otp', identifier: '0900000000' }),
-      });
-      const res = await forgotPasswordHandler(req);
-      expect(res.status).toBe(404);
-      const data = await res.json();
-      expect(data.success).toBe(false);
-      expect(data.error).toContain('Không tìm thấy tài khoản');
-    });
-
-    it('should generate 6-digit OTP and successfully reset password for student', async () => {
-      // Step 1: Request OTP
-      const req1 = new NextRequest('http://localhost:3000/api/auth/forgot-password', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action: 'request_otp', identifier: studentPhone }),
-      });
-      const res1 = await forgotPasswordHandler(req1);
-      expect(res1.status).toBe(200);
-      const data1 = await res1.json();
-      expect(data1.success).toBe(true);
-      expect(data1.otp).toBeDefined();
-      expect(data1.otp.length).toBe(6);
-
-      const receivedOtp = data1.otp;
-
-      // Step 2: Try reset with wrong OTP
-      const reqFail = new NextRequest('http://localhost:3000/api/auth/forgot-password', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          action: 'reset_password',
-          identifier: studentPhone,
-          otp: '000000',
-          newPassword: 'myBrandNewPassword2026',
-        }),
-      });
-      const resFail = await forgotPasswordHandler(reqFail);
-      expect(resFail.status).toBe(400);
-
-      // Step 3: Reset with correct OTP
-      const req2 = new NextRequest('http://localhost:3000/api/auth/forgot-password', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          action: 'reset_password',
-          identifier: studentPhone,
-          otp: receivedOtp,
-          newPassword: 'myBrandNewPassword2026',
-        }),
-      });
-      const res2 = await forgotPasswordHandler(req2);
-      expect(res2.status).toBe(200);
-      const data2 = await res2.json();
-      expect(data2.success).toBe(true);
-
-      // Step 4: Verify student can log in with new password
-      const loginSuccess = await authService.loginUser(studentPhone, 'myBrandNewPassword2026');
-      expect(loginSuccess.token).toBeDefined();
-      expect(loginSuccess.user.phone).toBe(studentPhone);
+    it('retires OTP without revealing a code or distinguishing existing accounts', async () => {
+      for (const identifier of [studentPhone, '0900000000']) {
+        const response = await forgotPasswordHandler(new NextRequest('http://localhost/api/auth/forgot-password', {
+          method: 'POST',
+          body: JSON.stringify({ action: 'request_otp', identifier }),
+        }));
+        expect(response.status).toBe(410);
+        expect(response.headers.get('cache-control')).toBe('no-store');
+        expect(await response.json()).not.toHaveProperty('otp');
+      }
     });
   });
 

@@ -1,6 +1,12 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma, isDatabaseConfigured } from '@/server/prisma';
-import { getAuthUser, getLocalUsers, updateLocalUserRole, deleteLocalUser, isAdminOrOwner, isOwner, authService, SUPER_ADMIN_CONFIG } from '@/server/authService';
+import { passwordIsSupported } from '@/server/recoveryCodes';
+import { getAuthUser, getLocalUsers, updateLocalUserRole, deleteLocalUser, isAdminOrOwner, isOwner, isSovereignOwnerPhone, authService, SUPER_ADMIN_CONFIG, resolveEffectiveRole } from '@/server/authService';
+
+function normalizeAdminUser<T extends { phone: string; role: string }>(user: T) {
+  const role = resolveEffectiveRole(user.phone, user.role);
+  return { ...user, role: role === 'ADMIN' || role === 'OWNER' ? role : 'USER' };
+}
 
 /**
  * GET /api/admin/users
@@ -21,7 +27,7 @@ export async function GET(req: NextRequest) {
     const role = searchParams.get('role');
 
     if (!isDatabaseConfigured) {
-      let localUsers = getLocalUsers();
+      let localUsers = getLocalUsers().map(normalizeAdminUser);
       if (role) {
         localUsers = localUsers.filter(u => u.role === role);
       }
@@ -39,7 +45,6 @@ export async function GET(req: NextRequest) {
       const users = await prisma.user.findMany({
         where: {
           AND: [
-            role ? { role } : {},
             query ? {
               OR: [
                 { fullName: { contains: query } },
@@ -66,10 +71,11 @@ export async function GET(req: NextRequest) {
         }
       });
 
-      return NextResponse.json({ success: true, users });
+      const normalizedUsers = users.map(normalizeAdminUser);
+      return NextResponse.json({ success: true, users: role ? normalizedUsers.filter(user => user.role === role) : normalizedUsers });
     } catch (dbErr: any) {
       console.warn('Prisma DB query failed in /api/admin/users, falling back to local users:', dbErr.message);
-      let localUsers = getLocalUsers();
+      let localUsers = getLocalUsers().map(normalizeAdminUser);
       if (role) {
         localUsers = localUsers.filter(u => u.role === role);
       }
@@ -104,7 +110,7 @@ export async function PATCH(req: NextRequest) {
     const body = await req.json();
     const { userId, newRole } = body;
 
-    if (!userId || !['USER', 'TEACHER', 'ADMIN'].includes(newRole)) {
+    if (!userId || !['USER', 'ADMIN'].includes(newRole)) {
       return NextResponse.json(
         { success: false, error: 'Dữ liệu không hợp lệ' },
         { status: 400 }
@@ -143,7 +149,8 @@ export async function PATCH(req: NextRequest) {
 
     if (!isDatabaseConfigured) {
       const updated = updateLocalUserRole(userId, newRole);
-      return NextResponse.json({ success: true, user: updated || { id: userId, role: newRole } });
+      return updated ? NextResponse.json({ success: true, user: updated })
+        : NextResponse.json({ success: false, error: 'Không tìm thấy tài khoản' }, { status: 404 });
     }
 
     try {
@@ -155,8 +162,7 @@ export async function PATCH(req: NextRequest) {
 
       return NextResponse.json({ success: true, user: updated });
     } catch {
-      const updated = updateLocalUserRole(userId, newRole);
-      return NextResponse.json({ success: true, user: updated || { id: userId, role: newRole } });
+      return NextResponse.json({ success: false, error: 'Chưa cập nhật được vai trò trong cơ sở dữ liệu' }, { status: 503 });
     }
   } catch (err: any) {
     return NextResponse.json({ success: false, error: err.message }, { status: 500 });
@@ -188,6 +194,10 @@ export async function DELETE(req: NextRequest) {
     }
 
     const targetDeleteUser = await authService.getUserById(userId);
+    if (!targetDeleteUser) return NextResponse.json({ success: false, error: 'Không tìm thấy tài khoản' }, { status: 404 });
+    if (isAdminOrOwner(targetDeleteUser) && !isOwner(auth)) {
+      return NextResponse.json({ success: false, error: 'Chỉ Chủ sở hữu (OWNER) được quản lý tài khoản quản trị' }, { status: 403 });
+    }
     if (userId === auth?.userId || userId === 'admin-master-root' || (targetDeleteUser && isOwner(targetDeleteUser))) {
       return NextResponse.json(
         { success: false, error: 'Không thể xóa tài khoản Chủ sở hữu (OWNER)' },
@@ -206,8 +216,7 @@ export async function DELETE(req: NextRequest) {
       });
       return NextResponse.json({ success: true, message: 'Đã xóa người dùng thành công' });
     } catch {
-      deleteLocalUser(userId);
-      return NextResponse.json({ success: true, message: 'Đã xóa người dùng thành công' });
+      return NextResponse.json({ success: false, error: 'Chưa xóa được tài khoản trong cơ sở dữ liệu' }, { status: 503 });
     }
   } catch (err: any) {
     return NextResponse.json({ success: false, error: err.message }, { status: 500 });
@@ -241,7 +250,6 @@ export async function POST(req: NextRequest) {
           error: 'Mật khẩu mới phải có tối thiểu 6 ký tự'
         }, { status: 400 });
       }
-      const { authService } = await import('@/server/authService');
       await authService.adminResetPassword(targetUserId, newPassword);
       return NextResponse.json({
         success: true,
@@ -255,11 +263,13 @@ export async function POST(req: NextRequest) {
         return NextResponse.json({ success: false, error: 'Thiếu danh sách userIds' }, { status: 400 });
       }
       let count = 0;
-      for (const uid of userIds) {
-        if (uid !== auth?.userId && uid !== 'admin-master-root') {
+      for (const uid of new Set(userIds)) {
+        if (typeof uid !== 'string' || uid === auth?.userId) continue;
+        const target = await authService.getUserById(uid);
+        if (target && !isOwner(target) && (!isAdminOrOwner(target) || isOwner(auth))) {
           try {
             if (isDatabaseConfigured) {
-              await prisma.user.delete({ where: { id: uid } }).catch(() => deleteLocalUser(uid));
+              await prisma.user.delete({ where: { id: uid } });
             } else {
               deleteLocalUser(uid);
             }
@@ -272,15 +282,20 @@ export async function POST(req: NextRequest) {
 
     if (body.action === 'bulk_role') {
       const { userIds, newRole } = body;
-      if (!Array.isArray(userIds) || !['USER', 'ADMIN', 'TEACHER'].includes(newRole)) {
+      if (!Array.isArray(userIds) || !['USER', 'ADMIN'].includes(newRole)) {
         return NextResponse.json({ success: false, error: 'Dữ liệu không hợp lệ' }, { status: 400 });
       }
+      if (!isOwner(auth)) {
+        return NextResponse.json({ success: false, error: 'Chỉ Chủ sở hữu (OWNER) được đổi quyền hàng loạt' }, { status: 403 });
+      }
       let count = 0;
-      for (const uid of userIds) {
-        if (uid !== auth?.userId || newRole === 'ADMIN') {
+      for (const uid of new Set(userIds)) {
+        if (typeof uid !== 'string' || uid === auth?.userId) continue;
+        const target = await authService.getUserById(uid);
+        if (target && !isOwner(target)) {
           try {
             if (isDatabaseConfigured) {
-              await prisma.user.update({ where: { id: uid }, data: { role: newRole } }).catch(() => updateLocalUserRole(uid, newRole));
+              await prisma.user.update({ where: { id: uid }, data: { role: newRole } });
             } else {
               updateLocalUserRole(uid, newRole);
             }
@@ -292,6 +307,15 @@ export async function POST(req: NextRequest) {
     }
 
     const { fullName, phone, email, password, role } = body;
+    if (role !== undefined && !['USER', 'ADMIN'].includes(role)) {
+      return NextResponse.json({ success: false, error: 'Vai trò không hợp lệ' }, { status: 400 });
+    }
+    if (role === 'ADMIN' && !isOwner(auth)) {
+      return NextResponse.json({ success: false, error: 'Chỉ Chủ sở hữu (OWNER) được cấp quyền quản trị' }, { status: 403 });
+    }
+    if (!passwordIsSupported(password)) {
+      return NextResponse.json({ success: false, error: 'Mật khẩu ban đầu cần tối thiểu 8 ký tự và tối đa 72 byte' }, { status: 400 });
+    }
 
     if (!fullName || typeof fullName !== 'string' || fullName.trim().length < 2) {
       return NextResponse.json({ success: false, error: 'Họ và tên tối thiểu 2 ký tự' }, { status: 400 });
@@ -299,8 +323,10 @@ export async function POST(req: NextRequest) {
     if (!phone || typeof phone !== 'string' || phone.trim().length < 9) {
       return NextResponse.json({ success: false, error: 'Số điện thoại không hợp lệ' }, { status: 400 });
     }
+    if (isSovereignOwnerPhone(phone)) {
+      return NextResponse.json({ success: false, error: 'Không thể tạo tài khoản với thông tin này' }, { status: 400 });
+    }
 
-    const { authService } = await import('@/server/authService');
     const newUser = await authService.adminCreateUser({
       fullName,
       phone,
@@ -333,7 +359,6 @@ export async function PUT(req: NextRequest) {
       return NextResponse.json({ success: false, error: 'Thiếu userId' }, { status: 400 });
     }
 
-    const { SUPER_ADMIN_CONFIG } = await import('@/server/authService');
     if (userId === SUPER_ADMIN_CONFIG.id) {
       return NextResponse.json(
         { success: false, error: 'Không thể xóa tài khoản của Chủ sở hữu (OWNER)' },
@@ -341,9 +366,15 @@ export async function PUT(req: NextRequest) {
       );
     }
 
-    const { authService } = await import('@/server/authService');
 
     // 1. Reset password if provided
+    const target = await authService.getUserById(userId);
+    if (!target) return NextResponse.json({ success: false, error: 'Không tìm thấy tài khoản' }, { status: 404 });
+    if (isOwner(target) || (isAdminOrOwner(target) && !isOwner(auth)) ||
+        (typeof phone === 'string' && isSovereignOwnerPhone(phone)) ||
+        (role !== undefined && (!isOwner(auth) || !['USER', 'ADMIN'].includes(role)))) {
+      return NextResponse.json({ success: false, error: 'Bạn không có quyền thay đổi tài khoản này' }, { status: 403 });
+    }
     if (newPassword) {
       if (typeof newPassword !== 'string' || newPassword.length < 6) {
         return NextResponse.json({ success: false, error: 'Mật khẩu mới tối thiểu 6 ký tự' }, { status: 400 });
