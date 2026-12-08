@@ -10,21 +10,23 @@ export async function POST(request: NextRequest) {
     }, { status: 410, headers: recoveryHeaders });
   }
 
-  const { identifier, recoveryCode, newPassword } = body ?? {};
-  if (typeof identifier !== 'string' || !identifier.trim() || identifier.length > 254 ||
+  const { recoveryCode, newPassword } = body ?? {};
+  const suppliedPhone = body?.phone ?? body?.identifier;
+  const phone = typeof suppliedPhone === 'string' ? suppliedPhone.trim() : '';
+  if (phone.length > 32 || !/^\+?[0-9]{9,15}$/.test(phone.replace(/[ .()-]/g, '')) ||
       typeof recoveryCode !== 'string' || recoveryCode.length > 64 || !validRecoveryCode(recoveryCode) ||
       !passwordIsSupported(newPassword)) {
     return NextResponse.json({
       success: false,
-      error: 'Kiểm tra tài khoản, mã dự phòng và mật khẩu mới (tối thiểu 8 ký tự, tối đa 72 byte).',
+      error: 'Nhập số điện thoại đã đăng ký, mã dự phòng dùng một lần và mật khẩu mới (tối thiểu 8 ký tự, tối đa 72 byte).',
     }, { status: 400, headers: recoveryHeaders });
   }
 
   try {
-    const recovered = await recoverPassword(identifier, recoveryCode, newPassword);
+    const recovered = await recoverPassword(phone, recoveryCode, newPassword);
     if (!recovered) return NextResponse.json({
       success: false,
-      error: 'Mã dự phòng không hợp lệ hoặc đã được sử dụng.',
+      error: 'Số điện thoại hoặc mã dự phòng không hợp lệ, hoặc mã đã được sử dụng.',
     }, { status: 400, headers: recoveryHeaders });
     return NextResponse.json({ success: true }, { headers: recoveryHeaders });
   } catch {

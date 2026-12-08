@@ -24,7 +24,7 @@ export default function ForgotPasswordPage() {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          identifier: data.get('identifier'),
+          phone: data.get('phone'),
           recoveryCode: data.get('recoveryCode'),
           newPassword: data.get('newPassword'),
         }),
@@ -53,13 +53,13 @@ export default function ForgotPasswordPage() {
           <p className="mt-3 text-sm text-emerald-800" role="status">Mật khẩu đã được cập nhật. Hãy đăng nhập lại.</p>
         ) : (
           <>
-            <p className="mt-2 text-sm text-slate-600">Mở tệp Zenox Exam đã tải từ Cài đặt và sao chép mã dự phòng.</p>
+            <p className="mt-2 text-sm text-slate-600">Nhập số điện thoại đã đăng ký và mã dự phòng trong tệp Zenox Exam đã tải từ Cài đặt.</p>
             <form onSubmit={resetPassword} className="mt-6 space-y-4">
-              <label className="block text-sm font-semibold">Số điện thoại hoặc email
-                <input name="identifier" autoComplete="username" required maxLength={254} className={inputStyle} />
+              <label className="block text-sm font-semibold">Số điện thoại đã đăng ký
+                <input name="phone" type="tel" autoComplete="tel" required maxLength={32} className={inputStyle} />
               </label>
-              <label className="block text-sm font-semibold">Mã dự phòng
-                <input name="recoveryCode" autoComplete="off" spellCheck={false} required maxLength={64} className={inputStyle} />
+              <label className="block text-sm font-semibold">Mã dự phòng dùng một lần
+                <input name="recoveryCode" autoComplete="off" autoCapitalize="none" spellCheck={false} required maxLength={64} className={inputStyle} />
               </label>
               <label className="block text-sm font-semibold">Mật khẩu mới
                 <input name="newPassword" type="password" autoComplete="new-password" required minLength={8} className={inputStyle} />

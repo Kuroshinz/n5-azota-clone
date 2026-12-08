@@ -53,22 +53,21 @@ export async function issueRecoveryCode(userId: string, currentPassword: string)
   return saved ? code.match(/.{4}/g)!.join('-') : null;
 }
 
-export async function recoverPassword(identifier: string, recoveryCode: string, newPassword: string) {
+export async function recoverPassword(phone: string, recoveryCode: string, newPassword: string) {
   if (!isDatabaseConfigured) throw new Error('Recovery database unavailable');
-  const value = identifier.trim();
   const digest = digestCode(normalizeRecoveryCode(recoveryCode));
   // Check the random code before hashing a new password, including for unknown accounts.
   const [match] = await prisma.$queryRaw<Array<{ user_id: string }>>`
     SELECT c.user_id FROM public.account_recovery_codes c
     JOIN public.users u ON u.id = c.user_id
-    WHERE c.digest = ${digest} AND (u.phone = ${value} OR lower(u.email) = lower(${value}))
+    WHERE c.digest = ${digest} AND u.phone = ${phone}
   `;
   if (!match) return false;
   const passwordHash = await authService.hashPassword(newPassword);
 
   return prisma.$transaction(async (tx) => {
     const [user] = await tx.$queryRaw<Array<{ id: string }>>`
-      SELECT id FROM public.users WHERE id = ${match.user_id} FOR UPDATE
+      SELECT id FROM public.users WHERE id = ${match.user_id} AND phone = ${phone} FOR UPDATE
     `;
     if (!user) return false;
     const consumed = await tx.$executeRaw`

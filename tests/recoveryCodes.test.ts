@@ -1,3 +1,5 @@
+import { NextRequest } from 'next/server';
+import { POST } from '../src/app/api/auth/forgot-password/route';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { issueRecoveryCode, recoverPassword, validRecoveryCode } from '../src/server/recoveryCodes';
 
@@ -39,8 +41,8 @@ vi.mock('../src/server/prisma', () => {
     isDatabaseConfigured: true,
     prisma: {
       user: { findUnique: async () => ({ passwordHash: fake.passwordHash }) },
-      $queryRaw: async (_query: TemplateStringsArray, digest: string, identifier: string) =>
-        digest === fake.storedDigest && identifier === 'student@example.test' ? [{ user_id: 'account-id' }] : [],
+      $queryRaw: async (_query: TemplateStringsArray, digest: string, phone: string) =>
+        digest === fake.storedDigest && phone === '0912345678' ? [{ user_id: 'account-id' }] : [],
       $transaction: (run: (transaction: typeof tx) => Promise<unknown>) => {
         const result = fake.tail.then(async () => {
           const previous = fake.storedDigest;
@@ -69,26 +71,38 @@ describe('One-time password recovery', () => {
     expect(validRecoveryCode(next)).toBe(true);
     expect(fake.storedDigest).toHaveLength(64);
     expect(fake.storedDigest).not.toContain(next.replace(/-/g, ''));
-    expect(await recoverPassword('student@example.test', original, 'new-password')).toBe(false);
-    expect(await recoverPassword('student@example.test', next, 'new-password')).toBe(true);
+    expect(await recoverPassword('0912345678', original, 'new-password')).toBe(false);
+    expect(await recoverPassword('0912345678', next, 'new-password')).toBe(true);
   });
 
   it('accepts only one recovery when two requests use the same code', async () => {
     const code = (await issueRecoveryCode('account-id', 'original'))!;
     const results = await Promise.all([
-      recoverPassword('student@example.test', code, 'password-one'),
-      recoverPassword('student@example.test', code, 'password-two'),
+      recoverPassword('0912345678', code, 'password-one'),
+      recoverPassword('0912345678', code, 'password-two'),
     ]);
     expect(results.sort()).toEqual([false, true]);
     expect(fake.writes).toBe(1);
-    expect(await recoverPassword('student@example.test', code, 'password-three')).toBe(false);
+    expect(await recoverPassword('0912345678', code, 'password-three')).toBe(false);
+  });
+
+  it('requires the registered phone without consuming a code for an email or different phone', async () => {
+    const recoveryCode = (await issueRecoveryCode('account-id', 'original'))!;
+    const request = (phone: string) => POST(new NextRequest('http://localhost/api/auth/forgot-password', {
+      method: 'POST', body: JSON.stringify({ phone, recoveryCode, newPassword: 'new-password' }),
+    }));
+    expect((await request('student@example.test')).status).toBe(400);
+    expect((await request('0912345679')).status).toBe(400);
+    expect((await request('0912345678')).status).toBe(200);
+    expect((await request('0912345678')).status).toBe(400);
+    expect(fake.writes).toBe(1);
   });
 
   it('preserves the code when writing a new password fails', async () => {
     const code = (await issueRecoveryCode('account-id', 'original'))!;
     fake.rejected = true;
-    await expect(recoverPassword('student@example.test', code, 'new-password')).rejects.toThrow();
+    await expect(recoverPassword('0912345678', code, 'new-password')).rejects.toThrow();
     fake.rejected = false;
-    expect(await recoverPassword('student@example.test', code, 'new-password')).toBe(true);
+    expect(await recoverPassword('0912345678', code, 'new-password')).toBe(true);
   });
 });
