@@ -1,0 +1,27 @@
+import { NextRequest, NextResponse } from 'next/server';
+import { getAuthUser, isOwner } from '@/server/authService';
+import { issueOwnerRecoveryCode, recoveryHeaders } from '@/server/recoveryCodes';
+
+export async function POST(request: NextRequest) {
+  const owner = getAuthUser(request);
+  if (!owner || !isOwner(owner)) {
+    return NextResponse.json({ error: 'Chỉ Owner được cấp mã cho tài khoản khác.' }, { status: 403, headers: recoveryHeaders });
+  }
+
+  const body = await request.json().catch(() => null);
+  if (typeof body?.targetId !== 'string' || !body.targetId || body.targetId.length > 128 ||
+      typeof body?.currentPassword !== 'string' || !body.currentPassword || body.currentPassword.length > 512) {
+    return NextResponse.json({ error: 'Chọn tài khoản và nhập mật khẩu hiện tại của Owner.' }, { status: 400, headers: recoveryHeaders });
+  }
+
+  try {
+    const issued = await issueOwnerRecoveryCode(owner.userId, body.targetId, body.currentPassword);
+    if (!issued) {
+      return NextResponse.json({ error: 'Không xác minh được Owner hoặc tài khoản này không thể nhận mã.' }, { status: 403, headers: recoveryHeaders });
+    }
+    console.info('Owner issued account recovery code', { ownerId: owner.userId, targetId: body.targetId });
+    return NextResponse.json(issued, { headers: recoveryHeaders });
+  } catch {
+    return NextResponse.json({ error: 'Chưa cấp được mã. Vui lòng thử lại sau.' }, { status: 503, headers: recoveryHeaders });
+  }
+}

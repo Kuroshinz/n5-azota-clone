@@ -1,8 +1,10 @@
 import { createHash, randomBytes } from 'node:crypto';
-import { authService } from './authService';
+import type { Prisma } from '@prisma/client';
+import { authService, resolveEffectiveRole } from './authService';
 import { isDatabaseConfigured, prisma } from './prisma';
 
 const CODE_PATTERN = /^[a-f0-9]{32}$/i;
+const OWNER_CODE_LIFETIME_MS = 30 * 60 * 1_000;
 
 export const recoveryHeaders = { 'Cache-Control': 'no-store' };
 
@@ -23,10 +25,23 @@ export function validRecoveryCode(code: string) {
   return CODE_PATTERN.test(normalizeRecoveryCode(code));
 }
 
+function displayCode(code: string) {
+  return code.match(/.{4}/g)!.join('-');
+}
+
+async function storeCode(tx: Prisma.TransactionClient, userId: string, code: string, expiresAt: Date | null) {
+  await tx.$executeRaw`
+    INSERT INTO public.account_recovery_codes (user_id, digest, expires_at)
+    VALUES (${userId}, ${digestCode(code)}, ${expiresAt})
+    ON CONFLICT (user_id) DO UPDATE SET digest = EXCLUDED.digest, expires_at = EXCLUDED.expires_at, created_at = now()
+  `;
+}
+
 export async function getRecoveryStatus(userId: string) {
   if (!isDatabaseConfigured) throw new Error('Recovery database unavailable');
   const [record] = await prisma.$queryRaw<Array<{ created_at: Date }>>`
     SELECT created_at FROM public.account_recovery_codes WHERE user_id = ${userId}
+      AND (expires_at IS NULL OR expires_at > now())
   `;
   return record?.created_at.toISOString() ?? null;
 }
@@ -42,15 +57,42 @@ export async function issueRecoveryCode(userId: string, currentPassword: string)
       SELECT "passwordHash" FROM public.users WHERE id = ${userId} FOR UPDATE
     `;
     if (locked?.passwordHash !== user.passwordHash) return false;
-    await tx.$executeRaw`
-      INSERT INTO public.account_recovery_codes (user_id, digest)
-      VALUES (${userId}, ${digestCode(code)})
-      ON CONFLICT (user_id) DO UPDATE SET digest = EXCLUDED.digest, created_at = now()
-    `;
+    await storeCode(tx, userId, code, null);
     return true;
   });
 
-  return saved ? code.match(/.{4}/g)!.join('-') : null;
+  return saved ? displayCode(code) : null;
+}
+
+type RecoveryPrincipal = { id: string; phone: string; role: string; passwordHash: string };
+
+export async function issueOwnerRecoveryCode(ownerId: string, targetId: string, currentPassword: string) {
+  if (!isDatabaseConfigured) throw new Error('Recovery database unavailable');
+  if (ownerId === targetId) return null;
+  const owner = await prisma.user.findUnique({
+    where: { id: ownerId },
+    select: { id: true, phone: true, role: true, passwordHash: true },
+  });
+  if (!owner || resolveEffectiveRole(owner.phone, owner.role) !== 'OWNER' ||
+      !(await authService.comparePassword(currentPassword, owner.passwordHash))) return null;
+
+  const code = randomBytes(16).toString('hex');
+  const expiresAt = new Date(Date.now() + OWNER_CODE_LIFETIME_MS);
+  const saved = await prisma.$transaction(async (tx) => {
+    const users = await tx.$queryRaw<RecoveryPrincipal[]>`
+      SELECT id, phone, role, "passwordHash" FROM public.users
+      WHERE id IN (${ownerId}, ${targetId}) ORDER BY id FOR UPDATE
+    `;
+    const lockedOwner = users.find(user => user.id === ownerId);
+    const target = users.find(user => user.id === targetId);
+    if (!lockedOwner || resolveEffectiveRole(lockedOwner.phone, lockedOwner.role) !== 'OWNER' ||
+        lockedOwner.passwordHash !== owner.passwordHash ||
+        !target || resolveEffectiveRole(target.phone, target.role) === 'OWNER') return false;
+    await storeCode(tx, target.id, code, expiresAt);
+    return true;
+  });
+
+  return saved ? { code: displayCode(code), expiresAt } : null;
 }
 
 export async function recoverPassword(phone: string, recoveryCode: string, newPassword: string) {
@@ -61,6 +103,7 @@ export async function recoverPassword(phone: string, recoveryCode: string, newPa
     SELECT c.user_id FROM public.account_recovery_codes c
     JOIN public.users u ON u.id = c.user_id
     WHERE c.digest = ${digest} AND u.phone = ${phone}
+      AND (c.expires_at IS NULL OR c.expires_at > now())
   `;
   if (!match) return false;
   const passwordHash = await authService.hashPassword(newPassword);
@@ -72,6 +115,7 @@ export async function recoverPassword(phone: string, recoveryCode: string, newPa
     if (!user) return false;
     const consumed = await tx.$executeRaw`
       DELETE FROM public.account_recovery_codes WHERE user_id = ${user.id} AND digest = ${digest}
+        AND (expires_at IS NULL OR expires_at > now())
     `;
     if (consumed !== 1) return false;
     await tx.user.update({ where: { id: user.id }, data: { passwordHash } });

@@ -1,10 +1,15 @@
 import { NextRequest } from 'next/server';
 import { POST } from '../src/app/api/auth/forgot-password/route';
+import { POST as ownerIssue } from '../src/app/api/admin/recovery-code/route';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { issueRecoveryCode, recoverPassword, validRecoveryCode } from '../src/server/recoveryCodes';
 
 const fake = vi.hoisted(() => ({
   storedDigest: '',
+  expiresAt: null as Date | null,
+  ownerRole: 'OWNER',
+  targetRole: 'USER',
+  jwtRole: 'OWNER',
   passwordHash: 'old-hash',
   writes: 0,
   rejected: false,
@@ -12,6 +17,9 @@ const fake = vi.hoisted(() => ({
 }));
 
 vi.mock('../src/server/authService', () => ({
+  getAuthUser: () => ({ userId: 'owner-id', role: fake.jwtRole }),
+  isOwner: (user: { role: string }) => user.role === 'OWNER',
+  resolveEffectiveRole: (_phone: string, role: string) => role,
   authService: {
     comparePassword: async (password: string, hash: string) => password === 'original' && hash === 'old-hash',
     hashPassword: async (password: string) => 'hashed:' + password,
@@ -19,15 +27,19 @@ vi.mock('../src/server/authService', () => ({
 }));
 
 vi.mock('../src/server/prisma', () => {
+  const available = () => !fake.expiresAt || fake.expiresAt.getTime() > Date.now();
+  const owner = () => ({ id: 'owner-id', phone: '0912345670', role: fake.ownerRole, passwordHash: 'old-hash' });
+  const target = () => ({ id: 'account-id', phone: '0912345678', role: fake.targetRole, passwordHash: fake.passwordHash });
   const tx = {
-    $queryRaw: async (query: TemplateStringsArray) => query[0].includes('passwordHash')
-      ? [{ passwordHash: fake.passwordHash }] : [{ id: 'account-id' }],
-    $executeRaw: async (query: TemplateStringsArray, _id: string, digest: string) => {
+    $queryRaw: async (query: TemplateStringsArray) => query[0].includes('SELECT id, phone, role')
+      ? [owner(), target()] : [target()],
+    $executeRaw: async (query: TemplateStringsArray, _id: string, digest: string, expiresAt: Date | null) => {
       if (query[0].includes('INSERT INTO')) {
         fake.storedDigest = digest;
+        fake.expiresAt = expiresAt;
         return 1;
       }
-      if (fake.storedDigest !== digest) return 0;
+      if (fake.storedDigest !== digest || !available()) return 0;
       fake.storedDigest = '';
       return 1;
     },
@@ -40,9 +52,10 @@ vi.mock('../src/server/prisma', () => {
   return {
     isDatabaseConfigured: true,
     prisma: {
-      user: { findUnique: async () => ({ passwordHash: fake.passwordHash }) },
+      user: { findUnique: async ({ where }: { where: { id: string } }) =>
+        where.id === 'owner-id' ? owner() : target() },
       $queryRaw: async (_query: TemplateStringsArray, digest: string, phone: string) =>
-        digest === fake.storedDigest && phone === '0912345678' ? [{ user_id: 'account-id' }] : [],
+        digest === fake.storedDigest && phone === '0912345678' && available() ? [{ user_id: 'account-id' }] : [],
       $transaction: (run: (transaction: typeof tx) => Promise<unknown>) => {
         const result = fake.tail.then(async () => {
           const previous = fake.storedDigest;
@@ -57,10 +70,54 @@ vi.mock('../src/server/prisma', () => {
 
 beforeEach(() => {
   fake.storedDigest = '';
+  fake.expiresAt = null;
+  fake.ownerRole = 'OWNER';
+  fake.targetRole = 'USER';
+  fake.jwtRole = 'OWNER';
   fake.passwordHash = 'old-hash';
   fake.writes = 0;
   fake.rejected = false;
   fake.tail = Promise.resolve();
+});
+
+function requestOwnerCode(currentPassword = 'original') {
+  return ownerIssue(new NextRequest('http://localhost/api/admin/recovery-code', {
+    method: 'POST', body: JSON.stringify({ targetId: 'account-id', currentPassword }),
+  }));
+}
+
+describe('Owner-assisted recovery', () => {
+  it('rejects Admin sessions, revoked Owner roles, an incorrect password, and other Owner accounts', async () => {
+    fake.jwtRole = 'ADMIN';
+    expect((await requestOwnerCode()).status).toBe(403);
+    fake.jwtRole = 'OWNER';
+    fake.ownerRole = 'ADMIN';
+    expect((await requestOwnerCode()).status).toBe(403);
+    fake.ownerRole = 'OWNER';
+    expect((await requestOwnerCode('wrong')).status).toBe(403);
+    fake.targetRole = 'OWNER';
+    expect((await requestOwnerCode()).status).toBe(403);
+    expect(fake.storedDigest).toBe('');
+  });
+
+  it('replaces the old code and accepts the Owner-issued code only once', async () => {
+    const oldCode = (await issueRecoveryCode('account-id', 'original'))!;
+    const response = await requestOwnerCode();
+    expect(response.status).toBe(200);
+    expect(response.headers.get('cache-control')).toBe('no-store');
+    const { code, expiresAt } = await response.json();
+    expect(Date.parse(expiresAt) - Date.now()).toBeGreaterThan(29 * 60_000);
+    expect(await recoverPassword('0912345678', oldCode, 'new-password')).toBe(false);
+    expect(await recoverPassword('0912345678', code, 'new-password')).toBe(true);
+    expect(await recoverPassword('0912345678', code, 'another-password')).toBe(false);
+  });
+
+  it('rejects an expired Owner-issued code', async () => {
+    const { code } = await (await requestOwnerCode()).json();
+    fake.expiresAt = new Date(Date.now() - 1);
+    expect(await recoverPassword('0912345678', code, 'new-password')).toBe(false);
+    expect(fake.writes).toBe(0);
+  });
 });
 
 describe('One-time password recovery', () => {

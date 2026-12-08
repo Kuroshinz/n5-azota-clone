@@ -5,6 +5,7 @@ import { searchOmnibar } from '@/utils/adminSearch';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { Navbar } from '@/components/Navbar';
+import { OwnerRecoveryDialog } from '@/components/OwnerRecoveryDialog';
 import { useAuth } from '@/context/AuthContext';
 import {
   Printer,
@@ -94,6 +95,7 @@ export default function AdminDashboardPage() {
 
   const [resetPassModalOpen, setResetPassModalOpen] = useState(false);
   const [targetUserForPass, setTargetUserForPass] = useState<any>(null);
+  const [recoveryTarget, setRecoveryTarget] = useState<{ id: string; fullName: string; phone: string } | null>(null);
   const [newPasswordInput, setNewPasswordInput] = useState('');
 
   const [editUserModalOpen, setEditUserModalOpen] = useState(false);
@@ -1436,6 +1438,12 @@ export default function AdminDashboardPage() {
                       </td>
                       <td className="px-4 py-3 text-right">
                         <div className="flex items-center justify-end gap-1">
+                          {user?.role === 'OWNER' && u.role !== 'OWNER' && u.id !== user.id && (
+                            <button type="button" onClick={() => setRecoveryTarget(u)}
+                              className="rounded-lg bg-emerald-50 px-2 py-1.5 text-xs font-semibold text-emerald-900 hover:bg-emerald-100">
+                              Cấp mã dự phòng
+                            </button>
+                          )}
                           {/* Reset Password */}
                           <button
                             onClick={() => {
@@ -1552,6 +1560,12 @@ export default function AdminDashboardPage() {
 
                   {/* Actions Row */}
                   <div className="flex items-center justify-end gap-1.5 pt-2 border-t border-gray-100 flex-wrap">
+                    {user?.role === 'OWNER' && u.role !== 'OWNER' && u.id !== user.id && (
+                      <button type="button" onClick={() => setRecoveryTarget(u)}
+                        className="rounded-lg bg-emerald-50 px-2.5 py-1.5 text-xs font-semibold text-emerald-900 hover:bg-emerald-100">
+                        Cấp mã dự phòng
+                      </button>
+                    )}
                     <button
                       onClick={() => {
                         setTargetUserForPass(u);
@@ -2492,6 +2506,7 @@ export default function AdminDashboardPage() {
       {/* ========================================================== */}
       {/* MODAL 2: RESET PASSWORD MODAL */}
       {/* ========================================================== */}
+      {recoveryTarget && <OwnerRecoveryDialog target={recoveryTarget} onClose={() => setRecoveryTarget(null)} />}
       {resetPassModalOpen && targetUserForPass && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-xs p-4 animate-in fade-in">
           <div className="w-full max-w-sm max-h-[92vh] overflow-y-auto rounded-2xl bg-white p-4 sm:p-6 shadow-2xl border border-gray-200">
