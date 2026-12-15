@@ -5,7 +5,7 @@ import { useParams, useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { useAuth } from '../../../../context/AuthContext';
 import { Exam, Submission } from '../../../../types/exam';
-import { getExam, saveExam, getSubmissions, saveSubmission } from '../../../../storage/examStorage';
+import { calculateScore } from '../../../../storage/examStorage';
 import { QuestionCard } from '../../../../components/QuestionCard';
 import { Navbar } from '../../../../components/Navbar';
 import {
@@ -32,6 +32,44 @@ import {
   FileSpreadsheet,
 } from 'lucide-react';
 
+function scaled(s: Submission) {
+  return 10 * s.score / (s.totalScore || 10);
+}
+
+function attempts(rows: Submission[], mode: string) {
+  if (mode === 'all') return rows;
+  const chosen = new Map<string, Submission>();
+  for (const row of rows) {
+    const uid = row.userId || row.user?.id;
+    const key = uid ? 'user:' + uid : 'entry:' + row.id;
+    const prev = chosen.get(key);
+    if (!prev || (mode === 'best' && scaled(row) !== scaled(prev)
+      ? scaled(row) > scaled(prev)
+      : Date.parse(row.submittedAt) > Date.parse(prev.submittedAt))) chosen.set(key, row);
+  }
+  return Array.from(chosen.values());
+}
+
+function csvText(value: string) {
+  const safe = /^[\s]*[=+@-]/.test(value) ? "'" + value : value;
+  return '"' + safe.replace(/"/g, '""') + '"';
+}
+
+function breakdown(exam: Exam, rows: Submission[]) {
+  return exam.questions.map((q, index) => {
+    const single = { ...exam, questions: [q] };
+    const keyed = q.type === 'true_false' ? q.subItems?.length === 4 && q.subItems.every(i => typeof i.correctAnswer === 'boolean')
+      : q.type === 'short_answer' ? q.acceptedAnswers?.some(a => a.trim()) : !!q.correctAnswer;
+    let blank = 0, correct = 0;
+    for (const row of rows) {
+      const a = row.answers?.[q.id];
+      if (a == null || (typeof a === 'string' ? !a.trim() : !Object.values(a).some(v => typeof v === 'boolean'))) blank++;
+      else if (keyed) correct += calculateScore(single, row.answers).correctCount;
+    }
+    return { index, label: q.content || q.rawText, blank, correct, keyed };
+  }).sort((a,b) => Number(!!b.keyed) - Number(!!a.keyed) || a.correct - b.correct || b.blank - a.blank);
+}
+
 export default function TeacherSubmissionsPage() {
   const params = useParams();
   const router = useRouter();
@@ -40,107 +78,61 @@ export default function TeacherSubmissionsPage() {
 
   const [exam, setExam] = useState<Exam | null>(null);
   const [submissions, setSubmissions] = useState<Submission[]>([]);
-  const [selectedSub, setSelectedSub] = useState<Submission | null>(null);
+  const [picked, setSelectedSub] = useState<Submission | null>(null);
   const [isLoading, setIsLoading] = useState(false);
   const [searchTerm, setSearchTerm] = useState('');
   const [filterType, setFilterType] = useState<'all' | 'violations' | 'high_score' | 'low_score'>('all');
   const [sortBy, setSortBy] = useState<'date_desc' | 'score_desc' | 'score_asc'>('date_desc');
   const [isUnauthorized, setIsUnauthorized] = useState(false);
 
+  const [mode, setMode] = useState('all');
+  const [refresh, setRefresh] = useState(0);
+  const [failed, setFailed] = useState(false);
+  const [showQuestions, setShowQuestions] = useState(false);
+  const [scope, setScope] = useState('');
+  const currentScope = JSON.stringify([examId, user?.id]);
+
   useEffect(() => {
-    if (!examId) return;
-
-    // 1. Initial render from local cache
-    const localExam = getExam(examId);
-    if (localExam) setExam(localExam);
-    const localSubs = getSubmissions(examId);
-    if (localSubs.length > 0) {
-      setSubmissions(localSubs);
-      setSelectedSub(localSubs[0]);
-    }
-
-    // 2. Fetch server database state via API
+    if (authLoading || !user || !examId) return;
+    const controller = new AbortController();
+    const options = { signal: controller.signal, cache: 'no-store' as const };
     setIsLoading(true);
-    fetch(`/api/exams/${examId}`)
-      .then(res => {
-        if (res.status === 403) {
-          setIsUnauthorized(true);
-          return null;
-        }
-        return res.json();
-      })
-      .then(data => {
-        if (data?.success && data.exam) {
-          const isPrivileged = Boolean(user && (user.role === 'ADMIN' || user.role === 'OWNER' || user.phone === '0999999999'));
-          if (user && data.exam.authorId && data.exam.authorId !== user.id && !isPrivileged) {
-            setIsUnauthorized(true);
-            return;
-          }
-          setExam(data.exam);
-          saveExam(data.exam);
-        }
-      })
-      .catch(() => {});
-
-    fetch(`/api/submissions?examId=${examId}`)
-      .then(res => {
-        if (res.status === 403) {
-          setIsUnauthorized(true);
-          return null;
-        }
-        return res.json();
-      })
-      .then(data => {
-        if (data?.success && Array.isArray(data.submissions)) {
-          setSubmissions(data.submissions);
-          data.submissions.forEach((s: Submission) => saveSubmission(s));
-          if (data.submissions.length > 0 && !selectedSub) {
-            setSelectedSub(data.submissions[0]);
-          }
-        }
-      })
-      .catch(() => {})
-      .finally(() => {
-        setIsLoading(false);
-      });
-  }, [examId, user]);
-
-  // Summary Metrics
-  const stats = useMemo(() => {
-    if (submissions.length === 0) {
-      return { total: 0, avgScore: 0, maxScore: 0, minScore: 0, violationCount: 0 };
-    }
-    const total = submissions.length;
-    let sumScore = 0;
-    let max = -Infinity;
-    let min = Infinity;
-    let violations = 0;
-
-    submissions.forEach(s => {
-      sumScore += s.score;
-      if (s.score > max) max = s.score;
-      if (s.score < min) min = s.score;
-      const report = s.proctoringReport;
-      if ((report?.outScreenCount || 0) > 0 || (report?.fullscreenExitCount || 0) > 0) {
-        violations++;
+    setFailed(false);
+    setIsUnauthorized(false);
+    Promise.all([
+      fetch('/api/exams/' + encodeURIComponent(examId), options),
+      fetch('/api/submissions?examId=' + encodeURIComponent(examId), options)
+    ]).then(async responses => {
+      if (responses.some(r => [401,403].includes(r.status))) {
+        if (!controller.signal.aborted) setIsUnauthorized(true);
+        return;
       }
+      if (responses.some(r => !r.ok)) throw new Error();
+      const [paper, results] = await Promise.all(responses.map(r => r.json()));
+      if (controller.signal.aborted) return;
+      if (!paper.success || !paper.exam || !results.success || !Array.isArray(results.submissions)) throw new Error();
+      if (paper.isAuthor !== true || results.isAuthor !== true) {
+        setIsUnauthorized(true);
+        return;
+      }
+      setExam(paper.exam);
+      setSubmissions(results.submissions);
+      setScope(currentScope);
+    }).catch(() => {
+      if (!controller.signal.aborted) setFailed(true);
+    }).finally(() => {
+      if (!controller.signal.aborted) setIsLoading(false);
     });
+    return () => controller.abort();
+  }, [authLoading, user?.id, examId, refresh, currentScope]);
 
-    return {
-      total,
-      avgScore: Number((sumScore / total).toFixed(2)),
-      maxScore: Number(max.toFixed(2)),
-      minScore: Number(min.toFixed(2)),
-      violationCount: violations,
-    };
-  }, [submissions]);
-
+  const cohort = useMemo(() => attempts(submissions, mode), [submissions, mode]);
   // Filtered and sorted submissions
   const filteredSubmissions = useMemo(() => {
-    let result = [...submissions];
+    let result = [...cohort];
 
     if (searchTerm.trim()) {
-      const q = searchTerm.toLowerCase();
+      const q = searchTerm.trim().toLowerCase();
       result = result.filter(
         s =>
           s.studentName.toLowerCase().includes(q) ||
@@ -161,17 +153,55 @@ export default function TeacherSubmissionsPage() {
     }
 
     result.sort((a, b) => {
-      if (sortBy === 'score_desc') return b.score - a.score;
-      if (sortBy === 'score_asc') return a.score - b.score;
+      if (sortBy === 'score_desc') return scaled(b) - scaled(a);
+      if (sortBy === 'score_asc') return scaled(a) - scaled(b);
       return new Date(b.submittedAt).getTime() - new Date(a.submittedAt).getTime();
     });
 
     return result;
-  }, [submissions, searchTerm, filterType, sortBy]);
+  }, [cohort, searchTerm, filterType, sortBy]);
 
-  // Export to CSV Function
+  // Summary Metrics
+  const stats = useMemo(() => {
+    if (filteredSubmissions.length === 0) {
+      return { pass: 0, total: 0, avgScore: 0, maxScore: 0, minScore: 0, violationCount: 0 };
+    }
+    const total = filteredSubmissions.length;
+    let sumScore = 0;
+    let max = -Infinity;
+    let min = Infinity;
+    let violations = 0;
+
+    filteredSubmissions.forEach(s => {
+      sumScore += scaled(s);
+      if (scaled(s) > max) max = scaled(s);
+      if (scaled(s) < min) min = scaled(s);
+      const report = s.proctoringReport;
+      if ((report?.outScreenCount || 0) > 0 || (report?.fullscreenExitCount || 0) > 0) {
+        violations++;
+      }
+    });
+
+    return {
+      pass: filteredSubmissions.filter(s => scaled(s) >= 5).length,
+      total,
+      avgScore: Number((sumScore / total).toFixed(2)),
+      maxScore: Number(max.toFixed(2)),
+      minScore: Number(min.toFixed(2)),
+      violationCount: violations,
+    };
+  }, [filteredSubmissions]);
+
+  const selectedSub = filteredSubmissions.find(s => s.id === picked?.id) ?? filteredSubmissions[0];
+  const bins = [0,0,0,0];
+  for (const row of filteredSubmissions) {
+    const mark = scaled(row);
+    bins[mark < 5 ? 0 : mark < 6.5 ? 1 : mark < 8 ? 2 : 3]++;
+  }
+  const questions = useMemo(() => showQuestions && exam?.questions ? breakdown(exam, filteredSubmissions) : [], [showQuestions, exam, filteredSubmissions]);
+
   const handleExportCSV = () => {
-    if (submissions.length === 0) {
+    if (filteredSubmissions.length === 0) {
       alert('Chưa có bài nộp nào để xuất bảng điểm!');
       return;
     }
@@ -188,7 +218,7 @@ export default function TeacherSubmissionsPage() {
       'Ghi chú vi phạm'
     ];
 
-    const rows = submissions.map((s, index) => {
+    const rows = filteredSubmissions.map((s, index) => {
       const outScreen = s.proctoringReport?.outScreenCount || 0;
       const fsExit = s.proctoringReport?.fullscreenExitCount || 0;
       const hasViolation = outScreen > 0 || fsExit > 0;
@@ -196,8 +226,8 @@ export default function TeacherSubmissionsPage() {
 
       return [
         index + 1,
-        `"${s.studentName.replace(/"/g, '""')}"`,
-        `"${s.studentPhone || s.user?.phone || ''}"`,
+        csvText(s.studentName),
+        csvText(s.studentPhone || s.user?.phone || ''),
         s.score,
         s.totalScore || 10,
         `"${dateStr}"`,
@@ -233,11 +263,14 @@ export default function TeacherSubmissionsPage() {
   }
 
   // Access Denied Shield for non-authors
-  const isPrivilegedUser = Boolean(user && (user.role === 'ADMIN' || user.role === 'OWNER' || user.phone === '0999999999'));
-  if (isUnauthorized || (exam && user && exam.authorId && exam.authorId !== user.id && !isPrivilegedUser)) {
+  if (user && !isUnauthorized && failed) return (
+    <div className="p-10 text-center">Không tải được bảng điểm. <button className="font-bold text-emerald-800" onClick={() => setRefresh(v => v + 1)}>Thử lại</button></div>
+  );
+  if (user && !isUnauthorized && (isLoading || scope !== currentScope)) return <p role="status" className="p-10 text-center">Đang tải bảng điểm…</p>;
+  if (!user || isUnauthorized) {
     return (
       <div className="min-h-screen bg-slate-50 pb-16">
-        <Navbar examTitle={exam?.title} />
+        <Navbar examTitle="Bảng điểm" />
         <div className="mx-auto max-w-md my-16 text-center bg-white p-8 rounded-2xl border border-rose-200 shadow-sm">
           <div className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-rose-50 text-rose-600">
             <ShieldAlert className="h-8 w-8" />
@@ -289,19 +322,20 @@ export default function TeacherSubmissionsPage() {
                 Bảng điểm & Giám sát thi: {exam?.title || 'Đề thi'}
               </h1>
               <p className="text-xs text-gray-500 mt-0.5">
-                Cập nhật trực tiếp từ cơ sở dữ liệu | Tổng cộng: <strong className="text-indigo-600 font-bold">{submissions.length} bài nộp</strong>
+                Tổng cộng <strong className="text-indigo-600 font-bold">{submissions.length} bài nộp</strong>
               </p>
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <button className="text-sm font-bold text-emerald-800 p-2" onClick={() => setRefresh(v => v + 1)}>Làm mới</button>
             <button
               type="button"
-              onClick={handleExportCSV}
+              disabled={!filteredSubmissions.length} onClick={handleExportCSV}
               className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-300 bg-emerald-50 px-3.5 py-2 text-xs font-bold text-emerald-800 shadow-xs hover:bg-emerald-100 active:scale-95 transition cursor-pointer"
             >
               <FileSpreadsheet className="h-4 w-4 text-emerald-600" />
-              <span>Xuất Excel (CSV)</span>
+              <span>Xuất CSV ({filteredSubmissions.length})</span>
             </button>
 
             <Link
@@ -318,6 +352,53 @@ export default function TeacherSubmissionsPage() {
 
       {/* Main Container */}
       <main className="mx-auto max-w-7xl px-4 sm:px-6 pt-6 space-y-6">
+        {submissions.length > 0 && (
+          <section className="rounded-2xl border border-emerald-100 bg-white p-4 sm:p-5 shadow-sm space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h2 className="font-bold text-slate-900">Phân tích kết quả</h2>
+                <p className="text-xs text-slate-600 mt-1" aria-live="polite">{filteredSubmissions.length} bài đang chọn · {stats.pass} bài đạt từ 5/10 · Điểm quy về thang 10</p>
+              </div>
+              <div className="flex flex-wrap gap-2 text-sm">
+                <select aria-label="Lần thi theo tài khoản" className="rounded-xl border border-slate-200 p-2" value={mode} onChange={e => setMode(e.target.value)}>
+                  <option value="all">Tất cả lần thi</option>
+                  <option value="latest">Lần gần nhất</option>
+                  <option value="best">Điểm cao nhất</option>
+                </select>
+                <select aria-label="Sắp xếp bài nộp" className="rounded-xl border border-slate-200 p-2" value={sortBy} onChange={e => setSortBy(e.target.value as typeof sortBy)}>
+                  <option value="date_desc">Mới nộp trước</option>
+                  <option value="score_desc">Điểm giảm dần</option>
+                  <option value="score_asc">Điểm tăng dần</option>
+                </select>
+                <button className="rounded-xl px-3 py-2 bg-slate-100" onClick={() => {setMode('all'); setSearchTerm(''); setFilterType('all'); setSortBy('date_desc');}}>Đặt lại</button>
+              </div>
+            </div>
+            {mode !== 'all' && <p className="text-xs text-slate-600">Chọn một bài cho mỗi tài khoản trước khi lọc. Bài của khách được tính riêng.</p>}
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+              {['Dưới 5','5 đến dưới 6,5','6,5 đến dưới 8','8 trở lên'].map((label,i) => (
+                <div key={label} className="rounded-xl bg-slate-50 p-3">
+                  <div className="text-xs text-slate-600 flex justify-between gap-1">{label}<strong>{bins[i]}</strong></div>
+                  <div className="h-2 rounded-full bg-slate-200 mt-2 overflow-hidden">
+                    <div className={i === 0 ? 'bg-orange-400 h-full' : 'bg-emerald-600 h-full'} style={{width: (100 * bins[i] / (stats.total || 1)) + '%'}} />
+                  </div>
+                </div>
+              ))}
+            </div>
+            <div className="flex flex-wrap gap-2 text-xs font-bold">
+              <button aria-pressed={filterType === 'low_score'} className="rounded-xl bg-orange-50 text-orange-900 px-3 py-2" onClick={() => setFilterType(filterType === 'low_score' ? 'all' : 'low_score')}>{filterType === 'low_score' ? 'Bỏ lọc dưới 5' : 'Lọc bài dưới 5'}</button>
+              <button aria-expanded={showQuestions} className="rounded-xl bg-emerald-800 text-white px-3 py-2" onClick={() => setShowQuestions(v => !v)}>{showQuestions ? 'Thu gọn' : 'Xem thống kê từng câu'}</button>
+            </div>
+            {showQuestions && <div>
+              <p className="text-xs text-slate-600 mb-2">Ưu tiên câu ít bài đúng nhất theo đáp án hiện tại. Câu đúng/sai cần đúng cả 4 ý. Điểm bài nộp được giữ nguyên.</p>
+              <div className="max-h-72 overflow-auto">
+                {questions.map(q => <div key={q.index} className="border-t border-slate-100 py-3 text-sm">
+                  <p className="break-words line-clamp-2" title={q.label}><strong>Câu {q.index + 1} · </strong>{q.label}</p>
+                  <p className="text-xs text-emerald-800 mt-1">{!stats.total ? 'Chưa có bài phù hợp' : !q.keyed ? 'Thiếu đáp án' : Math.round(q.correct * 100 / stats.total) + '% đúng · ' + q.correct + ' đúng · ' + (stats.total - q.correct - q.blank) + ' chưa đúng hoàn toàn'} · {q.blank} bỏ trống</p>
+                </div>)}
+              </div>
+            </div>}
+          </section>
+        )}
         {/* KPI Metrics Summary Cards */}
         {submissions.length > 0 && (
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 sm:gap-4">
@@ -401,7 +482,7 @@ export default function TeacherSubmissionsPage() {
                       filterType === 'all' ? 'bg-indigo-600 text-white shadow-xs' : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
                     }`}
                   >
-                    Tất cả ({submissions.length})
+                    Tất cả mức điểm
                   </button>
                   <button
                     onClick={() => setFilterType('violations')}
@@ -409,7 +490,7 @@ export default function TeacherSubmissionsPage() {
                       filterType === 'violations' ? 'bg-rose-600 text-white shadow-xs' : 'bg-rose-50 text-rose-700 hover:bg-rose-100'
                     }`}
                   >
-                    Có vi phạm ({stats.violationCount})
+                    Có cảnh báo
                   </button>
                   <button
                     onClick={() => setFilterType('high_score')}
@@ -479,7 +560,7 @@ export default function TeacherSubmissionsPage() {
 
                         <div className="text-right shrink-0">
                           <span className={`text-sm font-black ${
-                            sub.score >= 8 ? 'text-emerald-600' : sub.score >= 5 ? 'text-indigo-600' : 'text-rose-600'
+                            scaled(sub) >= 8 ? 'text-emerald-600' : scaled(sub) >= 5 ? 'text-indigo-600' : 'text-rose-600'
                           }`}>
                             {sub.score}
                           </span>
