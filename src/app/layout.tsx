@@ -1,4 +1,5 @@
 import './globals.css';
+import { Workspace } from '@/components/Navbar';
 import type { Metadata, Viewport } from 'next';
 import { Providers } from '@/components/Providers';
 import { PwaInstallPrompt } from '@/components/PwaInstallPrompt';
@@ -34,7 +35,7 @@ export default function RootLayout({
     <html lang="vi" className="scroll-smooth">
       <body className="min-h-screen bg-slate-50 antialiased selection:bg-indigo-500 selection:text-white text-slate-800">
         <Providers>
-          {children}
+          <Workspace>{children}</Workspace>
           <PwaInstallPrompt />
         </Providers>
       </body>

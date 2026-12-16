@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '../context/AuthContext';
 import { Exam, Submission } from '../types/exam';
-import { GraduationCap, Home as House, Settings, LogOut, KeyRound, Zap, Flame } from 'lucide-react';
+import { GraduationCap, KeyRound, Zap, Flame } from 'lucide-react';
 import {
   BookOpen,
   Search,
@@ -46,7 +46,7 @@ function weekReport(rows: Submission[], now: number) {
 
 export default function StudentDashboardPage() {
   const router = useRouter();
-  const { user, logout, loading: authLoading } = useAuth();
+  const { user, loading: authLoading } = useAuth();
 
   const [exams, setExams] = useState<Exam[]>([]);
   const [submissions, setSubmissions] = useState<Submission[]>([]);
@@ -130,7 +130,16 @@ export default function StudentDashboardPage() {
     router.push(`/exam/${code}`);
   };
 
-  const [compact, setCompact] = useState(false);
+  useEffect(() => {
+    const sync = () => {
+      const history = location.hash === '#history';
+      setActiveTab(history ? 'history' : 'my_exams');
+      if (history) document.getElementById('my-work')?.scrollIntoView();
+    };
+    sync();
+    window.addEventListener('hashchange', sync);
+    return () => window.removeEventListener('hashchange', sync);
+  }, []);
   const [clock, setClock] = useState(0);
   useEffect(() => {
     setClock(Date.now());
@@ -141,20 +150,12 @@ export default function StudentDashboardPage() {
   const ready = clock > 0 && !isLoading && !historyError;
   const openList = (tab: typeof activeTab) => {
     setActiveTab(tab);
+    window.history.replaceState(null, '', tab === 'history' ? '/#history' : '/');
+    window.dispatchEvent(new Event('hashchange'));
     document.getElementById('my-work')?.scrollIntoView({block:'start'});
   };
   return (
-    <div className={'zd ' + (compact ? 'small' : '')}>
-      <aside className="zd-side">
-        <button className="zd-brand" aria-label="Thu gọn hoặc mở rộng menu" aria-expanded={!compact} onClick={() => setCompact(!compact)}><GraduationCap size={28}/><span>Zenox Exam</span><span>«</span></button>
-        <Link href="/" className="zd-on" title="Trang chủ"><House size={20}/><span>Trang chủ</span></Link>
-        <Link href="/teacher/exams" title="Quản lý đề"><BookOpen size={20}/><span>Quản lý đề</span></Link>
-        <Link href="/teacher/create" title="Tạo đề"><Plus size={20}/><span>Tạo đề mới</span></Link>
-        <button title="Lịch sử" onClick={() => openList('history')}><History size={20}/><span>Lịch sử</span></button>
-        {(user?.role === 'ADMIN' || user?.role === 'OWNER') && <Link href="/admin" title="Quản trị"><Shield size={20}/><span>Quản trị</span></Link>}
-        <Link className="zd-foot" href="/settings" title="Cài đặt"><Settings size={20}/><span>Cài đặt</span></Link>
-        {user ? <button title="Đăng xuất" onClick={async () => {await logout();router.replace('/login')}}><LogOut size={20}/><span>Đăng xuất</span></button> : <Link href="/login">Đăng nhập</Link>}
-      </aside>
+    <>
       <div className="zd-top">
         <form onSubmit={handleEnterCode}><KeyRound size={20}/><input required aria-label="Mã đề hoặc liên kết" placeholder="Nhập mã đề hoặc liên kết" value={examCodeInput} onChange={e => setExamCodeInput(e.target.value)}/><button>Vào thi <ArrowRight size={17}/></button></form>
         <Link href="/settings" aria-label="Tài khoản">{user?.fullName?.slice(0,1) || 'Z'}</Link>
@@ -189,12 +190,12 @@ export default function StudentDashboardPage() {
         <div className="zenox-section-header">
           <h2>{user ? 'Bảng làm việc của bạn' : 'Kho đề và luyện tập'}</h2>
           <div className="zenox-home-tabs" role="group" aria-label="Chọn nội dung">
-            <button type="button" aria-pressed={activeTab === 'my_exams'} onClick={() => setActiveTab('my_exams')}>
+            <button type="button" aria-pressed={activeTab === 'my_exams'} onClick={() => openList('my_exams')}>
               <BookOpen size={17} aria-hidden="true" />
               {user ? 'Đề thi của tôi' : 'Đề thi công khai'}
               <span>{exams.length}</span>
             </button>
-            <button type="button" aria-pressed={activeTab === 'history'} onClick={() => setActiveTab('history')}>
+            <button type="button" aria-pressed={activeTab === 'history'} onClick={() => openList('history')}>
               <History size={17} aria-hidden="true" /> Lịch sử làm bài <span>{submissions.length}</span>
             </button>
           </div>
@@ -445,7 +446,7 @@ export default function StudentDashboardPage() {
                 </p>
                 <button
                   type="button"
-                  onClick={() => setActiveTab('my_exams')}
+                  onClick={() => openList('my_exams')}
                   className="zenox-primary inline-flex items-center gap-2 rounded-xl px-4 py-2 text-sm font-semibold transition"
                 >
                   <BookOpen className="h-4 w-4" />
@@ -555,6 +556,6 @@ export default function StudentDashboardPage() {
           </div>
         )}
       </main>
-    </div>
+    </>
   );
 }

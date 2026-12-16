@@ -19,11 +19,11 @@ body {
 }
 
 :root {
-  --zenox-ink: #18302a;
-  --zenox-green: #175747;
-  --zenox-green-hover: #104638;
-  --zenox-canvas: #f4f5ef;
-  --zenox-line: #dce4dc;
+  --zenox-ink: #19183b;
+  --zenox-green: #503bf0;
+  --zenox-green-hover: #3928c8;
+  --zenox-canvas: #f8f9fe;
+  --zenox-line: #e3e5f1;
   --zenox-surface: #fff;
   --zenox-content: 76rem;
 }
@@ -39,12 +39,12 @@ body,
 }
 
 ::selection {
-  background: #c3e4ca;
+  background: #ddd9ff;
   color: var(--zenox-ink);
 }
 
 :where(a, button, input, select, textarea):focus-visible {
-  outline: 2px solid #2a7a59;
+  outline: 2px solid #5945ef;
   outline-offset: 2px;
 }
 
@@ -120,7 +120,7 @@ body,
   overflow: hidden;
   border-radius: clamp(1.2rem, 3vw, 2rem);
   color: #f7fbf3;
-  background-color: #123c31;
+  background-color: #3928c8;
   background-image:
     radial-gradient(ellipse at 100% 0%, rgb(168 222 162 / 24%), transparent 55%),
     repeating-linear-gradient(135deg, transparent 0 29px, rgb(227 249 218 / 6%) 29px 30px, transparent 30px 58px),
@@ -185,7 +185,7 @@ body,
   padding: clamp(1.2rem, 2.6vw, 2.1rem);
   border: 1px solid rgb(255 255 255 / 80%);
   border-radius: 1.3rem;
-  background: #f9fbf6;
+  background: #fafaff;
   color: var(--zenox-ink);
   box-shadow: 0 20px 40px rgb(7 31 24 / 22%);
 }
@@ -196,7 +196,7 @@ body,
   height: 2.8rem;
   place-items: center;
   border-radius: 0.75rem;
-  background: #deeddd;
+  background: #eeedff;
   color: var(--zenox-green);
 }
 
@@ -210,7 +210,7 @@ body,
 .zenox-join-card label {
   display: block;
   margin-bottom: 0.45rem;
-  color: #436056;
+  color: #565975;
   font-size: 0.86rem;
   font-weight: 600;
 }
@@ -245,7 +245,7 @@ body,
 
 .zenox-workspace :where(button, a, input):focus-visible,
 .zenox-navigation :where(button, a):focus-visible {
-  outline: 2px solid #2a7a59;
+  outline: 2px solid #5945ef;
   outline-offset: 3px;
 }
 
@@ -279,7 +279,7 @@ body,
   padding: 0.25rem;
   border: 1px solid var(--zenox-line);
   border-radius: 0.85rem;
-  background: #eaf0e8;
+  background: #eeeffa;
 }
 
 .zenox-home-tabs {
@@ -296,7 +296,7 @@ body,
   gap: 0.4rem;
   padding: 0.45rem 0.65rem;
   border-radius: 0.6rem;
-  color: #4a6358;
+  color: #535578;
   font-size: 0.83rem;
   font-weight: 650;
 }
@@ -314,7 +314,7 @@ body,
 .zenox-home-tabs button span {
   padding: 0 0.35rem;
   border-radius: 0.35rem;
-  background: #edf3e9;
+  background: #eeedff;
   font-variant-numeric: tabular-nums;
 }
 
@@ -342,7 +342,7 @@ body,
 
 .zenox-exam-card:hover,
 .zenox-exam-card:focus-within {
-  border-color: #abc5b2;
+  border-color: #bcb4fc;
   box-shadow: 0 10px 30px rgb(20 55 44 / 8%);
 }
 
@@ -356,7 +356,7 @@ body,
   height: 3rem;
   padding: 0.7rem;
   border-radius: 0.95rem;
-  background: #eaf0e8;
+  background: #eeeffa;
   color: var(--zenox-green);
 }
 
@@ -372,7 +372,7 @@ body,
 .zenox-admin-header {
   padding-block: clamp(1.2rem, 3.6vw, 2.5rem);
   border-bottom: 1px solid var(--zenox-line);
-  background: linear-gradient(110deg, #fdfefb, #e9f0e6);
+  background: linear-gradient(110deg, #ffffff, #ebe9ff);
 }
 
 .zenox-admin-tabs {
@@ -397,7 +397,7 @@ body,
 }
 
 .zenox-admin-metrics > div:not(:last-child) > div:first-child > span {
-  color: #496158;
+  color: #565975;
 }
 
 .zenox-metric-value {
@@ -504,3 +504,78 @@ body,
 .zd-week strong{font-size:20px}
 .zd-hero p{font-size:15px}
 }
+
+/* Shared workspace and section navigation */
+.zd {background:var(--zenox-canvas)}
+.zd-side {z-index:35}
+.zd-side .zd-brand {gap:7px;padding-inline:6px;font-size:16px;letter-spacing:-.035em}
+.zd-side .zd-brand span:last-child {font-size:21px}
+.zd-side .zd-on:hover {background:#ffdf63}
+.zd-side :focus-visible {outline:2px solid white;outline-offset:1px}
+.zd.zx-inner {padding-block:0 28px;padding-right:1.6vw;padding-left:calc(var(--rail) + 2.8vw)}
+.zx-inner>.min-h-screen {background:transparent}
+.zx-bar {position:sticky;top:0;z-index:30;height:56px;display:flex;align-items:center;gap:12px;padding:0 20px;background:#f8f9fef5;border-bottom:1px solid #e3e5f1;font-size:14px;color:#23214e}
+.zx-bar>a {display:inline-flex;align-items:center;gap:7px;color:#4936dc;font-weight:750;white-space:nowrap}
+.zx-bar>a:last-child {margin-left:auto;border-radius:12px;background:#eae7ff;justify-content:center;width:36px;height:36px;flex:none}
+.zx-bar>strong {white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.zx-caption {min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;color:#686a83}
+.zx-inner .zenox-admin-header,.zx-inner .zx-bar+main>div:first-child:has(h1),.zx-inner .zx-bar+header {
+  background:radial-gradient(circle at 94% 0,#dedaff88 0 12%,transparent 12.2%),linear-gradient(110deg,white,#efeeff);
+  border:1px solid #dfdef7;border-radius:20px;padding:clamp(16px,2vw,30px);box-shadow:0 6px 20px #25226205
+}
+.zx-inner .zenox-admin-header,.zx-inner .zx-bar+header{margin:16px auto 0;max-width:80rem}
+.zx-inner h1,.zx-inner .zenox-admin-title,.zx-auth h1{color:#1e1c4f;letter-spacing:-.03em;line-height:1.25}
+.zx-inner main h1,.zx-inner .zenox-admin-title {font-size:clamp(20px,1.8vw,29px);font-weight:800}
+.zd :is(.zenox-primary,.bg-indigo-600,.bg-purple-600,.bg-violet-600):is(button,a),.zx-auth .zenox-primary,.zx-focus button.bg-indigo-600 {
+  background:#503bf0;color:white;box-shadow:0 4px 10px #3928c81c
+}
+.zd :is(.zenox-primary,.bg-indigo-600,.bg-purple-600,.bg-violet-600):is(button,a):hover,.zx-auth .zenox-primary:hover {background:#3928c8}
+.zd :is(.zenox-home-tabs,.zenox-admin-tabs){background:#eeeffa;border:1px solid #dedff2;border-radius:16px;padding:5px;gap:5px}
+.zd .zenox-home-tabs button[aria-pressed=true],.zd .zenox-admin-tabs button:is(.zenox-primary,.bg-purple-600,.bg-indigo-600,.bg-violet-600) {background:#1d1b49;color:white;border-radius:12px}
+.zd .zenox-home-tabs button[aria-pressed=true] span{color:#241c48;background:#ffda40}
+.zd :where(.zenox-exam-card,.zenox-filterbar,.zenox-empty-state,.rounded-2xl.bg-white.border,.rounded-3xl.bg-white.border),.zx-focus .rounded-2xl.bg-white.border {
+  border-radius:18px;border-color:#e1e4f0;box-shadow:0 3px 14px #28285a06
+}
+.zd .zenox-exam-card:hover{border-color:#b9b0ff;box-shadow:0 9px 20px #4234a510}
+.zx-inner table thead {background:#f3f3fe;color:#363363}
+.zx-inner table tbody tr:hover {background:#f9f9ff}
+:is(.zd,.zx-auth,.zx-focus) :where(input:not([type=checkbox],[type=radio],[type=range],[type=file],[type=color]),textarea,select):focus {
+  border-color:#6757e9;outline:2px solid #7661ff44;outline-offset:1px
+}
+.zx-auth>.zenox-workspace {background:radial-gradient(circle at 9% 9%,#e5e2ff 0 11%,transparent 11.2%),radial-gradient(circle at 94% 88%,#fff1bc 0 8%,transparent 8.2%),linear-gradient(135deg,#f6f5ff,#f9fbff)}
+.zx-auth :is(div,section).bg-white.border {border-color:#e4e3fa;border-radius:22px;box-shadow:0 18px 52px #2d246d0e}
+.zx-auth h1{font-weight:800}
+.zx-focus header.sticky,.zx-inner header.top-0{border-bottom:2px solid #dedbff;box-shadow:0 2px 12px #352e7e08}
+.zx-focus main .bg-indigo-50{background:#f0eeff}
+.zx-focus main .text-indigo-950{color:#1d1b49}
+@media(min-width:961px) and (max-width:1199px){
+  .zd:not(.small){--rail:196px}
+  .zd-side{padding-inline:10px}
+  .zd-side .zd-brand{font-size:15px}
+  .zd.zx-inner{padding-left:calc(var(--rail) + 24px);padding-right:8px}
+}
+@media(max-width:960px){
+  .zd.zx-inner{padding:0 0 calc(84px + env(safe-area-inset-bottom))}
+  .zd-side{padding-inline:5px;overflow-x:auto;z-index:35}
+  .zd-side>*{padding:9px 4px;min-width:46px;font-size:10px}
+  .zd-side .zd-foot{display:flex;margin-top:0}
+  .zd-side>*:last-child{flex:0 0 42px;justify-content:center}
+  .zd-side>*:last-child span{display:none}
+  .zx-bar{padding-inline:14px;gap:8px}
+  .zx-inner .zenox-admin-header,.zx-inner .zx-bar+header{margin:12px 12px 0}
+  .zx-inner .zenox-admin-tabs{max-width:100%;overflow-x:auto}
+}
+@media(max-width:580px){
+  .zx-caption,.zx-bar>a:first-child span{display:none}
+  .zd-side>*{min-width:42px;letter-spacing:-.02em}
+  .zd-side a span{white-space:normal;text-align:center;line-height:1.15}
+  .zx-inner .zx-bar+header.sticky{position:static}
+  .zx-auth input,.zd-top input{font-size:16px}
+}
+@media print{
+  .zd .zd-side,.zx-bar{display:none}
+  .zd.zx-inner{padding:0}
+}
+
+@media(min-width:961px){.zd.small .zd-side>*{justify-content:center;padding-inline:0}}
+@media(max-width:380px){.zd-side .zd-foot{display:none}.zd-side>*{padding-inline:2px}}
