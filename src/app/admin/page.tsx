@@ -198,22 +198,30 @@ export default function AdminDashboardPage() {
   };
 
   // Load Users Data
-  const loadUsers = async () => {
+  const userRequest = React.useRef(0);
+  const [usersFailed, setUsersFailed] = useState(false);
+  const loadUsers = async (role = userRoleFilter) => {
+    const request = ++userRequest.current;
+    setSelectedUserIds(new Set());
+    setUsersFailed(false);
     setLoading(true);
     try {
       const params = new URLSearchParams();
       if (userSearch) params.set('q', userSearch);
-      if (userRoleFilter) params.set('role', userRoleFilter);
+      if (role) params.set('role', role);
 
       const res = await fetch(`/api/admin/users?${params.toString()}`);
       const data = await res.json();
-      if (data.success) {
-        setUsersList(data.users);
-      }
+      if (request !== userRequest.current) return;
+      if (!res.ok || !data.success || !Array.isArray(data.users)) throw new Error();
+      setUsersList(data.users);
     } catch {
-      showToast('Lỗi tải danh sách người dùng', 'error');
+      if (request !== userRequest.current) return;
+      setUsersList([]);
+      setUsersFailed(true);
+      showToast('Không tải được danh sách tài khoản', 'error');
     } finally {
-      setLoading(false);
+      if (request === userRequest.current) setLoading(false);
     }
   };
 
@@ -1325,11 +1333,12 @@ export default function AdminDashboardPage() {
                 />
               </div>
 
-              <select
+              {usersFailed && <p role="alert" className="text-sm text-rose-700">Tải dữ liệu thất bại. Hãy thử lại.</p>}
+              <select aria-label="Vai trò tài khoản"
                 value={userRoleFilter}
                 onChange={(e) => {
                   setUserRoleFilter(e.target.value);
-                  setTimeout(loadUsers, 50);
+                  void loadUsers(e.target.value);
                 }}
                 className="w-full sm:w-48 py-2 px-3 bg-slate-50 border border-gray-200 rounded-xl text-xs font-semibold text-gray-700 focus:outline-none focus:ring-2 focus:ring-purple-500/20"
               >
@@ -1340,7 +1349,7 @@ export default function AdminDashboardPage() {
               </select>
 
               <button
-                onClick={loadUsers}
+                onClick={() => loadUsers()}
                 className="w-full sm:w-auto px-4 py-2 rounded-xl bg-slate-800 text-white text-xs font-bold hover:bg-slate-900 transition cursor-pointer"
               >
                 Tìm kiếm
@@ -1498,7 +1507,7 @@ export default function AdminDashboardPage() {
                       </td>
                     </tr>
                   ))}
-                  {usersList.length === 0 && (
+                  {!usersFailed && usersList.length === 0 && (
                     <tr>
                       <td colSpan={6} className="text-center py-10 text-gray-400">
                         Không tìm thấy người dùng nào phù hợp
@@ -1601,7 +1610,7 @@ export default function AdminDashboardPage() {
                 </div>
               ))}
 
-              {usersList.length === 0 && (
+              {!usersFailed && usersList.length === 0 && (
                 <div className="text-center py-10 text-gray-400 text-xs bg-slate-50 rounded-2xl border border-gray-200">
                   Không tìm thấy người dùng nào phù hợp
                 </div>

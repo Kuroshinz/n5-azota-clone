@@ -111,6 +111,14 @@ const DEFAULT_SAMPLE_EXAM: Exam = {
   ],
 };
 
+function isComplete(q: Question, answer: StudentAnswerValue | undefined) {
+  if (q.type === 'true_false') {
+    return !!answer && typeof answer === 'object' && !!q.subItems?.length &&
+      q.subItems.every(item => typeof answer[item.key] === 'boolean');
+  }
+  return typeof answer === 'string' && answer.trim().length > 0;
+}
+
 export default function ExamTakingPage() {
   const params = useParams();
   const router = useRouter();
@@ -182,6 +190,8 @@ export default function ExamTakingPage() {
   const [isAutoSubmitting, setIsAutoSubmitting] = useState(false);
 
   const [answers, setAnswers] = useState<Record<number, StudentAnswerValue>>({});
+  const unfinished = displayQuestions.filter(q => !isComplete(q, answers[q.id]));
+  const completedCount = displayQuestions.length - unfinished.length;
   const [flaggedIds, setFlaggedIds] = useState<Set<number>>(new Set());
   const [timeLeftSeconds, setTimeLeftSeconds] = useState(20 * 60);
   const [showWarningModal, setShowWarningModal] = useState(false);
@@ -673,7 +683,7 @@ export default function ExamTakingPage() {
               <LayoutGrid className="h-4 w-4" />
               <span className="hidden xs:inline">Câu hỏi</span>
               <span className="bg-indigo-600 text-white rounded-full text-[10px] px-1.5 py-0.2">
-                {Object.keys(answers).length}/{displayQuestions.length}
+                {completedCount}/{displayQuestions.length}
               </span>
             </button>
 
@@ -706,8 +716,8 @@ export default function ExamTakingPage() {
         <div className="mx-auto flex max-w-7xl items-center justify-between gap-3 text-xs">
           <div className="flex items-center gap-2 font-semibold text-slate-700">
             <span>Tiến độ:</span>
-            <span className="text-indigo-600 font-bold">{Object.keys(answers).length}/{displayQuestions.length} câu</span>
-            <span className="text-slate-400">({displayQuestions.length > 0 ? Math.round((Object.keys(answers).length / displayQuestions.length) * 100) : 0}%)</span>
+            <span className="text-indigo-600 font-bold">{completedCount}/{displayQuestions.length} câu</span>
+            <span className="text-slate-400">({displayQuestions.length > 0 ? Math.round((completedCount / displayQuestions.length) * 100) : 0}%)</span>
             {flaggedIds.size > 0 && (
               <span className="inline-flex items-center gap-1 text-[11px] font-bold text-amber-700 bg-amber-50 border border-amber-200 px-2 py-0.5 rounded-full ml-1">
                 <Flag className="w-3 h-3 text-amber-500 fill-amber-500" />
@@ -792,7 +802,7 @@ export default function ExamTakingPage() {
           <div
             className="h-full bg-gradient-to-r from-indigo-500 to-emerald-500 transition-all duration-300 rounded-full"
             style={{
-              width: `${displayQuestions.length > 0 ? Math.round((Object.keys(answers).length / displayQuestions.length) * 100) : 0}%`,
+              width: `${displayQuestions.length > 0 ? Math.round((completedCount / displayQuestions.length) * 100) : 0}%`,
             }}
           />
         </div>
@@ -801,7 +811,18 @@ export default function ExamTakingPage() {
       {/* Main Examination Layout: 2 Columns */}
       <main className="mx-auto max-w-7xl px-3 sm:px-6 pt-4 sm:pt-6">
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-4">
-          {/* Question List or Single Focus Card (3 Cols) */}
+          <div className="lg:col-span-4 flex flex-wrap gap-2 items-center rounded-2xl border border-indigo-100 bg-white p-3 text-sm">
+            <strong className="mr-auto text-indigo-950">Hoàn thành {completedCount}/{displayQuestions.length} câu</strong>
+            {(['missing','flag'] as const).map(kind => {
+              const list = kind === 'missing' ? unfinished : displayQuestions.filter(q => flaggedIds.has(q.id));
+              if (!list.length) return null;
+              const next = displayQuestions.slice(currentQuestionIndex + 1).find(q => list.includes(q)) || list[0];
+              return <button key={kind} type="button" onClick={() => handleJumpToQuestion(next.id)}
+                className="rounded-xl bg-indigo-50 px-3 py-2 font-semibold text-indigo-800 hover:bg-indigo-100">
+                {kind === 'missing' ? 'Câu chưa xong' : 'Câu gắn cờ'} ({list.length}) → {displayQuestions.indexOf(next)+1}
+              </button>;
+            })}
+          </div>
           <div className="space-y-4 lg:col-span-3">
             {viewMode === 'all' ? (
               displayQuestions.map((q, index) => (
@@ -922,7 +943,7 @@ export default function ExamTakingPage() {
               <div className="flex items-center gap-2">
                 <LayoutGrid className="h-4 w-4 text-indigo-600" />
                 <span className="font-bold text-sm text-gray-900">Danh sách câu hỏi</span>
-                <span className="text-xs text-gray-500 font-medium">({Object.keys(answers).length}/{displayQuestions.length} đã làm)</span>
+                <span className="text-xs text-gray-500 font-medium">({completedCount}/{displayQuestions.length} đã làm)</span>
               </div>
               <button
                 type="button"
@@ -956,7 +977,7 @@ export default function ExamTakingPage() {
           className="flex items-center gap-2 rounded-full bg-indigo-600 px-4 py-3 text-xs font-bold text-white shadow-xl shadow-indigo-300 hover:bg-indigo-700 active:scale-95 transition cursor-pointer"
         >
           <LayoutGrid className="h-4 w-4" />
-          <span>Bảng câu ({Object.keys(answers).length}/{displayQuestions.length})</span>
+          <span>Bảng câu ({completedCount}/{displayQuestions.length})</span>
         </button>
       </div>
 
@@ -975,8 +996,8 @@ export default function ExamTakingPage() {
 
       {/* Enhanced Confirmation Modal before Submit */}
       {showConfirmSubmit && (() => {
-        const answeredCount = Object.keys(answers).length;
-        const unansweredList = displayQuestions.filter(q => answers[q.id] === undefined || answers[q.id] === '');
+        const answeredCount = completedCount;
+        const unansweredList = unfinished;
         const flaggedList = displayQuestions.filter(q => flaggedIds.has(q.id));
 
         return (
@@ -998,13 +1019,13 @@ export default function ExamTakingPage() {
               <div className="grid grid-cols-3 gap-2.5 mb-4">
                 <div className="p-3 rounded-2xl bg-slate-50 border border-slate-200 text-center">
                   <div className="text-lg font-black text-slate-800">{answeredCount}/{displayQuestions.length}</div>
-                  <div className="text-[11px] text-slate-500 font-semibold mt-0.5">Đã làm</div>
+                  <div className="text-[11px] text-slate-500 font-semibold mt-0.5">Đã xong</div>
                 </div>
                 <div className={`p-3 rounded-2xl border text-center ${
                   unansweredList.length > 0 ? 'bg-amber-50/80 border-amber-200 text-amber-800' : 'bg-emerald-50/80 border-emerald-200 text-emerald-800'
                 }`}>
                   <div className="text-lg font-black">{unansweredList.length}</div>
-                  <div className="text-[11px] font-semibold mt-0.5">Chưa làm</div>
+                  <div className="text-[11px] font-semibold mt-0.5">Chưa xong</div>
                 </div>
                 <div className="p-3 rounded-2xl bg-indigo-50/80 border border-indigo-200 text-center text-indigo-800">
                   <div className="text-lg font-black">{flaggedList.length}</div>
@@ -1017,7 +1038,7 @@ export default function ExamTakingPage() {
                 <div className="mb-4 p-3.5 rounded-2xl bg-amber-50 border border-amber-200 text-xs text-amber-900">
                   <div className="font-bold flex items-center gap-1.5 mb-1.5">
                     <AlertTriangle className="w-4 h-4 text-amber-600" />
-                    <span>Bạn còn {unansweredList.length} câu chưa trả lời:</span>
+                    <span>Bạn còn {unansweredList.length} câu chưa hoàn thành:</span>
                   </div>
                   <div className="flex flex-wrap gap-1.5 max-h-28 overflow-y-auto pt-1">
                     {unansweredList.map((q) => {

@@ -4,6 +4,15 @@ import type { NextRequest } from 'next/server';
 export function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl;
 
+  if (pathname.startsWith('/api/') && !['GET','HEAD','OPTIONS'].includes(request.method)) {
+    const origin = request.headers.get('origin');
+    const site = request.headers.get('sec-fetch-site');
+    const host = request.headers.get('host') || request.nextUrl.host;
+    if (site === 'cross-site' || (origin && origin !== request.nextUrl.protocol + '//' + host)) {
+      return NextResponse.json({ success: false, error: 'Nguồn yêu cầu không hợp lệ.' }, { status: 403 });
+    }
+  }
+
   // 1. Allow public auth routes, parsing APIs, static files, and internal Next.js assets
   if (
     pathname.startsWith('/login') ||
@@ -71,7 +80,14 @@ export function middleware(request: NextRequest) {
     return NextResponse.redirect(loginUrl);
   }
 
-  return NextResponse.next();
+  const response = NextResponse.next();
+  if (pathname.startsWith('/api/admin/') || pathname.startsWith('/admin')) {
+    response.headers.set('Cache-Control', 'private, no-store');
+    response.headers.set('X-Frame-Options', 'DENY');
+    response.headers.set('Content-Security-Policy', "frame-ancestors 'none'; object-src 'none'; base-uri 'self'");
+    response.headers.set('X-Content-Type-Options', 'nosniff');
+  }
+  return response;
 }
 
 export const config = {

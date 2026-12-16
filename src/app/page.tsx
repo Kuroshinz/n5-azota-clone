@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '../context/AuthContext';
 import { Exam, Submission } from '../types/exam';
-import { Navbar } from '../components/Navbar';
+import { GraduationCap, Home as House, Settings, LogOut, KeyRound, Zap, Flame } from 'lucide-react';
 import {
   BookOpen,
   Search,
@@ -29,12 +29,28 @@ import {
   Plus,
 } from 'lucide-react';
 
+function weekReport(rows: Submission[], now: number) {
+  const day = (ms: number) => Math.floor((ms + 7 * 3600000) / 86400000);
+  const today = day(now);
+  const monday = today - (today + 3) % 7;
+  const records = rows.filter(r => Date.parse(r.submittedAt) <= now);
+  const days = new Set(records.map(r => day(Date.parse(r.submittedAt))));
+  let streak = 0;
+  const last = days.has(today) ? today : today - 1;
+  while (days.has(last - streak)) streak++;
+  const week = records.filter(r => day(Date.parse(r.submittedAt)) >= monday);
+  const graded = week.filter(r => Number.isFinite(r.score) && r.totalScore > 0);
+  const avg = graded.length ? (graded.reduce((n,r) => n + 10 * r.score / r.totalScore, 0) / graded.length).toFixed(1) : '—';
+  return { days, monday, today, streak, count: new Set(week.map(r => r.examId)).size, avg };
+}
+
 export default function StudentDashboardPage() {
   const router = useRouter();
-  const { user, loading: authLoading } = useAuth();
+  const { user, logout, loading: authLoading } = useAuth();
 
   const [exams, setExams] = useState<Exam[]>([]);
   const [submissions, setSubmissions] = useState<Submission[]>([]);
+  const [historyError, setHistoryError] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
 
   // Search & Filter state
@@ -64,9 +80,9 @@ export default function StudentDashboardPage() {
       .then((data) => {
         if (data.success && Array.isArray(data.submissions)) {
           setSubmissions(data.submissions);
-        }
+        } else setHistoryError(true);
       })
-      .catch((err) => console.warn('Could not fetch user submission history', err));
+      .catch(() => setHistoryError(true));
 
     Promise.all([fetchExams, fetchHistory]).finally(() => setIsLoading(false));
   }, []);
@@ -114,41 +130,62 @@ export default function StudentDashboardPage() {
     router.push(`/exam/${code}`);
   };
 
+  const [compact, setCompact] = useState(false);
+  const [clock, setClock] = useState(0);
+  useEffect(() => {
+    setClock(Date.now());
+    const timer = setInterval(() => setClock(Date.now()), 60000);
+    return () => clearInterval(timer);
+  }, []);
+  const report = useMemo(() => weekReport(submissions, clock), [submissions, clock]);
+  const ready = clock > 0 && !isLoading && !historyError;
+  const openList = (tab: typeof activeTab) => {
+    setActiveTab(tab);
+    document.getElementById('my-work')?.scrollIntoView({block:'start'});
+  };
   return (
-    <div className="zenox-workspace min-h-screen pb-24">
-      {/* Universal Top Navigation */}
-      <Navbar />
-
-      <header className="zenox-home-hero">
-        <div className="zenox-home-intro">
-          {user && <p className="zenox-greeting">Xin chào, {user.fullName}</p>}
-          <h1>Không gian thi<br className="hidden sm:block" /> và luyện đề</h1>
-          <p>Tạo đề, chia sẻ phòng thi và xem lại kết quả trong cùng một nơi.</p>
-          <Link href="/teacher/create" className="zenox-hero-link">
-            <Plus size={18} aria-hidden="true" /> Tạo đề thi <ArrowUpRight size={16} aria-hidden="true" />
-          </Link>
+    <div className={'zd ' + (compact ? 'small' : '')}>
+      <aside className="zd-side">
+        <button className="zd-brand" aria-label="Thu gọn hoặc mở rộng menu" aria-expanded={!compact} onClick={() => setCompact(!compact)}><GraduationCap size={28}/><span>Zenox Exam</span><span>«</span></button>
+        <Link href="/" className="zd-on" title="Trang chủ"><House size={20}/><span>Trang chủ</span></Link>
+        <Link href="/teacher/exams" title="Quản lý đề"><BookOpen size={20}/><span>Quản lý đề</span></Link>
+        <Link href="/teacher/create" title="Tạo đề"><Plus size={20}/><span>Tạo đề mới</span></Link>
+        <button title="Lịch sử" onClick={() => openList('history')}><History size={20}/><span>Lịch sử</span></button>
+        {(user?.role === 'ADMIN' || user?.role === 'OWNER') && <Link href="/admin" title="Quản trị"><Shield size={20}/><span>Quản trị</span></Link>}
+        <Link className="zd-foot" href="/settings" title="Cài đặt"><Settings size={20}/><span>Cài đặt</span></Link>
+        {user ? <button title="Đăng xuất" onClick={async () => {await logout();router.replace('/login')}}><LogOut size={20}/><span>Đăng xuất</span></button> : <Link href="/login">Đăng nhập</Link>}
+      </aside>
+      <div className="zd-top">
+        <form onSubmit={handleEnterCode}><KeyRound size={20}/><input required aria-label="Mã đề hoặc liên kết" placeholder="Nhập mã đề hoặc liên kết" value={examCodeInput} onChange={e => setExamCodeInput(e.target.value)}/><button>Vào thi <ArrowRight size={17}/></button></form>
+        <Link href="/settings" aria-label="Tài khoản">{user?.fullName?.slice(0,1) || 'Z'}</Link>
+      </div>
+      <header className="zd-hero">
+        <div>
+          <small>{clock ? new Date(clock).toLocaleDateString('vi-VN',{timeZone:'Asia/Ho_Chi_Minh', weekday:'long',day:'numeric',month:'long'}) : 'Zenox Exam'}</small>
+          <p>Xin chào,</p>
+          <h1>{user?.fullName || 'Bạn'}</h1>
+          <p>{ready && report.days.has(report.today) ? 'Bạn đã học hôm nay. Xem lại kết quả để tìm câu cần ôn.' : 'Nhập mã đề để bắt đầu hoặc chọn một bài đã làm để luyện lại.'}</p>
+          <button onClick={() => openList('history')}>Xem lịch sử làm bài <ArrowRight size={18}/></button>
         </div>
-        <form onSubmit={handleEnterCode} className="zenox-join-card">
-          <span className="zenox-feature-icon"><BookOpen size={22} aria-hidden="true" /></span>
-          <h2>Vào phòng thi</h2>
-          <label htmlFor="exam-code">Mã đề hoặc liên kết được chia sẻ</label>
-          <input
-            id="exam-code"
-            type="text"
-            placeholder="Nhập mã đề hoặc dán liên kết"
-            value={examCodeInput}
-            onChange={(event) => setExamCodeInput(event.target.value)}
-            autoComplete="off"
-            required
-          />
-          <button type="submit" className="zenox-join-button">
-            Vào làm bài <ArrowRight size={18} aria-hidden="true" />
-          </button>
-        </form>
+        <div className="zd-art" aria-hidden="true"><b><GraduationCap size={82}/><Zap fill="#ffdb2d" color="#ffdb2d" size={90}/></b>
+          {ready && <strong><Flame color="#f97316"/>{report.streak} ngày</strong>}
+        </div>
       </header>
-
-      {/* Main Content Area */}
-      <main className="zenox-home-content">
+      <section className="zd-week">
+        <div><h2>Tuần này của bạn</h2><button onClick={() => openList('history')}>Xem lịch sử ›</button></div>
+        {!ready ? <p className="p-5" role="status">{historyError ? 'Chưa tải được lịch sử. Hãy tải lại trang.' : 'Đang tải tiến độ…'}</p> :
+        <article>
+          <div><strong>{report.streak ? report.streak + ' ngày liên tiếp' : 'Bắt đầu chuỗi'}</strong>
+            <div className="zd-days">{['T2','T3','T4','T5','T6','T7','CN'].map((name,i) => {
+              const day = report.monday + i;
+              return <span key={name}><b className={day === report.today ? 'now' : ''}>{report.days.has(day) && <Check size={16} aria-label="Đã làm bài"/>}</b>{day === report.today ? 'Nay' : name}</span>
+            })}</div>
+          </div>
+          <div>Đề đã làm<strong>{report.count}</strong></div>
+          <div>Điểm trung bình<strong>{report.avg} <small>/ 10</small></strong></div>
+        </article>}
+      </section>
+      <main id="my-work" className="zenox-home-content">
         <div className="zenox-section-header">
           <h2>{user ? 'Bảng làm việc của bạn' : 'Kho đề và luyện tập'}</h2>
           <div className="zenox-home-tabs" role="group" aria-label="Chọn nội dung">
@@ -399,7 +436,7 @@ export default function StudentDashboardPage() {
           <div className="space-y-4">
             {isLoading || authLoading ? (
               <p role="status" className="zenox-empty-state">Đang tải lịch sử…</p>
-            ) : submissions.length === 0 ? (
+            ) : historyError ? <p role="alert">Không tải được lịch sử làm bài.</p> : submissions.length === 0 ? (
               <div className="zenox-empty-state">
                 <History className="h-10 w-10 text-gray-300 mx-auto mb-3" />
                 <h3 className="text-sm font-bold text-gray-800 mb-1">Bạn chưa hoàn thành bài thi nào</h3>

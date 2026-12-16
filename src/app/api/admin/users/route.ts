@@ -3,6 +3,18 @@ import { prisma, isDatabaseConfigured } from '@/server/prisma';
 import { passwordIsSupported } from '@/server/recoveryCodes';
 import { getAuthUser, getLocalUsers, updateLocalUserRole, deleteLocalUser, isAdminOrOwner, isOwner, isSovereignOwnerPhone, authService, SUPER_ADMIN_CONFIG, resolveEffectiveRole } from '@/server/authService';
 
+async function verifiedManager(req: NextRequest) {
+  const token = getAuthUser(req);
+  if (!token || !isAdminOrOwner(token)) return null;
+  if (!isDatabaseConfigured) return process.env.NODE_ENV === 'development' ? token : null;
+  const account = await prisma.user.findUnique({
+    where: { id: token.userId },
+    select: { phone: true, role: true }
+  });
+  if (!account || !isAdminOrOwner(account) || isOwner(token) !== isOwner(account)) return null;
+  return { ...token, phone: account.phone, role: account.role };
+}
+
 function normalizeAdminUser<T extends { phone: string; role: string }>(user: T) {
   const role = resolveEffectiveRole(user.phone, user.role);
   return { ...user, role: role === 'ADMIN' || role === 'OWNER' ? role : 'USER' };
@@ -14,7 +26,7 @@ function normalizeAdminUser<T extends { phone: string; role: string }>(user: T) 
  */
 export async function GET(req: NextRequest) {
   try {
-    const auth = getAuthUser(req);
+    const auth = await verifiedManager(req);
     if (!isAdminOrOwner(auth)) {
       return NextResponse.json(
         { success: false, error: 'Bạn không có quyền truy cập' },
@@ -73,23 +85,11 @@ export async function GET(req: NextRequest) {
 
       const normalizedUsers = users.map(normalizeAdminUser);
       return NextResponse.json({ success: true, users: role ? normalizedUsers.filter(user => user.role === role) : normalizedUsers });
-    } catch (dbErr: any) {
-      console.warn('Prisma DB query failed in /api/admin/users, falling back to local users:', dbErr.message);
-      let localUsers = getLocalUsers().map(normalizeAdminUser);
-      if (role) {
-        localUsers = localUsers.filter(u => u.role === role);
-      }
-      if (query) {
-        localUsers = localUsers.filter(u =>
-          (u.fullName && u.fullName.toLowerCase().includes(query)) ||
-          (u.phone && u.phone.includes(query)) ||
-          (u.email && u.email.toLowerCase().includes(query))
-        );
-      }
-      return NextResponse.json({ success: true, users: localUsers });
+    } catch {
+      return NextResponse.json({ success: false, error: 'Không tải được dữ liệu tài khoản.' }, { status: 503 });
     }
   } catch (err: any) {
-    return NextResponse.json({ success: false, error: err.message }, { status: 500 });
+    return NextResponse.json({ success: false, error: 'Không thể xử lý yêu cầu quản trị.' }, { status: 500 });
   }
 }
 
@@ -99,7 +99,7 @@ export async function GET(req: NextRequest) {
  */
 export async function PATCH(req: NextRequest) {
   try {
-    const auth = getAuthUser(req);
+    const auth = await verifiedManager(req);
     if (!isAdminOrOwner(auth)) {
       return NextResponse.json(
         { success: false, error: 'Bạn không có quyền thực hiện' },
@@ -165,7 +165,7 @@ export async function PATCH(req: NextRequest) {
       return NextResponse.json({ success: false, error: 'Chưa cập nhật được vai trò trong cơ sở dữ liệu' }, { status: 503 });
     }
   } catch (err: any) {
-    return NextResponse.json({ success: false, error: err.message }, { status: 500 });
+    return NextResponse.json({ success: false, error: 'Không thể xử lý yêu cầu quản trị.' }, { status: 500 });
   }
 }
 
@@ -175,7 +175,7 @@ export async function PATCH(req: NextRequest) {
  */
 export async function DELETE(req: NextRequest) {
   try {
-    const auth = getAuthUser(req);
+    const auth = await verifiedManager(req);
     if (!isAdminOrOwner(auth)) {
       return NextResponse.json(
         { success: false, error: 'Bạn không có quyền thực hiện' },
@@ -219,7 +219,7 @@ export async function DELETE(req: NextRequest) {
       return NextResponse.json({ success: false, error: 'Chưa xóa được tài khoản trong cơ sở dữ liệu' }, { status: 503 });
     }
   } catch (err: any) {
-    return NextResponse.json({ success: false, error: err.message }, { status: 500 });
+    return NextResponse.json({ success: false, error: 'Không thể xử lý yêu cầu quản trị.' }, { status: 500 });
   }
 }
 
@@ -229,7 +229,7 @@ export async function DELETE(req: NextRequest) {
  */
 export async function POST(req: NextRequest) {
   try {
-    const auth = getAuthUser(req);
+    const auth = await verifiedManager(req);
     if (!isAdminOrOwner(auth)) {
       return NextResponse.json({ success: false, error: 'Bạn không có quyền thực hiện' }, { status: 403 });
     }
@@ -337,7 +337,7 @@ export async function POST(req: NextRequest) {
 
     return NextResponse.json({ success: true, user: newUser });
   } catch (err: any) {
-    return NextResponse.json({ success: false, error: err.message || 'Tạo người dùng thất bại' }, { status: 400 });
+    return NextResponse.json({ success: false, error: 'Tạo người dùng thất bại' }, { status: 400 });
   }
 }
 
@@ -347,7 +347,7 @@ export async function POST(req: NextRequest) {
  */
 export async function PUT(req: NextRequest) {
   try {
-    const auth = getAuthUser(req);
+    const auth = await verifiedManager(req);
     if (!isAdminOrOwner(auth)) {
       return NextResponse.json({ success: false, error: 'Bạn không có quyền thực hiện' }, { status: 403 });
     }
@@ -394,6 +394,6 @@ export async function PUT(req: NextRequest) {
       user: updatedUser,
     });
   } catch (err: any) {
-    return NextResponse.json({ success: false, error: err.message || 'Cập nhật thất bại' }, { status: 400 });
+    return NextResponse.json({ success: false, error: 'Cập nhật thất bại' }, { status: 400 });
   }
 }
