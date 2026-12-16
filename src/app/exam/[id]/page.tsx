@@ -8,11 +8,9 @@ import { Exam, Question, StudentAnswerValue, Submission, DEFAULT_EXAM_SETTINGS }
 import {
   getExam,
   saveExam,
-  getDraft,
-  saveDraft,
-  clearDraft,
   saveSubmission,
 } from '../../../storage/examStorage';
+import { draftKey, questionOrder, readAttempt, secondsLeft } from '@/utils/attemptDraft';
 import { shuffleExamQuestions, validateExamAccess } from '../../../utils/examSettings';
 import { useProctoring } from '../../../hooks/useProctoring';
 import { QuestionCard } from '../../../components/QuestionCard';
@@ -114,6 +112,14 @@ const DEFAULT_SAMPLE_EXAM: Exam = {
 
 
 export default function ExamTakingPage() {
+  const { user, loading } = useAuth();
+  const params = useParams();
+  const query = useSearchParams();
+  if (loading) return <p role="status" className="p-6 text-center">Đang tải đề thi…</p>;
+  return <ExamSession key={JSON.stringify([params?.id, user?.id, query.get('retry'), query.get('preview')])} />;
+}
+
+function ExamSession() {
   const params = useParams();
   const router = useRouter();
   const examId = (params?.id as string) || 'sample-exam-1';
@@ -137,7 +143,7 @@ export default function ExamTakingPage() {
   const ticket = useRef('');
   const [passwordInput, setPasswordInput] = useState('');
   const [accessError, setAccessError] = useState<string | null>(null);
-  const { user, loading: authLoading } = useAuth();
+  const { user } = useAuth();
 
   useEffect(() => {
     if (user?.fullName) {
@@ -216,6 +222,27 @@ export default function ExamTakingPage() {
     },
   });
 
+  const deadline = useRef(0);
+  const storageKey = useRef('');
+  const finished = useRef(false);
+  const timeoutSent = useRef(false);
+  const latestSubmit = useRef(handleTimeout);
+  const [restored, setRestored] = useState(false);
+  const [saveFailed, setSaveFailed] = useState(false);
+  const [offline, setOffline] = useState(false);
+  function handleTimeout() { void handleSubmitExam(); }
+  useEffect(() => { latestSubmit.current = handleTimeout; });
+  useEffect(() => {
+    const refresh = () => setOffline(!navigator.onLine);
+    refresh();
+    window.addEventListener('online', refresh);
+    window.addEventListener('offline', refresh);
+    return () => {
+      window.removeEventListener('online', refresh);
+      window.removeEventListener('offline', refresh);
+    };
+  }, []);
+
   // Load exam and draft
   useEffect(() => {
     let active = true;
@@ -261,40 +288,52 @@ export default function ExamTakingPage() {
         if (active) setAccessError('Không tải được đề thi. Hãy tải lại trang.');
       });
 
-    // 3. Load active student draft
-    const savedDraft = getDraft(examId);
-    if (savedDraft && Object.keys(savedDraft).length > 0) {
-      setAnswers(savedDraft);
-    }
     return () => { active = false; };
   }, [examId]);
 
-  // Countdown timer
+  const persist = (pending = false) => {
+    if (!storageKey.current || finished.current || !hasStarted) return;
+    try {
+      sessionStorage.setItem(storageKey.current, JSON.stringify({
+        attemptId: pendingAttempt.current, deadline: deadline.current,
+        answers, flags: Array.from(flaggedIds), order: questionOrder(displayQuestions),
+        current: currentQuestionIndex, mode: viewMode, submitted: pending
+      }));
+      setSaveFailed(false);
+    } catch { setSaveFailed(true); }
+  };
+
+  useEffect(() => {
+    if (!hasStarted || isPreview) return;
+    const save = () => persist(submitInFlight.current || submitError);
+    save();
+    window.addEventListener('pagehide', save);
+    return () => window.removeEventListener('pagehide', save);
+  }, [hasStarted, answers, flaggedIds, currentQuestionIndex, viewMode, displayQuestions, submitError, isPreview]);
+
   useEffect(() => {
     if (!hasStarted) return;
-
-    const timer = setInterval(() => {
-      setTimeLeftSeconds(prev => {
-        if (prev <= 1) {
-          clearInterval(timer);
-          handleSubmitExam();
-          return 0;
-        }
-        return prev - 1;
-      });
-    }, 1000);
-
-    return () => clearInterval(timer);
+    const tick = () => {
+      const left = secondsLeft(deadline.current);
+      setTimeLeftSeconds(left);
+      if (!left && !timeoutSent.current && !finished.current) {
+        timeoutSent.current = true;
+        setShowConfirmSubmit(false);
+        latestSubmit.current();
+      }
+    };
+    tick();
+    const timer = window.setInterval(tick, 1000);
+    document.addEventListener('visibilitychange', tick);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', tick);
+    };
   }, [hasStarted]);
 
-  // Answer selection & auto-save
   const handleSelectOption = (questionId: number, val: StudentAnswerValue) => {
-    if (isAutoSubmitting) return;
-    const nextAnswers = { ...answers, [questionId]: val };
-    setAnswers(nextAnswers);
-    if (exam) {
-      saveDraft(exam.id, nextAnswers);
-    }
+    if (isAutoSubmitting || submitInFlight.current || submitError || finished.current || Date.now() >= deadline.current) return;
+    setAnswers(prev => ({ ...prev, [questionId]: val }));
   };
 
   const handleToggleFlag = (questionId: number) => {
@@ -378,13 +417,42 @@ export default function ExamTakingPage() {
         setChecking(false);
       }
     }
+    const duration = (isRetryParam ? Math.max(5, questionsToDisplay.length * 3) : exam.durationMinutes) * 60;
+    deadline.current = Date.now() + duration * 1000;
+    pendingAttempt.current = crypto.randomUUID();
+    let resume: ReturnType<typeof readAttempt> = null;
+    if (!isPreview) {
+      setChecking(true);
+      try {
+        const identity = user?.id ? 'account:' + user.id : 'guest:' + JSON.stringify([activeName, studentPhone.trim()]);
+        const key = await draftKey(examId, identity, isRetryParam, questionsToDisplay);
+        storageKey.current = key;
+        resume = readAttempt(sessionStorage.getItem(key), questionsToDisplay, duration);
+      } catch { setSaveFailed(true); }
+      finally { setChecking(false); }
+    }
+    if (resume) {
+      const { saved } = resume;
+      deadline.current = saved.deadline;
+      pendingAttempt.current = saved.attemptId;
+      setAnswers(saved.answers);
+      setFlaggedIds(new Set(saved.flags));
+      setViewMode(saved.mode);
+      setCurrentQuestionIndex(saved.current);
+      setRestored(true);
+      if (saved.submitted) {
+        timeoutSent.current = true;
+        setSubmitError(true);
+      }
+    }
+    setTimeLeftSeconds(secondsLeft(deadline.current));
     // Apply shuffling
     const shuffled = shuffleExamQuestions(
       questionsToDisplay,
       exam.settings?.shuffleQuestions ?? false,
       exam.settings?.shuffleOptions ?? false
     );
-    setDisplayQuestions(shuffled);
+    setDisplayQuestions(resume?.ordered ?? shuffled);
 
     setHasStarted(true);
 
@@ -394,7 +462,9 @@ export default function ExamTakingPage() {
   };
 
   const handleSubmitExam = async (forced = false) => {
-    if (!exam || submitInFlight.current) return;
+    if (!exam || submitInFlight.current || finished.current) return;
+    setShowConfirmSubmit(false);
+    persist(true);
     pendingAttempt.current ??= crypto.randomUUID();
     submitInFlight.current = true;
     setIsSubmitting(true);
@@ -428,8 +498,9 @@ export default function ExamTakingPage() {
         setSubmitError(true);
         return;
       }
-      if (!isPreview) saveSubmission(submission);
-      clearDraft(exam.id);
+      finished.current = true;
+      try { if (storageKey.current) sessionStorage.removeItem(storageKey.current); } catch {}
+      try { if (!isPreview) saveSubmission(submission); } catch { /* already confirmed by server */ }
       router.push(`/exam/${exam.id}/result/${submission.id}${isPreview ? '?preview=true' : ''}`);
     } catch {
       setSubmitError(true);
@@ -615,6 +686,9 @@ export default function ExamTakingPage() {
             </div>
           )}
 
+          {!isPreview && <p className="mb-4 rounded-xl bg-indigo-50 p-3 text-left text-xs leading-5 text-indigo-900">
+            Khi tải lại trong cùng thẻ, hãy vào lại bằng đúng thông tin ban đầu để tiếp tục. Thời gian vẫn chạy và bài hết giờ sẽ được gửi khi vào lại.
+          </p>}
           {/* Access error message */}
           {accessError && (
             <div className="mb-4 rounded-xl bg-rose-50 p-3 text-xs font-semibold text-rose-700 border border-rose-200">
@@ -629,7 +703,7 @@ export default function ExamTakingPage() {
               onClick={handleStartExam}
               className="flex w-full items-center justify-center gap-2 rounded-xl bg-indigo-600 py-3 text-sm font-semibold text-white shadow-lg shadow-indigo-200 hover:bg-indigo-700 active:scale-95 transition"
             >
-              <span>{checking ? 'Đang kiểm tra PIN…' : isProctoringEnabled ? 'Bật Fullscreen & Bắt đầu thi' : 'Bắt đầu làm bài thi'}</span>
+              <span>{checking ? 'Đang mở đề…' : isProctoringEnabled ? 'Bật Fullscreen & Bắt đầu thi' : 'Bắt đầu làm bài thi'}</span>
               <ArrowRight className="h-4 w-4" />
             </button>
 
@@ -746,7 +820,7 @@ export default function ExamTakingPage() {
 
             <button
               type="button"
-              disabled={isAutoSubmitting || isSubmitting}
+              disabled={isAutoSubmitting || isSubmitting || submitError}
               onClick={() => setShowConfirmSubmit(true)}
               className="rounded-xl bg-indigo-600 px-3 sm:px-4 py-1.5 sm:py-2 text-xs font-bold text-white shadow-md hover:bg-indigo-700 active:scale-95 transition disabled:opacity-50 touch-manipulation cursor-pointer"
             >
@@ -856,6 +930,10 @@ export default function ExamTakingPage() {
       {/* Main Examination Layout: 2 Columns */}
       <main className="mx-auto max-w-7xl px-3 sm:px-6 pt-4 sm:pt-6">
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-4">
+          {!isPreview && <div role="status" className={`lg:col-span-4 flex flex-wrap items-center gap-2 rounded-xl px-3 py-2 text-xs font-medium ${offline || saveFailed ? 'bg-amber-50 text-amber-900' : 'bg-emerald-50 text-emerald-900'}`}>
+            {saveFailed ? 'Không lưu được bản nháp. Hãy giữ nguyên thẻ này.' : restored ? 'Đã khôi phục bài trong thẻ này' : 'Tự lưu trong thẻ này'}
+            {offline && <strong>Mất kết nối. Hãy kết nối lại để nộp bài.</strong>}
+          </div>}
           <div className="lg:col-span-4 flex flex-wrap gap-2 items-center rounded-2xl border border-indigo-100 bg-white p-3 text-sm">
             <strong className="mr-auto text-indigo-950">Hoàn thành {completedCount}/{displayQuestions.length} câu</strong>
             {(['missing','flag'] as const).map(kind => {

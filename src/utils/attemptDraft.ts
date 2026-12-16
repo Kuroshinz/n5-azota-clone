@@ -1,0 +1,63 @@
+import type { Question, StudentAnswerValue } from '../types/exam';
+
+export type AttemptDraft = {
+  attemptId: string;
+  deadline: number;
+  answers: Record<number, StudentAnswerValue>;
+  flags: number[];
+  order: {id: number; options: string[]}[];
+  current: number;
+  mode: 'all' | 'single';
+  submitted?: boolean;
+};
+
+export async function draftKey(examId: string, identity: string, retry: boolean, questions: Question[]) {
+  const content = questions.map(q => [q.id, q.type, q.content, q.options, q.subItems, q.audioUrl]);
+  const bytes = new TextEncoder().encode(JSON.stringify([examId, identity, retry, content]));
+  const digest = await crypto.subtle.digest('SHA-256', bytes);
+  return 'zenox:attempt:1:' + Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2, '0')).join('');
+}
+
+export function secondsLeft(deadline: number, now = Date.now()) {
+  return Math.max(0, Math.ceil((deadline - now) / 1000));
+}
+
+export function questionOrder(questions: Question[]) {
+  return questions.map(q => ({ id: q.id, options: (q.options ?? []).map(o => o.key) }));
+}
+
+export function readAttempt(raw: string | null, questions: Question[], maxSeconds: number, now = Date.now()) {
+  if (!raw) return null;
+  try {
+    const saved: AttemptDraft = JSON.parse(raw);
+    if (!saved || typeof saved.attemptId !== 'string' || !/^[a-f0-9-]{36}$/i.test(saved.attemptId) ||
+        !Number.isFinite(saved.deadline) || saved.deadline < now - 86400000 ||
+        !Array.isArray(saved.order) || saved.order.length !== questions.length ||
+        !Array.isArray(saved.flags) || !saved.answers || typeof saved.answers !== 'object' ||
+        Array.isArray(saved.answers) || !Number.isInteger(saved.current) || saved.current < 0 ||
+        saved.current >= questions.length || !['all','single'].includes(saved.mode)) return null;
+    const byId = new Map(questions.map(q => [q.id, q]));
+    if (new Set(saved.order.map(entry => entry.id)).size !== questions.length ||
+        saved.flags.some(id => !byId.has(id)) || Object.keys(saved.answers).some(id => !byId.has(Number(id)))) return null;
+    const ordered = saved.order.map(entry => {
+      const q = byId.get(entry.id);
+      if (!q) throw new Error();
+      const value = saved.answers[q.id];
+      if (value !== undefined) {
+        if (q.type === 'true_false') {
+          if (!value || typeof value !== 'object' || Array.isArray(value) ||
+            Object.entries(value).some(([key, val]) => !q.subItems?.some(i => i.key === key) || typeof val !== 'boolean')) throw new Error();
+        } else if (typeof value !== 'string' || (q.type !== 'short_answer' && value && !q.options.some(o => o.key === value))) throw new Error();
+      }
+      if (!Array.isArray(entry.options) || entry.options.length !== (q.options ?? []).length ||
+          new Set(entry.options).size !== entry.options.length) throw new Error();
+      return { ...q, options: entry.options.map(key => {
+        const option = q.options.find(o => o.key === key);
+        if (!option) throw new Error();
+        return option;
+      }) };
+    });
+    saved.deadline = Math.min(saved.deadline, now + maxSeconds * 1000);
+    return { saved, ordered };
+  } catch { return null; }
+}
