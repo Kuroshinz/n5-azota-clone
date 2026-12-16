@@ -16,6 +16,7 @@ import {
 import { shuffleExamQuestions, validateExamAccess } from '../../../utils/examSettings';
 import { useProctoring } from '../../../hooks/useProctoring';
 import { QuestionCard } from '../../../components/QuestionCard';
+import { isComplete, missingParts } from '@/utils/answerProgress';
 import { QuestionNavGrid } from '../../../components/QuestionNavGrid';
 import { ProctoringModal } from '../../../components/ProctoringModal';
 import {
@@ -111,13 +112,6 @@ const DEFAULT_SAMPLE_EXAM: Exam = {
   ],
 };
 
-function isComplete(q: Question, answer: StudentAnswerValue | undefined) {
-  if (q.type === 'true_false') {
-    return !!answer && typeof answer === 'object' && !!q.subItems?.length &&
-      q.subItems.every(item => typeof answer[item.key] === 'boolean');
-  }
-  return typeof answer === 'string' && answer.trim().length > 0;
-}
 
 export default function ExamTakingPage() {
   const params = useParams();
@@ -945,6 +939,7 @@ export default function ExamTakingPage() {
             <QuestionNavGrid
               questions={displayQuestions}
               answers={answers}
+              activeQuestionId={viewMode === "all" ? undefined : displayQuestions[currentQuestionIndex]?.id}
               flaggedQuestionIds={flaggedIds}
               onSelectQuestion={handleJumpToQuestion}
             />
@@ -1009,6 +1004,7 @@ export default function ExamTakingPage() {
               <QuestionNavGrid
                 questions={displayQuestions}
                 answers={answers}
+                activeQuestionId={viewMode === "all" ? undefined : displayQuestions[currentQuestionIndex]?.id}
                 flaggedQuestionIds={flaggedIds}
                 onSelectQuestion={(questionId) => {
                   setShowMobileNav(false);
@@ -1106,6 +1102,7 @@ export default function ExamTakingPage() {
                           title="Bấm để chuyển tới làm câu này"
                         >
                           Câu {qIdx + 1}
+                          {q.type === 'true_false' && q.subItems?.length ? ' · thiếu ' + missingParts(q, answers[q.id]).join(', ') : ''}
                         </button>
                       );
                     })}
@@ -1146,7 +1143,11 @@ export default function ExamTakingPage() {
                 <button
                   type="button"
                   disabled={isSubmitting}
-                  onClick={() => setShowConfirmSubmit(false)}
+                  onClick={() => {
+                    setShowConfirmSubmit(false);
+                    const target = unansweredList[0] ?? flaggedList[0];
+                    if (target) handleJumpToQuestion(target.id);
+                  }}
                   className="px-4 py-2.5 rounded-xl border border-slate-200 text-xs font-bold text-slate-700 hover:bg-slate-100 transition cursor-pointer"
                 >
                   {unansweredList.length > 0 ? 'Làm tiếp câu còn thiếu' : 'Tiếp tục rà soát'}
