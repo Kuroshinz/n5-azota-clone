@@ -1,4 +1,5 @@
 'use client';
+import { examCode, examSharePath, examEntryPath, normalizeExamCode } from '@/utils/examCode';
 import { submissionCode } from '@/utils/submissionCode';
 
 import React, { useState, useEffect, useMemo } from 'react';
@@ -93,7 +94,7 @@ export default function StudentDashboardPage() {
     return exams.filter((exam) => {
       const matchQuery =
         exam.title.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        exam.id.toLowerCase().includes(searchQuery.toLowerCase());
+        exam.id.toLowerCase().includes(searchQuery.toLowerCase()) || examCode(exam.id).replace('-', '').includes(searchQuery.trim().toUpperCase().replace('-', ''));
 
       if (!matchQuery) return false;
 
@@ -111,7 +112,7 @@ export default function StudentDashboardPage() {
   const handleCopyLink = (examId: string, e: React.MouseEvent) => {
     e.preventDefault();
     e.stopPropagation();
-    const url = `${window.location.origin}/exam/${examId}`;
+    const url = `${window.location.origin}${examSharePath(examId)}`;
     navigator.clipboard.writeText(url);
     setCopiedId(examId);
     setTimeout(() => setCopiedId(null), 2000);
@@ -119,16 +120,9 @@ export default function StudentDashboardPage() {
 
   const handleEnterCode = (e: React.FormEvent) => {
     e.preventDefault();
-    let code = examCodeInput.trim();
-    if (!code) return;
-
-    // Handle full URL pasted into the input
-    if (code.includes('/exam/')) {
-      const parts = code.split('/exam/');
-      code = parts[parts.length - 1].split('?')[0].split('#')[0];
-    }
-
-    router.push(`/exam/${code}`);
+    const path = examEntryPath(examCodeInput);
+    if (path) router.push(path);
+    else alert('Mã đề hoặc đường dẫn không hợp lệ.');
   };
 
   useEffect(() => {
@@ -158,7 +152,7 @@ export default function StudentDashboardPage() {
   return (
     <>
       <div className="zd-top">
-        <form onSubmit={handleEnterCode}><KeyRound size={20}/><input required aria-label="Mã đề hoặc liên kết" placeholder="Nhập mã đề hoặc liên kết" value={examCodeInput} onChange={e => setExamCodeInput(e.target.value)}/><button>Vào thi <ArrowRight size={17}/></button></form>
+        <form onSubmit={handleEnterCode}><KeyRound size={20}/><input required aria-label="Mã đề hoặc liên kết" placeholder="Nhập mã đề, VD: K7XM-RT8P" value={examCodeInput} onChange={e => setExamCodeInput(e.target.value)}/><button>Vào thi <ArrowRight size={17}/></button></form>
         <Link href="/settings" aria-label="Tài khoản">{user?.fullName?.slice(0,1) || 'Z'}</Link>
       </div>
       <header className="zd-hero">
@@ -308,7 +302,7 @@ export default function StudentDashboardPage() {
                         {/* Top Badges */}
                         <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
                           <span className="font-mono text-[11px] font-semibold text-gray-400 bg-slate-100 px-2 py-0.5 rounded-md truncate max-w-[130px]">
-                            {exam.id}
+                            {examCode(exam.id)}
                           </span>
 
                           <div className="flex items-center gap-1.5">
@@ -474,12 +468,12 @@ export default function StudentDashboardPage() {
                       >
                         <div className="space-y-1.5 flex-1 min-w-0">
                           <h4 className="font-bold text-sm text-gray-900 truncate">
-                            {(sub as any).examTitle || `Đề thi: ${sub.examId}`}
+                            {(sub as any).examTitle || `Đề thi: ${examCode(sub.examId)}`}
                           </h4>
 
                           <div className="flex flex-wrap items-center gap-2">
                             <span className="rounded-md bg-indigo-50 border border-indigo-200 px-2 py-0.5 text-[11px] font-bold text-indigo-700">
-                              Mã đề: {sub.examId}
+                              Mã đề: {examCode(sub.examId)}
                             </span>
                             <span className="text-xs text-gray-400">
                               {submissionCode(sub.id)} · Nộp lúc: {new Date(sub.submittedAt).toLocaleString('vi-VN')}

@@ -1,4 +1,5 @@
 'use client';
+import { examCode, examSharePath, examEntryPath, normalizeExamCode } from '@/utils/examCode';
 
 import React, { useState } from 'react';
 import Link from 'next/link';
@@ -31,12 +32,13 @@ export const ShareExamModal: React.FC<ShareExamModalProps> = ({
   durationMinutes,
   totalQuestions,
 }) => {
+  const [codeCopied,setCodeCopied] = useState(false);
   const [copied, setCopied] = useState(false);
 
   if (!isOpen) return null;
 
   const origin = typeof window !== 'undefined' ? window.location.origin : '';
-  const examUrl = `${origin}/exam/${examId}`;
+  const examUrl = `${origin}${examSharePath(examId)}`;
   const qrCodeUrl = `https://api.qrserver.com/v1/create-qr-code/?size=200x200&data=${encodeURIComponent(
     examUrl
   )}`;
@@ -89,6 +91,10 @@ export const ShareExamModal: React.FC<ShareExamModalProps> = ({
           </div>
         </div>
 
+        <div className="mb-5 flex items-center justify-between gap-3 rounded-2xl bg-indigo-50 p-4">
+          <div><p className="text-xs text-indigo-700">Mã đề để vào thi</p><strong className="font-mono text-xl tracking-wider text-indigo-950">{examCode(examId)}</strong></div>
+          <button type="button" className="text-sm font-semibold text-indigo-700" onClick={async()=>{try{await navigator.clipboard.writeText(examCode(examId));setCodeCopied(true);setTimeout(()=>setCodeCopied(false),2000);}catch{}}}>{codeCopied ? 'Đã chép' : 'Sao chép mã'}</button>
+        </div>
         {/* Link Share Box */}
         <div className="mb-5">
           <label className="block text-xs font-semibold text-gray-700 mb-1.5">

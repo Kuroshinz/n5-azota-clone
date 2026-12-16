@@ -1,4 +1,5 @@
 'use client';
+import { examCode, examSharePath, examEntryPath, normalizeExamCode } from '@/utils/examCode';
 
 import React, { useState, useEffect, useMemo } from 'react';
 import Link from 'next/link';
@@ -104,7 +105,7 @@ export default function TeacherExamsPage() {
   }, []);
 
   const handleCopyLink = (examId: string) => {
-    const url = `${window.location.origin}/exam/${examId}`;
+    const url = `${window.location.origin}${examSharePath(examId)}`;
     navigator.clipboard.writeText(url);
     setCopiedId(examId);
     setTimeout(() => setCopiedId(null), 2000);
@@ -157,7 +158,7 @@ export default function TeacherExamsPage() {
     return exams.filter(exam => {
       const matchSearch =
         exam.title.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        exam.id.toLowerCase().includes(searchQuery.toLowerCase());
+        exam.id.toLowerCase().includes(searchQuery.toLowerCase()) || examCode(exam.id).replace('-', '').includes(searchQuery.trim().toUpperCase().replace('-', ''));
 
       if (!matchSearch) return false;
 
@@ -282,7 +283,7 @@ export default function TeacherExamsPage() {
                   <div className="mb-3 flex items-center justify-between">
                     <span className="inline-flex items-center gap-1.5 rounded-full bg-indigo-50 px-2.5 py-1 text-[11px] font-bold text-indigo-700">
                       <BookOpen className="h-3 w-3" />
-                      ID: {exam.id}
+                      Mã đề: {examCode(exam.id)}
                     </span>
                     <span className="flex items-center gap-1 text-[11px] text-gray-400">
                       <Calendar className="h-3 w-3" />

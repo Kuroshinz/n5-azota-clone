@@ -1,4 +1,5 @@
 'use client';
+import { examCode as shortExamCode } from '@/utils/examCode';
 
 import React, { useState, useEffect, useRef } from 'react';
 import { useParams, useRouter } from 'next/navigation';
@@ -32,7 +33,7 @@ export default function ExamPrintPage() {
   const [showAnswerKey, setShowAnswerKey] = useState(false);
   const [showExplanations, setShowExplanations] = useState(false);
   const [includeAnswerSheet, setIncludeAnswerSheet] = useState(true);
-  const [examCode, setExamCode] = useState('101');
+  const [examCode, setExamCode] = useState(() => shortExamCode(examId));
   const [schoolHeader, setSchoolHeader] = useState('BỘ GIÁO DỤC VÀ ĐÀO TẠO / HỆ THỐNG KHẢO THÍ ZENOX EXAM');
   const [fontSize, setFontSize] = useState<'sm' | 'base' | 'lg'>('base');
 
@@ -40,6 +41,7 @@ export default function ExamPrintPage() {
 
   useEffect(() => {
     if (!examId) return;
+    setExamCode(shortExamCode(examId));
 
     // 1. Initial local storage load
     const cached = getExam(examId);

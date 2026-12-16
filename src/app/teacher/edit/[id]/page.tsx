@@ -1,4 +1,5 @@
 'use client';
+import { examCode, examSharePath, examEntryPath, normalizeExamCode } from '@/utils/examCode';
 
 import React, { useState, useEffect } from 'react';
 import { useParams, useRouter } from 'next/navigation';
@@ -341,7 +342,7 @@ export default function EditExamPage() {
 
   // Copy shareable exam link
   const handleCopyLink = () => {
-    const url = `${window.location.origin}/exam/${examId}`;
+    const url = `${window.location.origin}${examSharePath(examId)}`;
     navigator.clipboard.writeText(url);
     setCopiedLink(true);
     setTimeout(() => setCopiedLink(false), 2000);
@@ -538,7 +539,7 @@ export default function EditExamPage() {
                   {isPublic ? 'Công khai' : 'Riêng tư'}
                 </span>
               </div>
-              <p className="text-xs text-gray-500">Mã đề: {exam.id}</p>
+              <p className="text-xs text-gray-500">Mã đề: {examCode(exam.id)}</p>
             </div>
           </div>
 

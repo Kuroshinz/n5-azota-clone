@@ -1,4 +1,5 @@
 'use client';
+import { examCode, examSharePath, examEntryPath, normalizeExamCode } from '@/utils/examCode';
 import { submissionCode } from '@/utils/submissionCode';
 
 import React, { useState, useEffect, useMemo } from 'react';
@@ -617,7 +618,7 @@ export default function AdminDashboardPage() {
     }
     const headers = ['Mã đề thi', 'Tiêu đề đề thi', 'Tác giả', 'Số điện thoại', 'Số câu hỏi', 'Thời gian (phút)', 'Trạng thái', 'Số lượt nộp', 'Ngày tạo'];
     const rows = examsList.map(e => [
-      `"${e.id}"`,
+      `"${examCode(e.id)}"`,
       `"${(e.title || '').replace(/"/g, '""')}"`,
       `"${(e.author?.fullName || 'Ẩn danh').replace(/"/g, '""')}"`,
       `"${e.author?.phone || ''}"`,
@@ -1756,7 +1757,7 @@ export default function AdminDashboardPage() {
                       </td>
                       <td className="px-4 py-3">
                         <div className="font-bold text-gray-900 max-w-xs truncate">{e.title}</div>
-                        <div className="text-[10px] font-mono text-gray-400 mt-0.5">{e.id}</div>
+                        <div className="text-[10px] font-mono text-gray-400 mt-0.5">{examCode(e.id)}</div>
                       </td>
                       <td className="px-4 py-3">
                         <div className="text-gray-800 font-semibold">{e.author?.fullName || 'Ẩn danh'}</div>
@@ -1896,7 +1897,7 @@ export default function AdminDashboardPage() {
                       />
                       <div className="min-w-0">
                         <h4 className="font-bold text-gray-900 text-sm leading-snug break-words">{e.title}</h4>
-                        <span className="text-[10px] font-mono text-gray-400 mt-0.5 block">ID: {e.id}</span>
+                        <span className="text-[10px] font-mono text-gray-400 mt-0.5 block">Mã đề: {examCode(e.id)}</span>
                       </div>
                     </div>
 
@@ -2080,7 +2081,7 @@ export default function AdminDashboardPage() {
                       </td>
                       <td className="px-4 py-3">
                         <div className="text-gray-800 font-medium max-w-xs truncate">{s.examTitle}</div>
-                        <div className="text-[10px] font-mono text-gray-400">{s.examId}</div>
+                        <div className="text-[10px] font-mono text-gray-400">{examCode(s.examId)}</div>
                       </td>
                       <td className="px-4 py-3">
                         <span className={`inline-flex items-center gap-1 font-black px-2.5 py-0.5 rounded-full text-xs ${
@@ -2184,7 +2185,7 @@ export default function AdminDashboardPage() {
                     <div>
                       <span className="text-[10px] text-gray-400 block">Đề thi:</span>
                       <span className="font-medium text-gray-800 break-words">{s.examTitle}</span>
-                      <span className="text-[10px] font-mono text-gray-400 block mt-0.5">ID: {s.examId}</span>
+                      <span className="text-[10px] font-mono text-gray-400 block mt-0.5">Mã đề: {examCode(s.examId)}</span>
                     </div>
                     <div className="flex items-center justify-between text-[11px] text-gray-500 pt-1.5 border-t border-gray-200/60">
                       <span>Thời gian nộp:</span>
@@ -2683,7 +2684,7 @@ export default function AdminDashboardPage() {
                   Chi tiết đề thi & Đáp án chuẩn (Admin View)
                 </h3>
                 <p className="text-xs text-gray-500 mt-0.5">
-                  Mã đề: <code className="font-mono text-indigo-600">{selectedExamDetail?.id}</code>
+                  Mã đề: <code className="font-mono text-indigo-600">{examCode(selectedExamDetail?.id)}</code>
                 </p>
               </div>
               <button
@@ -3421,7 +3422,7 @@ export default function AdminDashboardPage() {
                                 {e.title}
                               </span>
                               <span className="text-[11px] text-gray-400 font-mono">
-                                Mã: {e.id} • Tác giả: {e.author?.fullName || 'Ẩn danh'}
+                                Mã: {examCode(e.id)} • Tác giả: {e.author?.fullName || 'Ẩn danh'}
                               </span>
                             </div>
                             <span className="text-[11px] text-indigo-600 font-bold group-hover:underline shrink-0">

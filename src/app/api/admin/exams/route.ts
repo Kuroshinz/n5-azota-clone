@@ -1,3 +1,4 @@
+import { examCode, normalizeExamCode } from '@/utils/examCode';
 import { safeJSON, migratePin } from '@/server/examPin';
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma, isDatabaseConfigured } from '@/server/prisma';
@@ -135,7 +136,9 @@ export async function GET(req: NextRequest) {
       return NextResponse.json({ success: true, exam });
     }
 
-    const query = (searchParams.get('q') || '').toLowerCase().trim();
+    const input = (searchParams.get('q') || '').toLowerCase().trim();
+    const code = normalizeExamCode(input);
+    const query = code ? '' : input;
     const visibility = searchParams.get('visibility'); // 'public', 'private', or null
 
     if (!isDatabaseConfigured) {
@@ -165,12 +168,12 @@ export async function GET(req: NextRequest) {
       if (query) {
         localExams = localExams.filter(e =>
           e.title.toLowerCase().includes(query) ||
-          e.id.toLowerCase().includes(query) ||
+          e.id.toLowerCase().includes(query) || examCode(e.id).toLowerCase().includes(query) ||
           (e.author?.fullName && e.author.fullName.toLowerCase().includes(query))
         );
       }
 
-      return NextResponse.json({ success: true, exams: localExams });
+      return NextResponse.json({ success: true, exams: code ? localExams.filter(e => examCode(e.id) === code) : localExams });
     }
 
     try {
@@ -210,7 +213,7 @@ export async function GET(req: NextRequest) {
           await migratePin(row.id,row.settingsJson);
         }
       }
-      return NextResponse.json({ success: true, exams:exams.map(e => ({...e,settingsJson:safeJSON(e.settingsJson)})) });
+      return NextResponse.json({ success: true, exams:exams.filter(e=>!code || examCode(e.id)===code).map(e => ({...e,settingsJson:safeJSON(e.settingsJson)})) });
     } catch (dbErr: any) {
       console.warn('Prisma DB query failed in /api/admin/exams, falling back to local exams:', dbErr.message);
       let localExams = listLocalExams().map(e => ({
@@ -239,12 +242,12 @@ export async function GET(req: NextRequest) {
       if (query) {
         localExams = localExams.filter(e =>
           e.title.toLowerCase().includes(query) ||
-          e.id.toLowerCase().includes(query) ||
+          e.id.toLowerCase().includes(query) || examCode(e.id).toLowerCase().includes(query) ||
           (e.author?.fullName && e.author.fullName.toLowerCase().includes(query))
         );
       }
 
-      return NextResponse.json({ success: true, exams: localExams });
+      return NextResponse.json({ success: true, exams: code ? localExams.filter(e => examCode(e.id) === code) : localExams });
     }
   } catch (err: any) {
     return NextResponse.json({ success: false, error: err.message }, { status: 500 });
