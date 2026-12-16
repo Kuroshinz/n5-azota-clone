@@ -3,7 +3,11 @@ import { safeJSON, migratePin } from '@/server/examPin';
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma, isDatabaseConfigured } from '@/server/prisma';
 import { getAuthUser , isAdminOrOwner } from '@/server/authService';
-import { listExams as listLocalExams, updateExam as updateLocalExam, deleteExam as deleteLocalExam, getSubmissions as getLocalSubmissions } from '@/storage/examStorage';
+
+function unavailable() {
+  return NextResponse.json({ success: false, error: 'Chưa xác nhận được dữ liệu từ PostgreSQL. Hãy tải lại để kiểm tra.' },
+    { status: 503, headers: { 'Cache-Control': 'no-store' } });
+}
 
 /**
  * GET /api/admin/exams
@@ -18,6 +22,7 @@ export async function GET(req: NextRequest) {
         { status: 403 }
       );
     }
+    if (!isDatabaseConfigured) return unavailable();
 
     const { searchParams } = new URL(req.url);
     const examDetailId = searchParams.get('id');
@@ -32,8 +37,7 @@ export async function GET(req: NextRequest) {
 
       if (isAnalytics) {
         let subs: any[] = [];
-        if (isDatabaseConfigured) {
-          try {
+
             subs = await prisma.submission.findMany({
               where: { examId: examDetailId },
               select: {
@@ -44,12 +48,7 @@ export async function GET(req: NextRequest) {
                 submittedAt: true,
               }
             });
-          } catch {
-            subs = getLocalSubmissions().filter(s => s.examId === examDetailId);
-          }
-        } else {
-          subs = getLocalSubmissions().filter(s => s.examId === examDetailId);
-        }
+
 
         const totalSubmissions = subs.length;
         const scores = subs.map(s => Number(s.score) || 0);
@@ -141,40 +140,7 @@ export async function GET(req: NextRequest) {
     const query = code ? '' : input;
     const visibility = searchParams.get('visibility'); // 'public', 'private', or null
 
-    if (!isDatabaseConfigured) {
-      let localExams = listLocalExams().map(e => ({
-        id: e.id,
-        title: e.title,
-        durationMinutes: e.durationMinutes,
-        totalQuestions: e.totalQuestions || e.questions?.length || 0,
-        isPublic: e.isPublic !== undefined ? e.isPublic : true,
-        settingsJson: JSON.stringify(e.settings || {}),
-        createdAt: e.createdAt || new Date().toISOString(),
-        author: {
-          id: e.authorId || 'admin-master-root',
-          fullName: 'Quản Trị Viên',
-          phone: '0999999999',
-          email: 'admin@azota.vn'
-        },
-        _count: { submissions: getLocalSubmissions().filter(s => s.examId === e.id).length }
-      }));
 
-      if (visibility === 'public') {
-        localExams = localExams.filter(e => e.isPublic);
-      } else if (visibility === 'private') {
-        localExams = localExams.filter(e => !e.isPublic);
-      }
-
-      if (query) {
-        localExams = localExams.filter(e =>
-          e.title.toLowerCase().includes(query) ||
-          e.id.toLowerCase().includes(query) || examCode(e.id).toLowerCase().includes(query) ||
-          (e.author?.fullName && e.author.fullName.toLowerCase().includes(query))
-        );
-      }
-
-      return NextResponse.json({ success: true, exams: code ? localExams.filter(e => examCode(e.id) === code) : localExams });
-    }
 
     try {
       const exams = await prisma.exam.findMany({
@@ -183,9 +149,9 @@ export async function GET(req: NextRequest) {
             visibility === 'public' ? { isPublic: true } : visibility === 'private' ? { isPublic: false } : {},
             query ? {
               OR: [
-                { id: { contains: query } },
-                { title: { contains: query } },
-                { author: { fullName: { contains: query } } }
+                { id: { contains: query, mode: 'insensitive' } },
+                { title: { contains: query, mode: 'insensitive' } },
+                { author: { fullName: { contains: query, mode: 'insensitive' } } }
               ]
             } : {}
           ]
@@ -214,43 +180,9 @@ export async function GET(req: NextRequest) {
         }
       }
       return NextResponse.json({ success: true, exams:exams.filter(e=>!code || examCode(e.id)===code).map(e => ({...e,settingsJson:safeJSON(e.settingsJson)})) });
-    } catch (dbErr: any) {
-      console.warn('Prisma DB query failed in /api/admin/exams, falling back to local exams:', dbErr.message);
-      let localExams = listLocalExams().map(e => ({
-        id: e.id,
-        title: e.title,
-        durationMinutes: e.durationMinutes,
-        totalQuestions: e.totalQuestions || e.questions?.length || 0,
-        isPublic: e.isPublic !== undefined ? e.isPublic : true,
-        settingsJson: JSON.stringify(e.settings || {}),
-        createdAt: e.createdAt || new Date().toISOString(),
-        author: {
-          id: e.authorId || 'admin-master-root',
-          fullName: 'Quản Trị Viên',
-          phone: '0999999999',
-          email: 'admin@azota.vn'
-        },
-        _count: { submissions: getLocalSubmissions().filter(s => s.examId === e.id).length }
-      }));
-
-      if (visibility === 'public') {
-        localExams = localExams.filter(e => e.isPublic);
-      } else if (visibility === 'private') {
-        localExams = localExams.filter(e => !e.isPublic);
-      }
-
-      if (query) {
-        localExams = localExams.filter(e =>
-          e.title.toLowerCase().includes(query) ||
-          e.id.toLowerCase().includes(query) || examCode(e.id).toLowerCase().includes(query) ||
-          (e.author?.fullName && e.author.fullName.toLowerCase().includes(query))
-        );
-      }
-
-      return NextResponse.json({ success: true, exams: code ? localExams.filter(e => examCode(e.id) === code) : localExams });
-    }
+    } catch { return unavailable(); }
   } catch (err: any) {
-    return NextResponse.json({ success: false, error: err.message }, { status: 500 });
+    return unavailable();
   }
 }
 
@@ -267,43 +199,26 @@ export async function POST(req: NextRequest) {
         { status: 403 }
       );
     }
+    if (!isDatabaseConfigured) return unavailable();
 
     const body = await req.json();
     const { action, examId } = body;
 
-    if (action === 'bulk_delete') {
-      const { examIds } = body;
-      if (!Array.isArray(examIds) || examIds.length === 0) {
-        return NextResponse.json({ success: false, error: 'Thiếu danh sách examIds' }, { status: 400 });
-      }
-      const { examService } = await import('@/server/examService');
-      let count = 0;
-      for (const id of examIds) {
-        try {
-          await examService.deleteExam(id);
-          count++;
-        } catch {}
-      }
-      return NextResponse.json({ success: true, message: `Đã xóa thành công ${count} đề thi đã chọn` });
-    }
-
-    if (action === 'bulk_visibility') {
+    if (action === 'bulk_delete' || action === 'bulk_visibility') {
       const { examIds, isPublic } = body;
-      if (!Array.isArray(examIds) || typeof isPublic !== 'boolean') {
-        return NextResponse.json({ success: false, error: 'Dữ liệu không hợp lệ' }, { status: 400 });
+      if (!Array.isArray(examIds) || !examIds.length ||
+          !examIds.every(id => typeof id === 'string' && id.trim()) ||
+          (action === 'bulk_visibility' && typeof isPublic !== 'boolean')) {
+        return NextResponse.json({ success:false, error:'Danh sách đề hoặc trạng thái không hợp lệ.' }, {status:400});
       }
-      const { examService } = await import('@/server/examService');
-      let count = 0;
-      for (const id of examIds) {
-        try {
-          const ex = await examService.getExam(id);
-          if (ex) {
-            await examService.saveExam({ ...ex, isPublic });
-            count++;
-          }
-        } catch {}
-      }
-      return NextResponse.json({ success: true, message: `Đã cập nhật trạng thái cho ${count} đề thi` });
+      const ids = Array.from(new Set<string>(examIds));
+      const where = { id: { in: ids } };
+      const result = action === 'bulk_delete'
+        ? await prisma.exam.deleteMany({where})
+        : await prisma.exam.updateMany({where, data:{isPublic}});
+      const verb = action === 'bulk_delete' ? 'xóa' : 'cập nhật';
+      return NextResponse.json({success:true, count:result.count,
+        message: `Đã ${verb} ${result.count}/${ids.length} đề thi.`});
     }
 
     if (action === 'clone') {
@@ -327,7 +242,7 @@ export async function POST(req: NextRequest) {
         authorId: original.authorId || auth?.userId || "admin",
       };
 
-      await examService.saveExam(cloned, {source:examId});
+      await examService.saveExam(cloned, {source:examId, durable:true});
       return NextResponse.json({
         success: true,
         message: 'Đã nhân bản đề thi thành công',
@@ -337,7 +252,7 @@ export async function POST(req: NextRequest) {
 
     return NextResponse.json({ success: false, error: 'Hành động không hợp lệ' }, { status: 400 });
   } catch (err: any) {
-    return NextResponse.json({ success: false, error: err.message }, { status: 500 });
+    return unavailable();
   }
 }
 
@@ -354,6 +269,7 @@ export async function PUT(req: NextRequest) {
         { status: 403 }
       );
     }
+    if (!isDatabaseConfigured) return unavailable();
 
     const body = await req.json();
     const { examId, title, durationMinutes, isPublic, settings, authorId } = body;
@@ -384,7 +300,7 @@ export async function PUT(req: NextRequest) {
       exam: updated,
     });
   } catch (err: any) {
-    return NextResponse.json({ success: false, error: err.message }, { status: 500 });
+    return unavailable();
   }
 }
 
@@ -401,6 +317,7 @@ export async function PATCH(req: NextRequest) {
         { status: 403 }
       );
     }
+    if (!isDatabaseConfigured) return unavailable();
 
     const body = await req.json();
     const { examId, isPublic } = body;
@@ -412,10 +329,7 @@ export async function PATCH(req: NextRequest) {
       );
     }
 
-    if (!isDatabaseConfigured) {
-      const updated = updateLocalExam(examId, { isPublic });
-      return NextResponse.json({ success: true, exam: updated || { id: examId, isPublic } });
-    }
+
 
     try {
       const updated = await prisma.exam.update({
@@ -425,12 +339,9 @@ export async function PATCH(req: NextRequest) {
       });
 
       return NextResponse.json({ success: true, exam: updated });
-    } catch {
-      const updated = updateLocalExam(examId, { isPublic });
-      return NextResponse.json({ success: true, exam: updated || { id: examId, isPublic } });
-    }
+    } catch { return unavailable(); }
   } catch (err: any) {
-    return NextResponse.json({ success: false, error: err.message }, { status: 500 });
+    return unavailable();
   }
 }
 
@@ -447,6 +358,7 @@ export async function DELETE(req: NextRequest) {
         { status: 403 }
       );
     }
+    if (!isDatabaseConfigured) return unavailable();
 
     const { searchParams } = new URL(req.url);
     const examId = searchParams.get('examId');
@@ -458,21 +370,15 @@ export async function DELETE(req: NextRequest) {
       );
     }
 
-    if (!isDatabaseConfigured) {
-      deleteLocalExam(examId);
-      return NextResponse.json({ success: true, message: 'Đã xóa đề thi thành công' });
-    }
+
 
     try {
       await prisma.exam.delete({
         where: { id: examId }
       });
       return NextResponse.json({ success: true, message: 'Đã xóa đề thi thành công' });
-    } catch {
-      deleteLocalExam(examId);
-      return NextResponse.json({ success: true, message: 'Đã xóa đề thi thành công' });
-    }
+    } catch { return unavailable(); }
   } catch (err: any) {
-    return NextResponse.json({ success: false, error: err.message }, { status: 500 });
+    return unavailable();
   }
 }

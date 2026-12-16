@@ -3,7 +3,11 @@ import { visibleSettings } from '@/server/examPin';
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma, isDatabaseConfigured } from '@/server/prisma';
 import { getAuthUser , isAdminOrOwner } from '@/server/authService';
-import { getSubmissions as getLocalSubmissions, deleteSubmission as deleteLocalSubmission, getExam as getLocalExam } from '@/storage/examStorage';
+
+function unavailable() {
+  return NextResponse.json({ success: false, error: 'Chưa xác nhận được dữ liệu từ PostgreSQL. Hãy tải lại để kiểm tra.' },
+    { status: 503, headers: { 'Cache-Control': 'no-store' } });
+}
 
 /**
  * GET /api/admin/submissions
@@ -18,16 +22,12 @@ export async function GET(req: NextRequest) {
         { status: 403 }
       );
     }
+    if (!isDatabaseConfigured) return unavailable();
 
     const { searchParams } = new URL(req.url);
     const subDetailId = searchParams.get('id');
     if (subDetailId) {
-      if (!isDatabaseConfigured) {
-        const local = getLocalSubmissions().find(s => s.id === subDetailId);
-        if (!local) return NextResponse.json({ success: false, error: 'Bài làm không tồn tại' }, { status: 404 });
-        const exam = getLocalExam(local.examId);
-        return NextResponse.json({ success: true, submission: local, exam });
-      }
+
 
       try {
         const record = await prisma.submission.findUnique({
@@ -72,12 +72,7 @@ export async function GET(req: NextRequest) {
             settings: visibleSettings(examSettings),
           }
         });
-      } catch {
-        const local = getLocalSubmissions().find(s => s.id === subDetailId);
-        if (!local) return NextResponse.json({ success: false, error: 'Bài làm không tồn tại' }, { status: 404 });
-        const exam = getLocalExam(local.examId);
-        return NextResponse.json({ success: true, submission: local, exam });
-      }
+      } catch { return unavailable(); }
     }
 
     const search = (searchParams.get('q') || '').toLowerCase().trim();
@@ -85,46 +80,15 @@ export async function GET(req: NextRequest) {
     const query = code ? '' : search;
     const violationsOnly = searchParams.get('violations') === 'true';
 
-    if (!isDatabaseConfigured) {
-      let localSubs = getLocalSubmissions().map(s => {
-        const exam = getLocalExam(s.examId);
-        const hasViolation = (s.proctoringReport?.outScreenCount || 0) > 0 || (s.proctoringReport?.fullscreenExitCount || 0) > 0;
-        return {
-          id: s.id,
-          examId: s.examId,
-          studentName: s.studentName,
-          studentPhone: s.studentPhone || null,
-          score: s.score,
-          totalScore: s.totalScore,
-          submittedAt: s.submittedAt || new Date().toISOString(),
-          examTitle: exam?.title || s.examId,
-          hasViolation,
-          proctoringReport: s.proctoringReport || { outScreenCount: 0, fullscreenExitCount: 0, events: [] },
-        };
-      });
 
-      if (violationsOnly) {
-        localSubs = localSubs.filter(s => s.hasViolation);
-      }
-
-      if (query) {
-        localSubs = localSubs.filter(s =>
-          (s.studentName && s.studentName.toLowerCase().includes(query)) ||
-          (s.studentPhone && s.studentPhone.includes(query)) ||
-          (s.examTitle && s.examTitle.toLowerCase().includes(query))
-        );
-      }
-
-      return NextResponse.json({ success: true, submissions: code ? localSubs.filter(s=>submissionCode(s.id)===code) : localSubs });
-    }
 
     try {
       const records = await prisma.submission.findMany({
         where: query ? {
           OR: [
-            { studentName: { contains: query } },
-            { studentPhone: { contains: query } },
-            { exam: { title: { contains: query } } }
+            { studentName: { contains: query, mode: 'insensitive' } },
+            { studentPhone: { contains: query, mode: 'insensitive' } },
+            { exam: { title: { contains: query, mode: 'insensitive' } } }
           ]
         } : undefined,
         orderBy: { submittedAt: 'desc' },
@@ -161,42 +125,9 @@ export async function GET(req: NextRequest) {
       }).filter(s => violationsOnly ? s.hasViolation : true);
 
       return NextResponse.json({ success: true, submissions:code ? submissions.filter(s=>submissionCode(s.id)===code) : submissions });
-    } catch (dbErr: any) {
-      console.warn('Prisma DB query failed in /api/admin/submissions, falling back to local submissions:', dbErr.message);
-
-      let localSubs = getLocalSubmissions().map(s => {
-        const exam = getLocalExam(s.examId);
-        const hasViolation = (s.proctoringReport?.outScreenCount || 0) > 0 || (s.proctoringReport?.fullscreenExitCount || 0) > 0;
-        return {
-          id: s.id,
-          examId: s.examId,
-          studentName: s.studentName,
-          studentPhone: s.studentPhone || null,
-          score: s.score,
-          totalScore: s.totalScore,
-          submittedAt: s.submittedAt || new Date().toISOString(),
-          examTitle: exam?.title || s.examId,
-          hasViolation,
-          proctoringReport: s.proctoringReport || { outScreenCount: 0, fullscreenExitCount: 0, events: [] },
-        };
-      });
-
-      if (violationsOnly) {
-        localSubs = localSubs.filter(s => s.hasViolation);
-      }
-
-      if (query) {
-        localSubs = localSubs.filter(s =>
-          (s.studentName && s.studentName.toLowerCase().includes(query)) ||
-          (s.studentPhone && s.studentPhone.includes(query)) ||
-          (s.examTitle && s.examTitle.toLowerCase().includes(query))
-        );
-      }
-
-      return NextResponse.json({ success: true, submissions: code ? localSubs.filter(s=>submissionCode(s.id)===code) : localSubs });
-    }
+    } catch { return unavailable(); }
   } catch (err: any) {
-    return NextResponse.json({ success: false, error: err.message }, { status: 500 });
+    return unavailable();
   }
 }
 
@@ -213,6 +144,7 @@ export async function DELETE(req: NextRequest) {
         { status: 403 }
       );
     }
+    if (!isDatabaseConfigured) return unavailable();
 
     const { searchParams } = new URL(req.url);
     const submissionId = searchParams.get('id');
@@ -224,21 +156,15 @@ export async function DELETE(req: NextRequest) {
       );
     }
 
-    if (!isDatabaseConfigured) {
-      deleteLocalSubmission(submissionId);
-      return NextResponse.json({ success: true, message: 'Đã xóa bài nộp thành công' });
-    }
+
 
     try {
       await prisma.submission.delete({
         where: { id: submissionId }
       });
       return NextResponse.json({ success: true, message: 'Đã xóa bài nộp thành công' });
-    } catch {
-      deleteLocalSubmission(submissionId);
-      return NextResponse.json({ success: true, message: 'Đã xóa bài nộp thành công' });
-    }
+    } catch { return unavailable(); }
   } catch (err: any) {
-    return NextResponse.json({ success: false, error: err.message }, { status: 500 });
+    return unavailable();
   }
 }

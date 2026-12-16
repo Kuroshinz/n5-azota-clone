@@ -178,13 +178,21 @@ export default function AdminDashboardPage() {
     }
   }, [user, authLoading, router]);
 
+  const statsRequest = React.useRef(0);
+  const examRequest = React.useRef(0);
+  const submissionRequest = React.useRef(0);
+  const [examState, setExamState] = useState<'loading'|'failed'|'ready'>('loading');
+  const [submissionState, setSubmissionState] = useState<'loading'|'failed'|'ready'>('loading');
+
   // Load Overview Data
   const loadStats = async () => {
+    const request = ++statsRequest.current;
     setLoading(true);
     try {
-      const res = await fetch('/api/admin/stats');
+      const res = await fetch('/api/admin/stats', {cache:'no-store'});
       const data = await res.json();
-      if (data.success) {
+      if (request !== statsRequest.current) return;
+      if (res.ok && data.success && data.stats && data.recent) {
         setStats(data.stats);
         setRecentData(data.recent);
         setStatsError(null);
@@ -194,10 +202,11 @@ export default function AdminDashboardPage() {
         setStatsReady(false);
       }
     } catch {
+      if (request !== statsRequest.current) return;
       setStatsError('Không kết nối được máy chủ để tải thống kê.');
       setStatsReady(false);
     } finally {
-      setLoading(false);
+      if (request === statsRequest.current) setLoading(false);
     }
   };
 
@@ -229,43 +238,42 @@ export default function AdminDashboardPage() {
     }
   };
 
-  // Load Exams Data
-  const loadExams = async () => {
-    setLoading(true);
+  const loadExams = async (filter = examVisibilityFilter) => {
+    const request = ++examRequest.current;
+    setExamState('loading');
+    setExamsList([]);
+    setSelectedExamIds(new Set());
     try {
       const params = new URLSearchParams();
-      if (examSearch) params.set('q', examSearch);
-      if (examVisibilityFilter) params.set('visibility', examVisibilityFilter);
-
-      const res = await fetch(`/api/admin/exams?${params.toString()}`);
+      if (examSearch.trim()) params.set('q', examSearch.trim());
+      if (filter) params.set('visibility', filter);
+      const res = await fetch('/api/admin/exams?' + params, {cache:'no-store'});
       const data = await res.json();
-      if (data.success) {
-        setExamsList(data.exams);
-      }
+      if (request !== examRequest.current) return;
+      if (!res.ok || !data.success || !Array.isArray(data.exams)) throw new Error();
+      setExamsList(data.exams);
+      setExamState('ready');
     } catch {
-      showToast('Lỗi tải danh sách đề thi', 'error');
-    } finally {
-      setLoading(false);
+      if (request === examRequest.current) setExamState('failed');
     }
   };
 
-  // Load Submissions Data
-  const loadSubmissions = async () => {
-    setLoading(true);
+  const loadSubmissions = async (filter = violationsOnly) => {
+    const request = ++submissionRequest.current;
+    setSubmissionState('loading');
+    setSubmissionsList([]);
     try {
       const params = new URLSearchParams();
-      if (submissionSearch) params.set('q', submissionSearch);
-      if (violationsOnly) params.set('violations', 'true');
-
-      const res = await fetch(`/api/admin/submissions?${params.toString()}`);
+      if (submissionSearch.trim()) params.set('q', submissionSearch.trim());
+      if (filter) params.set('violations', 'true');
+      const res = await fetch('/api/admin/submissions?' + params, {cache:'no-store'});
       const data = await res.json();
-      if (data.success) {
-        setSubmissionsList(data.submissions);
-      }
+      if (request !== submissionRequest.current) return;
+      if (!res.ok || !data.success || !Array.isArray(data.submissions)) throw new Error();
+      setSubmissionsList(data.submissions);
+      setSubmissionState('ready');
     } catch {
-      showToast('Lỗi tải danh sách bài làm', 'error');
-    } finally {
-      setLoading(false);
+      if (request === submissionRequest.current) setSubmissionState('failed');
     }
   };
 
@@ -284,12 +292,6 @@ export default function AdminDashboardPage() {
       setLoading(false);
     }
   };
-
-  // Always load initial stats on mount
-  useEffect(() => {
-    if (!user || (user.role !== 'ADMIN' && user.role !== 'OWNER')) return;
-    loadStats();
-  }, [user]);
 
   // Switch tabs
   useEffect(() => {
@@ -1054,9 +1056,21 @@ export default function AdminDashboardPage() {
         {statsError && (
           <div role="alert" className="mb-4 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-950">
             <p className="font-semibold">Chưa xác minh được dữ liệu hệ thống</p>
-            <p>{statsError} Các danh sách có thể đang hiển thị dữ liệu tạm. Trạng thái này chưa cho biết dữ liệu cũ đã bị xóa.</p>
+            <p>{statsError} Trạng thái này chưa cho biết dữ liệu cũ đã bị xóa.</p>
           </div>
         )}
+        {(activeTab === 'exams' || activeTab === 'submissions') && (() => {
+          const exams = activeTab === 'exams';
+          const state = exams ? examState : submissionState;
+          const name = exams ? 'đề thi' : 'bài nộp';
+          if (state === 'ready') return null;
+          return state === 'loading' ? <p role="status" className="mb-3 text-sm text-indigo-700">Đang tải {name}…</p> :
+            <div role="alert" className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-900">
+              <span>Chưa tải được danh sách {name}. Chưa thể xác định số bản ghi.</span>
+              <button type="button" onClick={() => exams ? loadExams() : loadSubmissions()}
+                className="rounded-lg bg-white px-3 py-2 font-bold shadow-sm">Thử tải lại</button>
+            </div>;
+        })()}
         {/* Navigation Tabs (5 Tabs) */}
         <div className="zenox-admin-tabs mb-6 flex items-center gap-1 overflow-x-auto">
           <button
@@ -1669,7 +1683,7 @@ export default function AdminDashboardPage() {
                 value={examVisibilityFilter}
                 onChange={(e) => {
                   setExamVisibilityFilter(e.target.value);
-                  setTimeout(loadExams, 50);
+                  void loadExams(e.target.value);
                 }}
                 className="w-full sm:w-44 py-2 px-3 bg-slate-50 border border-gray-200 rounded-xl text-xs font-semibold text-gray-700 focus:outline-none"
               >
@@ -1679,7 +1693,7 @@ export default function AdminDashboardPage() {
               </select>
 
               <button
-                onClick={loadExams}
+                onClick={() => loadExams()}
                 className="w-full sm:w-auto px-4 py-2 rounded-xl bg-slate-800 text-white text-xs font-bold hover:bg-slate-900 transition cursor-pointer"
               >
                 Tìm kiếm
@@ -1868,7 +1882,7 @@ export default function AdminDashboardPage() {
                       </td>
                     </tr>
                   ))}
-                  {examsList.length === 0 && (
+                  {examState === 'ready' && examsList.length === 0 && (
                     <tr>
                       <td colSpan={7} className="text-center py-10 text-gray-400">
                         Không tìm thấy đề thi nào phù hợp
@@ -1989,7 +2003,7 @@ export default function AdminDashboardPage() {
                 </div>
               ))}
 
-              {examsList.length === 0 && (
+              {examState === 'ready' && examsList.length === 0 && (
                 <div className="text-center py-10 text-gray-400 text-xs bg-slate-50 rounded-2xl border border-gray-200">
                   Không tìm thấy đề thi nào phù hợp
                 </div>
@@ -2044,7 +2058,7 @@ export default function AdminDashboardPage() {
                   checked={violationsOnly}
                   onChange={(e) => {
                     setViolationsOnly(e.target.checked);
-                    setTimeout(loadSubmissions, 50);
+                    void loadSubmissions(e.target.checked);
                   }}
                   className="rounded text-rose-600 focus:ring-rose-500"
                 />
@@ -2052,7 +2066,7 @@ export default function AdminDashboardPage() {
               </label>
 
               <button
-                onClick={loadSubmissions}
+                onClick={() => loadSubmissions()}
                 className="w-full sm:w-auto px-4 py-2 rounded-xl bg-slate-800 text-white text-xs font-bold hover:bg-slate-900 transition cursor-pointer"
               >
                 Tìm kiếm
@@ -2143,7 +2157,7 @@ export default function AdminDashboardPage() {
                       </td>
                     </tr>
                   ))}
-                  {submissionsList.length === 0 && (
+                  {submissionState === 'ready' && submissionsList.length === 0 && (
                     <tr>
                       <td colSpan={6} className="text-center py-10 text-gray-400">
                         Không tìm thấy bài làm nào
@@ -2235,7 +2249,7 @@ export default function AdminDashboardPage() {
                   </div>
                 </div>
               ))}
-              {submissionsList.length === 0 && (
+              {submissionState === 'ready' && submissionsList.length === 0 && (
                 <div className="rounded-2xl border border-gray-200 bg-white p-8 text-center text-gray-400 text-xs">
                   Không tìm thấy bài làm nào
                 </div>
