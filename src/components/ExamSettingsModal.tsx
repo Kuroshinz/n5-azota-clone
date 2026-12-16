@@ -28,7 +28,7 @@ export const ExamSettingsModal: React.FC<ExamSettingsModalProps> = ({
   settings,
   onSaveSettings,
 }) => {
-  const [localSettings, setLocalSettings] = useState<ExamSettings>(settings);
+  const [localSettings, setLocalSettings] = useState<ExamSettings & {removePin?:boolean}>(settings);
 
   useEffect(() => {
     setLocalSettings(settings || DEFAULT_EXAM_SETTINGS);
@@ -165,14 +165,17 @@ export const ExamSettingsModal: React.FC<ExamSettingsModalProps> = ({
                   Mật khẩu vào thi (tùy chọn)
                 </label>
                 <input
-                  type="text"
-                  value={localSettings.password || ''}
-                  onChange={(e) => setLocalSettings({ ...localSettings, password: e.target.value })}
-                  placeholder="Để trống nếu cho phép học sinh vào tự do"
+                  type="password" autoComplete="new-password"
+                  value={localSettings.password === '••••••••' ? '' : localSettings.password || ''}
+                  onChange={(e) => setLocalSettings({ ...localSettings, removePin:false, password: e.target.value })}
+                  placeholder={settings.password === '••••••••' && !localSettings.removePin ? 'PIN đã đặt · Để trống để giữ nguyên' : 'Nhập PIN mới'}
                   className="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-800 placeholder-gray-400 focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500"
                 />
               </div>
 
+              {settings.password === '••••••••' && <label className="flex items-center gap-2 text-sm">
+                <input type="checkbox" checked={!!localSettings.removePin} onChange={e => setLocalSettings({...localSettings,password:'',removePin:e.target.checked})}/> Bỏ PIN khi lưu đề
+              </label>}
               {/* Timing */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2">
                 <div>

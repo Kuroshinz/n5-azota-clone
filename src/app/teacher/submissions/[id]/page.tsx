@@ -1,4 +1,5 @@
 'use client';
+import { submissionCode } from '@/utils/submissionCode';
 
 import React, { useState, useEffect, useMemo } from 'react';
 import { useParams, useRouter } from 'next/navigation';
@@ -135,6 +136,7 @@ export default function TeacherSubmissionsPage() {
       const q = searchTerm.trim().toLowerCase();
       result = result.filter(
         s =>
+          submissionCode(s.id).replace('-', '').includes(q.toUpperCase().replace('-', '')) ||
           s.studentName.toLowerCase().includes(q) ||
           (s.studentPhone && s.studentPhone.includes(q)) ||
           (s.user?.phone && s.user.phone.includes(q))
@@ -207,7 +209,7 @@ export default function TeacherSubmissionsPage() {
     }
 
     const headers = [
-      'STT',
+      'STT', 'Mã bài làm',
       'Họ và tên thí sinh',
       'Số điện thoại',
       'Điểm số',
@@ -225,7 +227,7 @@ export default function TeacherSubmissionsPage() {
       const dateStr = new Date(s.submittedAt).toLocaleString('vi-VN');
 
       return [
-        index + 1,
+        index + 1, submissionCode(s.id),
         csvText(s.studentName),
         csvText(s.studentPhone || s.user?.phone || ''),
         s.score,
@@ -541,7 +543,7 @@ export default function TeacherSubmissionsPage() {
                           <div className="min-w-0">
                             <div className="flex items-center gap-1.5">
                               <span className="font-bold text-xs text-gray-900 truncate">
-                                {sub.studentName}
+                                {sub.studentName} · {submissionCode(sub.id)}
                               </span>
                               {isViolation && (
                                 <span className="inline-flex items-center gap-0.5 rounded-sm bg-rose-100 px-1 py-0.2 text-[9px] font-bold text-rose-700" title={`Vi phạm giám sát: ${violationCount} lần`}>

@@ -259,6 +259,7 @@ const DRAFT_PREFIX = 'azota_draft_';
 const SUBMISSIONS_KEY = 'azota_submissions';
 
 export function saveExam(exam: Exam): void {
+  if (isBrowser && exam.settings?.password) exam = {...exam,settings:{...exam.settings,password:'••••••••'}};
   memoryExams.set(exam.id, exam);
   if (isBrowser) {
     try {
@@ -307,6 +308,14 @@ export function getExam(id: string): Exam | null {
       const raw = localStorage.getItem(EXAMS_KEY);
       if (raw) {
         const list: Exam[] = JSON.parse(raw);
+        let changed = false;
+        for (const e of list) {
+          if (e.settings?.password && e.settings.password !== '••••••••') {
+            e.settings.password = '••••••••';
+            changed = true;
+          }
+        }
+        if (changed) localStorage.setItem(EXAMS_KEY, JSON.stringify(list));
         const found = list.find(e => e.id === id);
         if (found) {
           memoryExams.set(id, found);
@@ -327,6 +336,14 @@ export function listExams(): Exam[] {
       const raw = localStorage.getItem(EXAMS_KEY);
       if (raw) {
         const list: Exam[] = JSON.parse(raw);
+        let changed = false;
+        for (const e of list) {
+          if (e.settings?.password && e.settings.password !== '••••••••') {
+            e.settings.password = '••••••••';
+            changed = true;
+          }
+        }
+        if (changed) localStorage.setItem(EXAMS_KEY, JSON.stringify(list));
         list.forEach(e => memoryExams.set(e.id, e));
         return list;
       }

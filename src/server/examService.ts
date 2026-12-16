@@ -1,3 +1,4 @@
+import { protect, visibleSettings, migratePin } from './examPin';
 import { Exam, OptionKey, StudentAnswerValue, Submission, DEFAULT_EXAM_SETTINGS, ExamSettings } from '../types/exam';
 import { ProctoringReport } from '../types/proctoring';
 import { parseExamText } from '../parser/examParser';
@@ -45,18 +46,20 @@ export class ExamService {
     return parsed;
   }
 
-  public async saveExam(exam: Exam, { durable = false } = {}): Promise<Exam> {
+  public async saveExam(exam: Exam, { durable = false, source = '' } = {}): Promise<Exam> {
     if (!exam.settings) {
       exam.settings = { ...DEFAULT_EXAM_SETTINGS };
     }
     if (durable && !isDatabaseConfigured && process.env.NODE_ENV === 'production') {
       throw new Error('PostgreSQL is required to publish an exam');
     }
-    if (!durable) saveLocalExam(exam);
+    const privateSettings = await protect(exam.id, exam.settings, source);
+    exam.settings = visibleSettings(privateSettings) as ExamSettings;
+    if (!isDatabaseConfigured) saveLocalExam(exam);
 
     if (isDatabaseConfigured) {
       const questionsJson = JSON.stringify(exam.questions || []);
-      const settingsJson = JSON.stringify(exam.settings || DEFAULT_EXAM_SETTINGS);
+      const settingsJson = JSON.stringify(privateSettings);
 
       // Verify authorId exists in DB to prevent foreign key violation P2003
       let safeAuthorId = durable ? exam.authorId ?? null : null;
@@ -99,7 +102,7 @@ export class ExamService {
           },
         });
       } catch (e: any) {
-        if (durable) throw e;
+        if (durable || privateSettings.pinDigest) throw e;
         console.warn('Prisma upsert retry without authorId:', e.message);
         // Fallback retry with authorId: null to guarantee exam is persisted in DB!
         try {
@@ -130,7 +133,7 @@ export class ExamService {
         }
       }
     }
-    if (durable) saveLocalExam(exam);
+    if (isDatabaseConfigured) saveLocalExam(exam);
     return exam;
   }
 
@@ -157,12 +160,8 @@ export class ExamService {
           }
 
           let settings: ExamSettings = { ...DEFAULT_EXAM_SETTINGS };
-          try {
-            if (record.settingsJson) {
-              settings = { ...DEFAULT_EXAM_SETTINGS, ...JSON.parse(record.settingsJson) };
-            }
-          } catch (e) {
-            console.error('Failed to parse settingsJson for exam', id, e);
+          if (record.settingsJson) {
+            settings = { ...DEFAULT_EXAM_SETTINGS, ...visibleSettings(await migratePin(id,record.settingsJson)) };
           }
 
           return {
@@ -180,6 +179,7 @@ export class ExamService {
           };
         }
       } catch {
+        if (process.env.NODE_ENV === 'production') throw new Error('Cannot load exam');
         // Fallback below
       }
     }
@@ -224,7 +224,7 @@ export class ExamService {
           let settings: ExamSettings = { ...DEFAULT_EXAM_SETTINGS };
           try {
             if (record.settingsJson) {
-              settings = { ...DEFAULT_EXAM_SETTINGS, ...JSON.parse(record.settingsJson) };
+              settings = { ...DEFAULT_EXAM_SETTINGS, ...visibleSettings(JSON.parse(record.settingsJson)) };
             }
           } catch (e) {
             console.error('Failed to parse settingsJson for exam', record.id, e);

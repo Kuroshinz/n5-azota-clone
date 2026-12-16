@@ -1,8 +1,11 @@
+import { createHmac, randomBytes } from 'node:crypto';
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import { prisma, isDatabaseConfigured } from './prisma';
 
-const JWT_SECRET = process.env.JWT_SECRET || 'azota-super-secret-jwt-key-gdpt2018';
+const JWT_SECRET = process.env.JWT_SECRET || (process.env.DATABASE_URL
+  ? createHmac('sha256',process.env.DATABASE_URL).update('zenox-session-v2').digest('hex')
+  : randomBytes(48).toString('hex'));
 const TOKEN_EXPIRY = '7d';
 
 // Dedicated Super Admin Credentials (works consistently on both Localhost & Production)
@@ -11,14 +14,12 @@ export const SUPER_ADMIN_CONFIG: {
   phone: string;
   email: string | null;
   fullName: string;
-  passwordPlain: string;
   role: string;
 } = {
   id: 'admin-master-root',
   phone: '0999999999',
   email: 'admin@azota.vn',
   fullName: 'Chủ Sở Hữu Hệ Thống (Owner Master)',
-  passwordPlain: 'admin123@Azota',
   role: 'OWNER',
 };
 
@@ -27,7 +28,7 @@ export const SUPER_ADMIN_CONFIG: {
  *
  * Every phone listed here always receives OWNER authority, even if the stored
  * account row says USER/ADMIN. This keeps co-owners independent of DB role drift
- * while SUPER_ADMIN_CONFIG keeps its dedicated master credentials.
+ * while SUPER_ADMIN_CONFIG keeps its reserved identity.
  */
 export const SOVEREIGN_OWNER_PHONES: readonly string[] = [
   SUPER_ADMIN_CONFIG.phone,
@@ -183,7 +184,7 @@ export function clearPasswordResetOtp(identifier: string): void {
 
 export class AuthService {
   async hashPassword(password: string): Promise<string> {
-    return bcrypt.hash(password, 10);
+    return bcrypt.hash(password, 12);
   }
 
   async comparePassword(password: string, hash: string): Promise<boolean> {
@@ -208,7 +209,7 @@ export class AuthService {
     const cleanEmail = input.email ? input.email.trim().toLowerCase() : null;
 
     // Prevent registering with reserved Super Admin credentials
-    if (cleanPhone === SUPER_ADMIN_CONFIG.phone || (cleanEmail && cleanEmail === SUPER_ADMIN_CONFIG.email)) {
+    if ((isDatabaseConfigured && isSovereignOwnerPhone(cleanPhone)) || cleanPhone === SUPER_ADMIN_CONFIG.phone || (cleanEmail && cleanEmail === SUPER_ADMIN_CONFIG.email)) {
       throw new Error('Số điện thoại hoặc Email này được bảo lưu cho Quản trị viên');
     }
 
@@ -301,62 +302,7 @@ export class AuthService {
   }
 
   async loginUser(identifier: string, password: string): Promise<{ user: SanitizedUser; token: string }> {
-    const cleanId = identifier.trim();
-
-    // 0. CHECK SUPER ADMIN CREDENTIALS FIRST
-    // Guarantees Admin account always works seamlessly on both Localhost and Vercel Production
-    if (
-      cleanId === SUPER_ADMIN_CONFIG.phone ||
-      cleanId.toLowerCase() === SUPER_ADMIN_CONFIG.email?.toLowerCase() ||
-      cleanId.toLowerCase() === 'admin'
-    ) {
-      if (password === SUPER_ADMIN_CONFIG.passwordPlain) {
-        const adminUser: SanitizedUser = {
-          id: SUPER_ADMIN_CONFIG.id,
-          fullName: SUPER_ADMIN_CONFIG.fullName,
-          phone: SUPER_ADMIN_CONFIG.phone,
-          email: SUPER_ADMIN_CONFIG.email,
-          role: SUPER_ADMIN_CONFIG.role,
-          createdAt: new Date('2026-01-01T00:00:00Z'),
-        };
-
-        const token = this.createToken({
-          userId: adminUser.id,
-          role: SUPER_ADMIN_CONFIG.role,
-          fullName: adminUser.fullName,
-          phone: adminUser.phone,
-        });
-
-        // Optionally persist/sync admin record to DB if Prisma is available
-        if (isDatabaseConfigured) {
-          try {
-            const existing = await prisma.user.findUnique({ where: { phone: SUPER_ADMIN_CONFIG.phone } });
-            if (!existing) {
-              const hash = await this.hashPassword(SUPER_ADMIN_CONFIG.passwordPlain);
-              await prisma.user.create({
-                data: {
-                  id: SUPER_ADMIN_CONFIG.id,
-                  fullName: SUPER_ADMIN_CONFIG.fullName,
-                  phone: SUPER_ADMIN_CONFIG.phone,
-                  email: SUPER_ADMIN_CONFIG.email,
-                  passwordHash: hash,
-                  role: 'OWNER',
-                }
-              });
-            } else if (existing.role !== 'OWNER') {
-              await prisma.user.update({
-                where: { id: existing.id },
-                data: { role: 'OWNER' }
-              });
-            }
-          } catch {}
-        }
-
-        return { user: adminUser, token };
-      } else {
-        throw new Error('Mật khẩu không chính xác');
-      }
-    }
+    const cleanId = identifier.trim().toLowerCase() === 'admin' ? SUPER_ADMIN_CONFIG.phone : identifier.trim();
 
     // 1. Try PostgreSQL via Prisma for regular users if configured
     if (isDatabaseConfigured) {
@@ -412,6 +358,7 @@ export class AuthService {
       }
     }
 
+    if (isDatabaseConfigured && process.env.NODE_ENV === 'production') throw new Error('Thông tin đăng nhập không hợp lệ');
     // 2. Check in-memory store
     for (const memUser of memoryUsers.values()) {
       if (memUser.phone === cleanId || (memUser.email && memUser.email.toLowerCase() === cleanId.toLowerCase())) {
@@ -457,42 +404,6 @@ export class AuthService {
       }
     }
 
-    // 1. Super Admin Profile update
-    if (userId === SUPER_ADMIN_CONFIG.id) {
-      if (cleanName) SUPER_ADMIN_CONFIG.fullName = cleanName;
-      if (cleanEmail !== undefined) SUPER_ADMIN_CONFIG.email = cleanEmail;
-
-      if (isDatabaseConfigured) {
-        try {
-          await prisma.user.upsert({
-            where: { phone: SUPER_ADMIN_CONFIG.phone },
-            update: {
-              fullName: SUPER_ADMIN_CONFIG.fullName,
-              email: SUPER_ADMIN_CONFIG.email,
-            },
-            create: {
-              id: SUPER_ADMIN_CONFIG.id,
-              fullName: SUPER_ADMIN_CONFIG.fullName,
-              phone: SUPER_ADMIN_CONFIG.phone,
-              email: SUPER_ADMIN_CONFIG.email,
-              passwordHash: await this.hashPassword(SUPER_ADMIN_CONFIG.passwordPlain),
-              role: 'ADMIN',
-            }
-          });
-        } catch (e: any) {
-          console.warn('Could not update admin in DB:', e.message);
-        }
-      }
-
-      return {
-        id: SUPER_ADMIN_CONFIG.id,
-        fullName: SUPER_ADMIN_CONFIG.fullName,
-        phone: SUPER_ADMIN_CONFIG.phone,
-        email: SUPER_ADMIN_CONFIG.email,
-        role: SUPER_ADMIN_CONFIG.role,
-        createdAt: new Date('2026-01-01T00:00:00Z'),
-      };
-    }
 
     // 2. Database update
     if (isDatabaseConfigured) {
@@ -543,34 +454,6 @@ export class AuthService {
       throw new Error('Mật khẩu mới phải có ít nhất 6 ký tự');
     }
 
-    // 1. Super Admin Password change
-    if (userId === SUPER_ADMIN_CONFIG.id) {
-      if (input.oldPassword !== SUPER_ADMIN_CONFIG.passwordPlain) {
-        throw new Error('Mật khẩu hiện tại không chính xác');
-      }
-      SUPER_ADMIN_CONFIG.passwordPlain = input.newPassword;
-
-      if (isDatabaseConfigured) {
-        try {
-          const hash = await this.hashPassword(input.newPassword);
-          await prisma.user.upsert({
-            where: { phone: SUPER_ADMIN_CONFIG.phone },
-            update: { passwordHash: hash },
-            create: {
-              id: SUPER_ADMIN_CONFIG.id,
-              fullName: SUPER_ADMIN_CONFIG.fullName,
-              phone: SUPER_ADMIN_CONFIG.phone,
-              email: SUPER_ADMIN_CONFIG.email,
-              passwordHash: hash,
-              role: 'ADMIN',
-            }
-          });
-        } catch (e: any) {
-          console.warn('Could not update admin password in DB:', e.message);
-        }
-      }
-      return true;
-    }
 
     // 2. Database User Password change
     if (isDatabaseConfigured) {
@@ -607,16 +490,6 @@ export class AuthService {
   }
 
   async getUserById(id: string): Promise<SanitizedUser | null> {
-    if (id === SUPER_ADMIN_CONFIG.id) {
-      return {
-        id: SUPER_ADMIN_CONFIG.id,
-        fullName: SUPER_ADMIN_CONFIG.fullName,
-        phone: SUPER_ADMIN_CONFIG.phone,
-        email: SUPER_ADMIN_CONFIG.email,
-        role: SUPER_ADMIN_CONFIG.role,
-        createdAt: new Date('2026-01-01T00:00:00Z'),
-      };
-    }
 
     if (isDatabaseConfigured) {
       try {
@@ -661,10 +534,11 @@ export class AuthService {
     const cleanPhone = input.phone.trim();
     const cleanEmail = input.email ? input.email.trim().toLowerCase() : null;
     const cleanRole = normalizeRoleInput(input.role);
-    const plainPassword = input.password && input.password.length >= 6 ? input.password : 'Azota123@';
+    if (!input.password || input.password.length < 8) throw new Error('Mật khẩu quá ngắn');
+    const plainPassword = input.password;
 
     // Prevent duplicate phone/email with super admin
-    if (cleanPhone === SUPER_ADMIN_CONFIG.phone || (cleanEmail && cleanEmail === SUPER_ADMIN_CONFIG.email)) {
+    if ((isDatabaseConfigured && isSovereignOwnerPhone(cleanPhone)) || cleanPhone === SUPER_ADMIN_CONFIG.phone || (cleanEmail && cleanEmail === SUPER_ADMIN_CONFIG.email)) {
       throw new Error('Số điện thoại hoặc Email này được bảo lưu cho Super Admin');
     }
 
@@ -789,12 +663,6 @@ export class AuthService {
 
     const newHash = await this.hashPassword(newPassword);
 
-    // 1. Super Admin
-    if (cleanId === SUPER_ADMIN_CONFIG.phone || (SUPER_ADMIN_CONFIG.email && cleanId === SUPER_ADMIN_CONFIG.email.toLowerCase())) {
-      SUPER_ADMIN_CONFIG.passwordPlain = newPassword;
-      clearPasswordResetOtp(cleanId);
-      return { success: true };
-    }
 
     // 2. Database
     if (isDatabaseConfigured) {
@@ -835,20 +703,6 @@ export class AuthService {
   async adminResetPassword(userId: string, newPassword: string): Promise<boolean> {
     if (!newPassword || newPassword.length < 6) {
       throw new Error('Mật khẩu mới phải có tối thiểu 6 ký tự');
-    }
-
-    if (userId === SUPER_ADMIN_CONFIG.id) {
-      SUPER_ADMIN_CONFIG.passwordPlain = newPassword;
-      if (isDatabaseConfigured) {
-        try {
-          const hash = await this.hashPassword(newPassword);
-          await prisma.user.update({
-            where: { phone: SUPER_ADMIN_CONFIG.phone },
-            data: { passwordHash: hash }
-          });
-        } catch {}
-      }
-      return true;
     }
 
     if (isDatabaseConfigured) {

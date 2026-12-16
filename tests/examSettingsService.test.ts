@@ -49,7 +49,8 @@ describe('ExamService Settings Integration', () => {
     const fetched = await service.getExam(exam.id);
     expect(fetched).not.toBeNull();
     expect(fetched?.settings).toBeDefined();
-    expect(fetched?.settings?.password).toBe('azota-test-pin');
+    expect(fetched?.settings?.password).toBe('••••••••');
+    expect(JSON.stringify(fetched)).not.toContain('azota-test-pin');
     expect(fetched?.settings?.enableProctoring).toBe(true);
     expect(fetched?.settings?.maxViolations).toBe(5);
     expect(fetched?.settings?.showResultAfterSubmit).toBe('score_only');

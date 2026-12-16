@@ -1,4 +1,5 @@
 'use client';
+import { submissionCode } from '@/utils/submissionCode';
 
 import React, { useState, useEffect, useMemo } from 'react';
 import { searchOmnibar } from '@/utils/adminSearch';
@@ -114,6 +115,8 @@ export default function AdminDashboardPage() {
   const [quickDuration, setQuickDuration] = useState(45);
   const [quickIsPublic, setQuickIsPublic] = useState(true);
   const [quickAuthorId, setQuickAuthorId] = useState('');
+  const [removePin,setRemovePin] = useState(false);
+  const [hasPin,setHasPin] = useState(false);
   const [quickPassword, setQuickPassword] = useState('');
   const [quickMaxViolations, setQuickMaxViolations] = useState(3);
   const [isSavingQuickEdit, setIsSavingQuickEdit] = useState(false);
@@ -538,7 +541,9 @@ export default function AdminDashboardPage() {
     try {
       settings = typeof exam.settingsJson === 'string' ? JSON.parse(exam.settingsJson) : exam.settings || {};
     } catch {}
-    setQuickPassword(settings.password || '');
+    setHasPin(!!settings.password);
+    setRemovePin(false);
+    setQuickPassword('');
     setQuickMaxViolations(settings.maxViolations ?? 3);
     setQuickEditModalOpen(true);
   };
@@ -562,7 +567,7 @@ export default function AdminDashboardPage() {
           isPublic: quickIsPublic,
           authorId: quickAuthorId || undefined,
           settings: {
-            password: quickPassword.trim() || undefined,
+            password: quickPassword.trim() || undefined, removePin,
             maxViolations: Number(quickMaxViolations),
           }
         })
@@ -891,7 +896,7 @@ export default function AdminDashboardPage() {
     }
     const headers = ['Mã bài thi', 'Tên học sinh', 'Số điện thoại', 'Tên đề thi', 'Điểm số', 'Thang điểm', 'Rời màn hình (lần)', 'Thoát Fullscreen (lần)', 'Có vi phạm', 'Thời gian nộp'];
     const rows = submissionsList.map(s => [
-      `"${s.id}"`,
+      `"${submissionCode(s.id)}"`,
       `"${(s.studentName || '').replace(/"/g, '""')}"`,
       `"${s.studentPhone || ''}"`,
       `"${(s.examTitle || '').replace(/"/g, '""')}"`,
@@ -1271,7 +1276,7 @@ export default function AdminDashboardPage() {
                   {recentData.submissions.map(s => (
                     <div key={s.id} className="py-2.5 flex items-center justify-between">
                       <div>
-                        <div className="text-xs font-bold text-gray-800">{s.studentName}</div>
+                        <div className="text-xs font-bold text-gray-800">{s.studentName} <small className="font-mono text-indigo-700">{submissionCode(s.id)}</small></div>
                         <div className="text-[11px] text-gray-400">
                           {s.score} / {s.totalScore} đ • {new Date(s.submittedAt).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })}
                         </div>
@@ -2070,7 +2075,7 @@ export default function AdminDashboardPage() {
                   {submissionsList.map((s) => (
                     <tr key={s.id} className="hover:bg-slate-50/80 transition">
                       <td className="px-4 py-3">
-                        <div className="font-bold text-gray-900">{s.studentName}</div>
+                        <div className="font-bold text-gray-900">{s.studentName} <small className="font-mono text-indigo-700">{submissionCode(s.id)}</small></div>
                         <div className="text-[11px] font-mono text-gray-400">{s.studentPhone || '—'}</div>
                       </td>
                       <td className="px-4 py-3">
@@ -2158,7 +2163,7 @@ export default function AdminDashboardPage() {
                   <div className="flex items-start justify-between gap-2">
                     <div className="min-w-0">
                       <div className="font-bold text-gray-900 text-sm leading-snug break-words">
-                        {s.studentName}
+                        {s.studentName} <small className="font-mono text-indigo-700">{submissionCode(s.id)}</small>
                       </div>
                       <div className="text-[11px] font-mono text-gray-400 mt-0.5">
                         SĐT: {s.studentPhone || '—'}
@@ -2468,7 +2473,7 @@ export default function AdminDashboardPage() {
                   Mật khẩu ban đầu
                 </label>
                 <input
-                  type="text"
+                  type="password" autoComplete="new-password"
                   required
                   minLength={8}
                   placeholder="Tối thiểu 8 ký tự"
@@ -2543,9 +2548,9 @@ export default function AdminDashboardPage() {
                   Mật khẩu mới <span className="text-rose-500">*</span>
                 </label>
                 <input
-                  type="text"
+                  type="password" autoComplete="new-password"
                   required
-                  placeholder="Tối thiểu 6 ký tự..."
+                  minLength={8} placeholder="Tối thiểu 8 ký tự"
                   value={newPasswordInput}
                   onChange={(e) => setNewPasswordInput(e.target.value)}
                   className="w-full px-3.5 py-2 bg-slate-50 border border-gray-200 rounded-xl text-xs font-medium focus:bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500/20"
@@ -2820,7 +2825,7 @@ export default function AdminDashboardPage() {
                   Chi tiết bài làm & Nhật ký giám sát (Admin View)
                 </h3>
                 <p className="text-xs text-gray-500 mt-0.5">
-                  Thí sinh: <span className="font-bold text-gray-800">{selectedSubDetail?.submission?.studentName}</span>
+                  {submissionCode(selectedSubDetail?.submission?.id)} · Thí sinh: <span className="font-bold text-gray-800">{selectedSubDetail?.submission?.studentName}</span>
                 </p>
               </div>
               <button
@@ -2984,12 +2989,13 @@ export default function AdminDashboardPage() {
                 <div>
                   <label className="block text-xs font-bold text-gray-700 mb-1">Mật khẩu PIN đề (nếu có)</label>
                   <input
-                    type="text"
-                    placeholder="Không có mật khẩu"
+                    type="password" autoComplete="new-password"
+                    placeholder={hasPin && !removePin ? 'Đã đặt PIN · Trống để giữ' : 'Nhập PIN mới'}
                     value={quickPassword}
-                    onChange={(e) => setQuickPassword(e.target.value)}
+                    onChange={(e) => {setRemovePin(false);setQuickPassword(e.target.value)}}
                     className="w-full px-3.5 py-2 bg-slate-50 border border-gray-200 rounded-xl text-xs font-medium focus:bg-white focus:outline-none"
                   />
+                  {hasPin && <label className="mt-2 flex gap-2 text-xs"><input type="checkbox" checked={removePin} onChange={e=>{setQuickPassword('');setRemovePin(e.target.checked)}}/> Bỏ PIN khi lưu</label>}
                 </div>
 
                 <div>
@@ -3446,7 +3452,7 @@ export default function AdminDashboardPage() {
                           >
                             <div className="min-w-0 pr-2">
                               <span className="font-bold text-gray-900 group-hover:text-emerald-700 block">
-                                {s.studentName}
+                                {s.studentName} <small className="font-mono text-indigo-700">{submissionCode(s.id)}</small>
                               </span>
                               <span className="text-[11px] text-gray-500 truncate block">
                                 Đề: {s.exam?.title || 'Đề thi'}

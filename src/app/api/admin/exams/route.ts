@@ -1,3 +1,4 @@
+import { safeJSON, migratePin } from '@/server/examPin';
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma, isDatabaseConfigured } from '@/server/prisma';
 import { getAuthUser , isAdminOrOwner } from '@/server/authService';
@@ -204,7 +205,12 @@ export async function GET(req: NextRequest) {
         }
       });
 
-      return NextResponse.json({ success: true, exams });
+      for (const row of exams) {
+        if (row.settingsJson && JSON.parse(row.settingsJson)?.password) {
+          await migratePin(row.id,row.settingsJson);
+        }
+      }
+      return NextResponse.json({ success: true, exams:exams.map(e => ({...e,settingsJson:safeJSON(e.settingsJson)})) });
     } catch (dbErr: any) {
       console.warn('Prisma DB query failed in /api/admin/exams, falling back to local exams:', dbErr.message);
       let localExams = listLocalExams().map(e => ({
@@ -318,7 +324,7 @@ export async function POST(req: NextRequest) {
         authorId: original.authorId || auth?.userId || "admin",
       };
 
-      await examService.saveExam(cloned);
+      await examService.saveExam(cloned, {source:examId});
       return NextResponse.json({
         success: true,
         message: 'Đã nhân bản đề thi thành công',
@@ -368,7 +374,7 @@ export async function PUT(req: NextRequest) {
       settings: settings !== undefined ? { ...existing.settings, ...settings } : existing.settings,
     };
 
-    await examService.saveExam(updated);
+    await examService.saveExam(updated, {durable:true});
     return NextResponse.json({
       success: true,
       message: 'Cập nhật thông tin đề thi thành công',

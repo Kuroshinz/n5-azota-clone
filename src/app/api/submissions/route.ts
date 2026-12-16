@@ -1,3 +1,4 @@
+import { admits } from '@/server/examPin';
 import { NextRequest, NextResponse } from 'next/server';
 import { examService } from '@/server/examService';
 import { getAuthUser, isAdminOrOwner } from '@/server/authService';
@@ -69,6 +70,13 @@ export async function POST(request: NextRequest) {
 
     if (!body.examId) {
       return NextResponse.json({ success: false, error: 'Mã đề thi không hợp lệ' }, { status: 400 });
+    }
+
+    const paper = await examService.getExam(body.examId);
+    if (!paper) return NextResponse.json({success:false},{status:404});
+    const manager = currentUser && (paper.authorId === currentUser.userId || isAdminOrOwner(currentUser));
+    if (!manager && (paper.isPublic === false || (paper.settings?.password && !await admits(paper.id,body.ticket)))) {
+      return NextResponse.json({success:false,error:'Vui lòng xác thực lại quyền vào thi.'},{status:403});
     }
 
     // Handle Teacher Test Run / Preview mode (grade without persisting to database/leaderboard)

@@ -391,6 +391,7 @@ export default function CreateExamPage() {
         setPublishError(typeof result.error === 'string' ? result.error : 'Không thể xác nhận đề đã được lưu. Hãy thử lại.');
         return;
       }
+      setSettings(result.exam.settings || DEFAULT_EXAM_SETTINGS);
       setPublishedExam(result.exam);
     } catch {
       setPublishError('Không thể xác nhận đề đã được lưu. Kiểm tra kết nối rồi thử lại.');

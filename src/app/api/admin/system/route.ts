@@ -1,3 +1,5 @@
+import { safeJSON, visibleSettings } from '@/server/examPin';
+import { randomBytes } from 'node:crypto';
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma, isDatabaseConfigured } from '@/server/prisma';
 import { getAuthUser, getLocalUsers , isAdminOrOwner , isOwner } from '@/server/authService';
@@ -165,7 +167,7 @@ export async function POST(req: NextRequest) {
               fullName: u.fullName,
               phone: u.phone || ('09' + Math.floor(10000000 + Math.random() * 90000000)),
               email: u.email || undefined,
-              password: 'Password123!',
+              password: randomBytes(32).toString('hex'),
               role: u.role || 'USER',
             }).catch(() => {});
             restoredUsers++;
@@ -262,7 +264,10 @@ export async function POST(req: NextRequest) {
       exportedAt: new Date().toISOString(),
       backup: {
         users,
-        exams,
+        exams: exams.map(({settingsJson,settings,...ex}) => ({
+          ...ex, ...(settingsJson ? {settingsJson:safeJSON(settingsJson)} : {}),
+          ...(settings ? {settings:visibleSettings(settings)} : {})
+        })),
         submissions,
       }
     });

@@ -137,6 +137,10 @@ export default function ExamTakingPage() {
   const [displayQuestions, setDisplayQuestions] = useState<Question[]>(DEFAULT_SAMPLE_EXAM.questions);
   const [studentName, setStudentName] = useState('');
   const [studentPhone, setStudentPhone] = useState('');
+  const [locked, setLocked] = useState(false);
+  const [readyId, setReadyId] = useState('');
+  const [checking, setChecking] = useState(false);
+  const ticket = useRef('');
   const [passwordInput, setPasswordInput] = useState('');
   const [accessError, setAccessError] = useState<string | null>(null);
   const { user, loading: authLoading } = useAuth();
@@ -220,24 +224,20 @@ export default function ExamTakingPage() {
 
   // Load exam and draft
   useEffect(() => {
-    // 1. Initial fallback to local cache
-    const localExam = getExam(examId);
-    if (localExam) {
-      setExam(localExam);
-      setDisplayQuestions(localExam.questions);
-      setTimeLeftSeconds(localExam.durationMinutes * 60);
-    } else {
-      const fallback = { ...DEFAULT_SAMPLE_EXAM, id: examId };
-      setExam(fallback);
-      setDisplayQuestions(fallback.questions);
-      setTimeLeftSeconds(fallback.durationMinutes * 60);
-    }
-
+    let active = true;
+    setReadyId('');
+    setHasStarted(false);
+    setPasswordInput('');
+    ticket.current = '';
+    setAccessError(null);
     // 2. Fetch official exam from server database
     fetch(`/api/exams/${examId}`)
       .then(res => res.json())
       .then(data => {
+        if (!active) return;
         if (data.success && data.exam) {
+          setLocked(!!data.locked);
+          setReadyId(examId);
           setExam(data.exam);
           let questionsToDisplay = data.exam.questions || [];
           if (isRetryParam && typeof window !== 'undefined') {
@@ -258,11 +258,13 @@ export default function ExamTakingPage() {
           setDisplayQuestions(questionsToDisplay);
           const customTime = isRetryParam ? Math.max(5, questionsToDisplay.length * 3) : data.exam.durationMinutes;
           setTimeLeftSeconds(customTime * 60);
-          saveExam(data.exam);
+          if (!data.locked) saveExam(data.exam);
+        } else {
+          setAccessError(data.error || 'Không tải được đề thi.');
         }
       })
       .catch(err => {
-        console.warn('Could not fetch exam from API, using cached version', err);
+        if (active) setAccessError('Không tải được đề thi. Hãy tải lại trang.');
       });
 
     // 3. Load active student draft
@@ -270,6 +272,7 @@ export default function ExamTakingPage() {
     if (savedDraft && Object.keys(savedDraft).length > 0) {
       setAnswers(savedDraft);
     }
+    return () => { active = false; };
   }, [examId]);
 
   // Countdown timer
@@ -321,7 +324,8 @@ export default function ExamTakingPage() {
     }
 
     // Validate access (password / time limits)
-    const check = validateExamAccess(exam.settings, passwordInput);
+    if (readyId !== examId || checking) return;
+    const check = validateExamAccess(exam.settings ? {...exam.settings,password:undefined} : undefined, '');
     if (!check.allowed) {
       if (check.reason === 'invalid_password') {
         setAccessError('Mật khẩu đề thi không đúng. Vui lòng kiểm tra lại!');
@@ -335,9 +339,54 @@ export default function ExamTakingPage() {
 
     setAccessError(null);
 
+    let questionsToDisplay = displayQuestions;
+    if (locked) {
+      setChecking(true);
+      try {
+        const response = await fetch('/api/auth/exam-access', {
+          method:'POST',headers:{'Content-Type':'application/json'},
+          body:JSON.stringify({id:examId,pin:passwordInput})
+        });
+        if (!response.ok) {
+          setAccessError(response.status === 429 ? 'Thử lại sau một phút.' : response.status === 403 ? 'PIN chưa đúng.' : 'Không xác thực được PIN.');
+          return;
+        }
+        const access = await response.json();
+        const data = await fetch('/api/exams/' + encodeURIComponent(examId), {
+          cache:'no-store',headers:{'x-exam-ticket':access.ticket}
+        }).then(r=>r.json());
+        if (!data.success || data.locked || !data.exam?.questions?.length) throw new Error();
+        ticket.current = access.ticket;
+        setExam(data.exam);
+        questionsToDisplay = data.exam.questions;
+          if (isRetryParam && typeof window !== 'undefined') {
+            try {
+              const stored = sessionStorage.getItem('n5_retry_wrong_qids_' + examId);
+              if (stored) {
+                const wrongIds = JSON.parse(stored);
+                const filtered = questionsToDisplay.filter((q: any) =>
+                  wrongIds.includes(q.id) || wrongIds.includes(Number(q.id)) || wrongIds.includes(String(q.id))
+                );
+                if (filtered.length > 0) {
+                  questionsToDisplay = filtered;
+                  setIsRetryMode(true);
+                }
+              }
+            } catch {}
+          }
+
+        if (isRetryParam) setTimeLeftSeconds(Math.max(5,questionsToDisplay.length * 3)*60);
+      } catch {
+        setAccessError('Không thể mở đề. Hãy thử lại.');
+        return;
+      } finally {
+        setPasswordInput('');
+        setChecking(false);
+      }
+    }
     // Apply shuffling
     const shuffled = shuffleExamQuestions(
-      displayQuestions,
+      questionsToDisplay,
       exam.settings?.shuffleQuestions ?? false,
       exam.settings?.shuffleOptions ?? false
     );
@@ -370,6 +419,7 @@ export default function ExamTakingPage() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           examId: exam.id,
+          ticket: ticket.current,
           attemptId: pendingAttempt.current,
           studentName: user?.fullName || studentName.trim() || 'Học sinh',
           studentPhone: user?.phone || studentPhone.trim() || null,
@@ -411,7 +461,7 @@ export default function ExamTakingPage() {
 
   // Pre-exam Start Screen (Lobby)
   if (!hasStarted) {
-    const hasPassword = Boolean(exam.settings?.password && exam.settings.password.trim() !== '');
+    const hasPassword = locked;
 
     return (
       <div className="mx-auto flex min-h-screen max-w-2xl flex-col items-center justify-center p-6">
@@ -581,10 +631,11 @@ export default function ExamTakingPage() {
           <div className="space-y-2">
             <button
               type="button"
+              disabled={checking || readyId !== examId || (locked && !passwordInput.trim())}
               onClick={handleStartExam}
               className="flex w-full items-center justify-center gap-2 rounded-xl bg-indigo-600 py-3 text-sm font-semibold text-white shadow-lg shadow-indigo-200 hover:bg-indigo-700 active:scale-95 transition"
             >
-              <span>{isProctoringEnabled ? 'Bật Fullscreen & Bắt đầu thi' : 'Bắt đầu làm bài thi'}</span>
+              <span>{checking ? 'Đang kiểm tra PIN…' : isProctoringEnabled ? 'Bật Fullscreen & Bắt đầu thi' : 'Bắt đầu làm bài thi'}</span>
               <ArrowRight className="h-4 w-4" />
             </button>
 

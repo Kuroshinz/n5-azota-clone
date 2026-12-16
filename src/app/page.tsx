@@ -1,4 +1,5 @@
 'use client';
+import { submissionCode } from '@/utils/submissionCode';
 
 import React, { useState, useEffect, useMemo } from 'react';
 import Link from 'next/link';
@@ -481,7 +482,7 @@ export default function StudentDashboardPage() {
                               Mã đề: {sub.examId}
                             </span>
                             <span className="text-xs text-gray-400">
-                              Nộp lúc: {new Date(sub.submittedAt).toLocaleString('vi-VN')}
+                              {submissionCode(sub.id)} · Nộp lúc: {new Date(sub.submittedAt).toLocaleString('vi-VN')}
                             </span>
                           </div>
 

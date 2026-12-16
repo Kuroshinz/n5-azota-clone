@@ -1,3 +1,5 @@
+import { submissionCode } from '@/utils/submissionCode';
+import { visibleSettings } from '@/server/examPin';
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma, isDatabaseConfigured } from '@/server/prisma';
 import { getAuthUser , isAdminOrOwner } from '@/server/authService';
@@ -67,7 +69,7 @@ export async function GET(req: NextRequest) {
             durationMinutes: record.exam.durationMinutes,
             totalQuestions: record.exam.totalQuestions,
             questions: examQuestions,
-            settings: examSettings,
+            settings: visibleSettings(examSettings),
           }
         });
       } catch {
@@ -78,7 +80,9 @@ export async function GET(req: NextRequest) {
       }
     }
 
-    const query = (searchParams.get('q') || '').toLowerCase().trim();
+    const search = (searchParams.get('q') || '').toLowerCase().trim();
+    const code = /^[a-z]{4}-[a-z]{4}$/.test(search) ? search.toUpperCase() : '';
+    const query = code ? '' : search;
     const violationsOnly = searchParams.get('violations') === 'true';
 
     if (!isDatabaseConfigured) {
@@ -111,7 +115,7 @@ export async function GET(req: NextRequest) {
         );
       }
 
-      return NextResponse.json({ success: true, submissions: localSubs });
+      return NextResponse.json({ success: true, submissions: code ? localSubs.filter(s=>submissionCode(s.id)===code) : localSubs });
     }
 
     try {
@@ -156,7 +160,7 @@ export async function GET(req: NextRequest) {
         };
       }).filter(s => violationsOnly ? s.hasViolation : true);
 
-      return NextResponse.json({ success: true, submissions });
+      return NextResponse.json({ success: true, submissions:code ? submissions.filter(s=>submissionCode(s.id)===code) : submissions });
     } catch (dbErr: any) {
       console.warn('Prisma DB query failed in /api/admin/submissions, falling back to local submissions:', dbErr.message);
 
@@ -189,7 +193,7 @@ export async function GET(req: NextRequest) {
         );
       }
 
-      return NextResponse.json({ success: true, submissions: localSubs });
+      return NextResponse.json({ success: true, submissions: code ? localSubs.filter(s=>submissionCode(s.id)===code) : localSubs });
     }
   } catch (err: any) {
     return NextResponse.json({ success: false, error: err.message }, { status: 500 });

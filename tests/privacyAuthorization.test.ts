@@ -210,8 +210,10 @@ describe('Data Privacy & Authorization Isolation', () => {
       })
     }));
 
-    // 2. Login as Sovereign Owner (0999999999)
-    const { token: ownerToken } = await authService.loginUser(SUPER_ADMIN_CONFIG.phone, SUPER_ADMIN_CONFIG.passwordPlain);
+    // Use a test session for this authorization check.
+    const ownerToken = authService.createToken({
+      userId:SUPER_ADMIN_CONFIG.id, role:'OWNER', fullName:'Test Owner', phone:SUPER_ADMIN_CONFIG.phone
+    });
 
     // 3. Owner updates Exam A -> 200 OK (Allowed!)
     const resUpdate = await updateExamHandler(

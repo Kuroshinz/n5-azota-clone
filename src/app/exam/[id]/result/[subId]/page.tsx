@@ -1,4 +1,5 @@
 'use client';
+import { submissionCode } from '@/utils/submissionCode';
 
 import React, { useState, useEffect, useMemo } from 'react';
 import { useParams, useRouter } from 'next/navigation';
@@ -281,7 +282,7 @@ export default function ExamResultPage() {
                 Kết quả thi: {exam.title}
               </h1>
               <div className="flex items-center gap-2 text-xs text-gray-500">
-                <span>Thí sinh: <strong className="text-gray-800">{submission.studentName}</strong></span>
+                <span>Thí sinh: <strong className="text-gray-800">{submission.studentName}</strong> · <span className="font-mono text-indigo-700">{submissionCode(submission.id)}</span></span>
                 {submission.studentPhone && <span>• SĐT: {submission.studentPhone}</span>}
               </div>
             </div>
@@ -931,7 +932,7 @@ export default function ExamResultPage() {
                 Ngày cấp: <strong className="text-slate-600">{new Date(submission.submittedAt).toLocaleDateString('vi-VN')}</strong>
               </div>
               <div className="font-mono">
-                Mã xác thực: <strong className="text-indigo-600">{submission.id}</strong>
+                Mã bài làm: <strong className="text-indigo-600">{submissionCode(submission.id)}</strong>
               </div>
             </div>
 

@@ -393,7 +393,8 @@ export default function EditExamPage() {
 
       const data = await res.json();
       if (data.success) {
-        saveExam(updatedExam);
+        saveExam(data.exam);
+        setSettings(data.exam.settings);
         setSaveSuccess(true);
         setTimeout(() => {
           setSaveSuccess(false);
@@ -403,12 +404,7 @@ export default function EditExamPage() {
         alert(data.error || 'Lỗi khi lưu đề thi');
       }
     } catch (e) {
-      console.error('Error saving exam', e);
-      saveExam(updatedExam);
-      setSaveSuccess(true);
-      setTimeout(() => {
-        if (user?.role === 'ADMIN' || user?.role === 'OWNER') { router.push('/admin'); } else { router.push('/teacher/exams'); }
-      }, 1200);
+      alert('Chưa thể lưu đề lên máy chủ. Vui lòng thử lại.');
     } finally {
       setIsSaving(false);
     }

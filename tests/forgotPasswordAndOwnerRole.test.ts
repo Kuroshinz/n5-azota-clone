@@ -124,7 +124,8 @@ describe('Forgot Password Flow & OWNER Sovereign Role Enforcement', () => {
       const resTouchOwner = await userRolePatchHandler(reqTouchOwner);
       expect(resTouchOwner.status).toBe(403);
 
-      // OWNER can execute emergency password override for any user
+      // Reset a persisted test account and verify the new credential.
+      const student = await authService.loginUser(studentPhone, 'initialPassword123');
       const reqEmergency = new NextRequest('http://localhost:3000/api/admin/users', {
         method: 'POST',
         headers: {
@@ -133,7 +134,7 @@ describe('Forgot Password Flow & OWNER Sovereign Role Enforcement', () => {
         },
         body: JSON.stringify({
           action: 'owner_reset_password',
-          targetUserId: SUPER_ADMIN_CONFIG.id,
+          targetUserId: student.user.id,
           newPassword: 'newOwnerPassword123@',
         }),
       });
@@ -141,6 +142,8 @@ describe('Forgot Password Flow & OWNER Sovereign Role Enforcement', () => {
       expect(resEmergency.status).toBe(200);
       const dataEmergency = await resEmergency.json();
       expect(dataEmergency.success).toBe(true);
+      await expect(authService.loginUser(studentPhone, 'initialPassword123')).rejects.toThrow();
+      expect((await authService.loginUser(studentPhone, 'newOwnerPassword123@')).user.id).toBe(student.user.id);
     });
 
     it('should grant sovereign OWNER authority to co-owner phone 0375644195', async () => {

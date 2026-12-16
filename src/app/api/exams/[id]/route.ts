@@ -1,3 +1,4 @@
+import { admits } from '@/server/examPin';
 import { NextRequest, NextResponse } from 'next/server';
 import { examService } from '@/server/examService';
 import { getAuthUser, isAdminOrOwner } from '@/server/authService';
@@ -29,11 +30,17 @@ export async function GET(
 
     // DATA PRIVACY: If caller is NOT the author or admin, sanitize and strictly strip all answers
     if (!isAuthorOrAdmin) {
+      if (exam.settings?.password && !await admits(id,request.headers.get('x-exam-ticket'))) {
+        return NextResponse.json({success:true,locked:true,isAuthor:false,exam:{
+          id:exam.id,title:exam.title,durationMinutes:exam.durationMinutes,totalQuestions:exam.totalQuestions,
+          settings:exam.settings,questions:[]
+        }},{headers:{'Cache-Control':'private, no-store'}});
+      }
       const sanitizedQuestions = (exam.questions || []).map(q => {
         const sanitized: any = {
           id: q.id,
           type: q.type,
-          rawText: q.rawText,
+          rawText: q.content,
           content: q.content,
           score: q.score,
           options: q.options || [],
@@ -99,7 +106,7 @@ export async function PUT(
       id,
       authorId: existing.authorId, // preserve author
     };
-    await examService.saveExam(updatedExam);
+    await examService.saveExam(updatedExam, {durable:true});
     return NextResponse.json({ success: true, exam: updatedExam });
   } catch (error: any) {
     return NextResponse.json({ success: false, error: error.message }, { status: 500 });
@@ -158,7 +165,7 @@ export async function POST(
     }
 
     // Permission: must be author, admin, or exam is public
-    const isAuthorized = existing.authorId === currentUser.userId || isAdminOrOwner(currentUser) || existing.isPublic !== false;
+    const isAuthorized = existing.authorId === currentUser.userId || isAdminOrOwner(currentUser) || (existing.isPublic !== false && !existing.settings?.password);
     if (!isAuthorized) {
       return NextResponse.json(
         { success: false, error: 'Bạn không có quyền nhân bản đề thi này' },
@@ -193,7 +200,7 @@ export async function POST(
       isPublic: existing.isPublic !== undefined ? existing.isPublic : true,
     };
 
-    await examService.saveExam(clonedExam);
+    await examService.saveExam(clonedExam, {source:id});
     return NextResponse.json({ success: true, exam: clonedExam });
   } catch (error: any) {
     return NextResponse.json({ success: false, error: error.message }, { status: 500 });

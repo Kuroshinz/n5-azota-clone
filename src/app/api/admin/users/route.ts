@@ -6,7 +6,7 @@ import { getAuthUser, getLocalUsers, updateLocalUserRole, deleteLocalUser, isAdm
 async function verifiedManager(req: NextRequest) {
   const token = getAuthUser(req);
   if (!token || !isAdminOrOwner(token)) return null;
-  if (!isDatabaseConfigured) return process.env.NODE_ENV === 'development' ? token : null;
+  if (!isDatabaseConfigured) return ['development','test'].includes(process.env.NODE_ENV) ? token : null;
   const account = await prisma.user.findUnique({
     where: { id: token.userId },
     select: { phone: true, role: true }
@@ -244,10 +244,10 @@ export async function POST(req: NextRequest) {
         }, { status: 403 });
       }
       const { targetUserId, newPassword } = body;
-      if (!targetUserId || !newPassword || newPassword.length < 6) {
+      if (!targetUserId || !passwordIsSupported(newPassword)) {
         return NextResponse.json({
           success: false,
-          error: 'Mật khẩu mới phải có tối thiểu 6 ký tự'
+          error: 'Mật khẩu mới phải có tối thiểu 8 ký tự và tối đa 72 byte'
         }, { status: 400 });
       }
       await authService.adminResetPassword(targetUserId, newPassword);
@@ -376,8 +376,8 @@ export async function PUT(req: NextRequest) {
       return NextResponse.json({ success: false, error: 'Bạn không có quyền thay đổi tài khoản này' }, { status: 403 });
     }
     if (newPassword) {
-      if (typeof newPassword !== 'string' || newPassword.length < 6) {
-        return NextResponse.json({ success: false, error: 'Mật khẩu mới tối thiểu 6 ký tự' }, { status: 400 });
+      if (!passwordIsSupported(newPassword)) {
+        return NextResponse.json({ success: false, error: 'Mật khẩu mới tối thiểu 8 ký tự và tối đa 72 byte' }, { status: 400 });
       }
       await authService.adminResetPassword(userId, newPassword);
     }
