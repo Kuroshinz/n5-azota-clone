@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState, Suspense } from 'react';
-import { examEntryPath } from '@/utils/examCode';
+import { invitePath } from '@/utils/examInvite';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { BookOpen, Lock, Phone, ArrowRight, AlertCircle, Loader2 } from 'lucide-react';
@@ -9,7 +9,8 @@ import { useAuth } from '@/context/AuthContext';
 import { authRedirect } from '@/utils/authRedirect';
 
 function LoginForm() {
-  const [join, setJoin] = useState(false);
+  const searchParams = useSearchParams();
+  const [join, setJoin] = useState(searchParams.get('join') === '1');
   const [entry, setEntry] = useState('');
   const [identifier, setIdentifier] = useState('');
   const [password, setPassword] = useState('');
@@ -18,7 +19,6 @@ function LoginForm() {
 
   const { login } = useAuth();
   const router = useRouter();
-  const searchParams = useSearchParams();
   const redirectUrl = authRedirect(searchParams.get('redirect'));
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -81,18 +81,26 @@ function LoginForm() {
           {join ? (
             <form className="space-y-4" onSubmit={e => {
               e.preventDefault();
-              const path = examEntryPath(entry);
-              if (!path || !/^\/exam\/(code\/[A-Z2-9-]+|[a-zA-Z0-9_-]+)$/.test(path) ||
-                  (!path.startsWith('/exam/code/') && !/^(?:https?:\/\/[^/]+)?\/exam\/|^exam[-_]/i.test(entry.trim()))) {
-                setError('Nhập mã đề gồm 8 ký tự hoặc dán liên kết phòng thi hợp lệ.');
+              const path = invitePath(entry);
+              if (!path) {
+                setError('Nhập mã 8 ký tự hoặc dán lời mời của một đề duy nhất.');
                 return;
               }
               router.push(path);
             }}>
               <label className="block text-sm font-semibold" htmlFor="exam-entry">Mã đề hoặc liên kết</label>
-              <input id="exam-entry" autoFocus autoComplete="off" spellCheck={false} value={entry}
-                onChange={e => { setEntry(e.target.value); setError(null); }} placeholder="VD: K7XM-RT8P"
+              <textarea rows={3} id="exam-entry" autoFocus autoComplete="off" spellCheck={false} value={entry}
+                onChange={e => { setEntry(e.target.value); setError(null); }} placeholder="K7XM-RT8P hoặc dán lời mời vào đây"
+                onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+                  e.preventDefault(); e.currentTarget.form?.requestSubmit();
+                } }}
                 className="w-full rounded-xl border border-slate-200 px-4 py-3 text-base focus:ring-2 focus:ring-indigo-400" />
+              {entry.trim() && <div className="flex items-center justify-between gap-2 text-xs">
+                <span role="status" className="font-bold text-indigo-700">
+                  {invitePath(entry)?.startsWith('/exam/code/') ? 'Mã đề ' + invitePath(entry)?.split('/').pop() : ''}
+                </span>
+                <button type="button" className="py-2 font-semibold text-gray-600" onClick={() => { setEntry(''); setError(null); document.getElementById('exam-entry')?.focus(); }}>Xóa nội dung</button>
+              </div>}
               <button className="w-full rounded-xl bg-indigo-600 py-3 text-sm font-bold text-white hover:bg-indigo-700">Vào phòng thi</button>
               <p className="text-xs text-gray-500">Một số đề yêu cầu đăng nhập hoặc mã PIN của giáo viên.</p>
             </form>

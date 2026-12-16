@@ -21,7 +21,7 @@ export default async function ExamCodePage({params}: {params:{code:string}}) {
     <section className="bg-white border border-indigo-100 rounded-3xl p-8 max-w-md text-center shadow-sm">
       <h1 className="font-bold text-xl text-indigo-950">{failed ? 'Chưa kết nối được máy chủ' : 'Không tìm thấy mã đề'}</h1>
       <p className="text-sm text-slate-600 mt-3">{failed ? 'Vui lòng thử lại sau.' : 'Kiểm tra mã đề hoặc dùng liên kết giáo viên đã chia sẻ.'}</p>
-      <Link href="/" className="mt-6 inline-block rounded-xl bg-indigo-600 text-white px-5 py-3 font-semibold">Về trang chủ</Link>
+      <Link href="/login?join=1" className="mt-6 inline-block rounded-xl bg-indigo-600 text-white px-5 py-3 font-semibold">Nhập lại mã đề</Link>
     </section>
   </main>;
 }

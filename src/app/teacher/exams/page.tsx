@@ -1,5 +1,6 @@
 'use client';
-import { examCode, examSharePath, examEntryPath, normalizeExamCode } from '@/utils/examCode';
+import { examInvite } from '@/utils/examInvite';
+import { examCode, examSharePath } from '@/utils/examCode';
 
 import React, { useState, useEffect, useMemo } from 'react';
 import Link from 'next/link';
@@ -107,11 +108,21 @@ export default function TeacherExamsPage() {
     loadExams();
   }, []);
 
-  const handleCopyLink = (examId: string) => {
-    const url = `${window.location.origin}${examSharePath(examId)}`;
-    navigator.clipboard.writeText(url);
-    setCopiedId(examId);
-    setTimeout(() => setCopiedId(null), 2000);
+  const [manual, setManual] = useState<{id:string; text:string} | null>(null);
+  const copy = async (exam: Exam, kind: 'code' | 'link' | 'invite') => {
+    const text = kind === 'code' ? examCode(exam.id) : kind === 'link'
+      ? window.location.origin + examSharePath(exam.id)
+      : examInvite(exam.id, exam.title, window.location.origin);
+    const key = kind + ':' + exam.id;
+    setManual(null);
+    setCopiedId(null);
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedId(key);
+      window.setTimeout(() => setCopiedId(current => current === key ? null : current), 2200);
+    } catch {
+      setManual({id: exam.id, text});
+    }
   };
 
   const handleDeleteExam = async () => {
@@ -287,10 +298,11 @@ export default function TeacherExamsPage() {
               >
                 <div>
                   <div className="mb-3 flex items-center justify-between">
-                    <span className="inline-flex items-center gap-1.5 rounded-full bg-indigo-50 px-2.5 py-1 text-[11px] font-bold text-indigo-700">
-                      <BookOpen className="h-3 w-3" />
-                      Mã đề: {examCode(exam.id)}
-                    </span>
+                    <button type="button" onClick={() => copy(exam, 'code')} aria-label={'Sao chép mã đề ' + examCode(exam.id)}
+                      className="inline-flex items-center gap-1.5 rounded-full bg-indigo-50 px-2.5 py-1.5 text-xs font-bold text-indigo-700 hover:bg-indigo-100">
+                      <Copy className="h-3 w-3" />
+                      <span aria-live="polite">{copiedId === 'code:' + exam.id ? 'Đã chép mã' : examCode(exam.id)}</span>
+                    </button>
                     <span className="flex items-center gap-1 text-[11px] text-gray-400">
                       <Calendar className="h-3 w-3" />
                       {createdDate}
@@ -398,14 +410,26 @@ export default function TeacherExamsPage() {
                     </button>
                   </div>
 
-                  {/* Row 2: Copy Link & QR */}
+                  <button type="button" onClick={() => copy(exam, 'invite')}
+                    className="flex w-full items-center justify-center gap-2 rounded-xl bg-indigo-50 py-2.5 text-xs font-bold text-indigo-700 hover:bg-indigo-100">
+                    <Copy className="h-4 w-4" />
+                    <span aria-live="polite">{copiedId === 'invite:' + exam.id ? 'Đã chép lời mời' : 'Chép lời mời vào thi'}</span>
+                  </button>
+                  {manual?.id === exam.id && (
+                    <div className="rounded-xl bg-amber-50 p-3 text-xs text-amber-900">
+                      <p role="alert">Trình duyệt không cho phép sao chép. Hãy sao chép nội dung bên dưới.</p>
+                      <textarea readOnly autoFocus onFocus={e => e.target.select()} aria-label="Nội dung cần sao chép"
+                        className="my-2 w-full rounded-lg p-2" rows={4} value={manual.text} />
+                      <button type="button" onClick={() => setManual(null)} className="font-bold">Đóng</button>
+                    </div>
+                  )}
                   <div className="flex items-center gap-2">
                     <button
                       type="button"
-                      onClick={() => handleCopyLink(exam.id)}
+                      onClick={() => copy(exam, 'link')}
                       className="flex-1 flex items-center justify-center gap-1.5 rounded-xl border border-gray-200 bg-gray-50 py-2 text-xs font-semibold text-gray-700 hover:bg-gray-100 transition cursor-pointer"
                     >
-                      {copiedId === exam.id ? (
+                      {copiedId === 'link:' + exam.id ? (
                         <>
                           <Check className="h-3.5 w-3.5 text-emerald-600" />
                           <span className="text-emerald-600">Đã chép link</span>
@@ -413,7 +437,7 @@ export default function TeacherExamsPage() {
                       ) : (
                         <>
                           <Copy className="h-3.5 w-3.5 text-gray-500" />
-                          <span>Copy Link</span>
+                          <span>Chép link</span>
                         </>
                       )}
                     </button>
