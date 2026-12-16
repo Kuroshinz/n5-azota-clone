@@ -1,6 +1,7 @@
 'use client';
 
-import { useState } from 'react';
+import { auditQuestions, matchesQuestion } from '../utils/questionAudit';
+import { useMemo, useState } from 'react';
 import { BookOpen, Eye, ListChecks, Plus, Scale } from 'lucide-react';
 import type { Question } from '../types/exam';
 import type { reviewExamQuestions } from '../utils/examReview';
@@ -27,6 +28,19 @@ export function ExamQuestionReview({
 }: ExamQuestionReviewProps) {
   const [preview, setPreview] = useState(false);
   const [onlyIssues, setOnlyIssues] = useState(false);
+  const [query, setQuery] = useState('');
+  const [type, setType] = useState('all');
+  const [warningsOnly, setWarningsOnly] = useState(false);
+  const [editing, setEditing] = useState<number | null>(null);
+  const warnings = useMemo(() => auditQuestions(questions), [questions]);
+  const warningCount = warnings.filter(list => list.length).length;
+  const reset = () => {
+    setQuery('');
+    setType('all');
+    setOnlyIssues(false);
+    setWarningsOnly(false);
+    setEditing(null);
+  };
   const [matrixOpen, setMatrixOpen] = useState(false);
 
   const addQuestion = (index: number) => {
@@ -40,7 +54,7 @@ export function ExamQuestionReview({
       score: 1,
     };
     onChange([...questions.slice(0, index), question, ...questions.slice(index)]);
-    setOnlyIssues(false);
+    reset();
     setPreview(false);
   };
 
@@ -53,6 +67,13 @@ export function ExamQuestionReview({
   };
 
   const showOnlyIssues = !preview && onlyIssues && review.invalidCount > 0;
+  const visible = questions.map((q, i) => preview || editing === q.id || (
+    (!showOnlyIssues || review.issues[i].length > 0) &&
+    (!warningsOnly || warnings[i].length > 0) &&
+    (type === 'all' || (q.type ?? 'multiple_choice') === type) &&
+    matchesQuestion(q, i, query)
+  ));
+  const count = visible.filter(Boolean).length;
   const toolButton = 'inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-100 disabled:opacity-50';
 
   return (
@@ -78,6 +99,36 @@ export function ExamQuestionReview({
             <Eye className="h-4 w-4" aria-hidden="true" /> {preview ? 'Quay lại chỉnh sửa' : 'Xem trước bài thi'}
           </button>
         </div>
+        {!preview && questions.length > 0 && (
+          <div className="space-y-3">
+            <div className="flex flex-wrap items-center gap-2">
+              <input type="search" aria-label="Tìm câu hỏi" value={query}
+                onChange={event => setQuery(event.target.value)}
+                placeholder="Nội dung, phương án hoặc #12"
+                className="min-w-0 w-full flex-auto rounded-xl border border-slate-200 px-3 py-2 text-sm sm:w-48" />
+              <select aria-label="Dạng câu hỏi" value={type} onChange={event => setType(event.target.value)}
+                className="min-w-0 rounded-xl border border-slate-200 px-3 py-2 text-sm">
+                <option value="all">Mọi dạng câu</option>
+                <option value="multiple_choice">Trắc nghiệm</option>
+                <option value="true_false">Đúng / Sai</option>
+                <option value="short_answer">Trả lời ngắn</option>
+              </select>
+              <button type="button" onClick={reset} className={toolButton}>Xóa bộ lọc</button>
+            </div>
+            {(warningCount > 0 || warningsOnly) && (
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-indigo-100 bg-indigo-50 p-3 text-xs text-indigo-950">
+                <span>{warningCount} câu có nội dung trùng cần đối chiếu. Bạn vẫn có thể xuất bản nếu không có lỗi.</span>
+                <label className="flex items-center gap-2 font-bold">
+                  <input type="checkbox" checked={warningsOnly} onChange={event => setWarningsOnly(event.target.checked)} />
+                  Chỉ hiện cảnh báo
+                </label>
+              </div>
+            )}
+            <p role="status" className="text-xs font-medium text-slate-600">
+              {count ? `Hiển thị ${count}/${questions.length} câu` : 'Không tìm thấy câu phù hợp.'}
+            </p>
+          </div>
+        )}
       </header>
 
       <div className="space-y-4 p-4">
@@ -108,11 +159,18 @@ export function ExamQuestionReview({
         )}
         {questions.map((question, index) => {
           const issues = review.issues[index];
-          if (showOnlyIssues && issues.length === 0) return null;
+          if (!visible[index]) return null;
           return preview ? (
             <QuestionCard key={question.id} displayNumber={index + 1} question={question} readOnly />
           ) : (
-            <div key={question.id} className="space-y-2">
+            <div key={question.id} className="space-y-2"
+              onFocus={() => setEditing(question.id)}
+              onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) setEditing(null); }}>
+              {warnings[index].length > 0 && (
+                <ul className="rounded-xl bg-indigo-50 p-3 text-xs font-medium text-indigo-900">
+                  {warnings[index].map(note => <li key={note}>{note}</li>)}
+                </ul>
+              )}
               {issues.length > 0 && (
                 <ul className="list-disc rounded-lg bg-amber-50 py-2 pl-7 pr-3 text-xs text-amber-950">
                   {issues.map((issue) => <li key={issue}>{issue}</li>)}
