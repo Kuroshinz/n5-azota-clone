@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, Suspense } from 'react';
+import { examEntryPath } from '@/utils/examCode';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { BookOpen, Lock, Phone, ArrowRight, AlertCircle, Loader2 } from 'lucide-react';
@@ -8,6 +9,8 @@ import { useAuth } from '@/context/AuthContext';
 import { authRedirect } from '@/utils/authRedirect';
 
 function LoginForm() {
+  const [join, setJoin] = useState(false);
+  const [entry, setEntry] = useState('');
   const [identifier, setIdentifier] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState<string | null>(null);
@@ -53,19 +56,47 @@ function LoginForm() {
             </div>
             <span className="text-2xl font-black tracking-tight text-indigo-950">ZENOX EXAM</span>
           </Link>
-          <h1 className="text-xl font-bold text-gray-900 mt-2">Đăng nhập tài khoản</h1>
-          <p className="text-xs text-gray-500 mt-1">Sử dụng để tạo đề, làm bài thi và lưu trữ kết quả học tập</p>
+          <h1 className="text-xl font-bold text-gray-900 mt-2">{join ? 'Vào phòng thi' : 'Đăng nhập tài khoản'}</h1>
+          <p className="text-xs text-gray-500 mt-1">{join ? 'Dùng mã đề hoặc liên kết giáo viên đã gửi.' : 'Tạo đề, làm bài và lưu kết quả học tập.'}</p>
         </div>
 
         {/* Card */}
         <div className="bg-white rounded-2xl border border-gray-200 shadow-xl shadow-slate-200/50 p-6 sm:p-8">
+          <div className="mb-5 grid grid-cols-2 rounded-xl bg-slate-100 p-1 text-sm font-bold">
+            {[false, true].map(mode => (
+              <button type="button" key={String(mode)} aria-pressed={join === mode} disabled={submitting}
+                onClick={() => { setJoin(mode); setError(null); }}
+                className={`rounded-lg py-2.5 ${join === mode ? 'bg-white text-indigo-700 shadow-sm' : 'text-slate-600'}`}>
+                {mode ? 'Vào thi bằng mã' : 'Đăng nhập'}
+              </button>
+            ))}
+          </div>
           {error && (
-            <div className="mb-5 flex items-start gap-2.5 rounded-xl bg-rose-50 border border-rose-200 p-3.5 text-xs text-rose-700">
+            <div role="alert" className="mb-5 flex items-start gap-2.5 rounded-xl bg-rose-50 border border-rose-200 p-3.5 text-xs text-rose-700">
               <AlertCircle className="h-4 w-4 shrink-0 mt-0.5 text-rose-500" />
               <div className="flex-1 font-medium">{error}</div>
             </div>
           )}
 
+          {join ? (
+            <form className="space-y-4" onSubmit={e => {
+              e.preventDefault();
+              const path = examEntryPath(entry);
+              if (!path || !/^\/exam\/(code\/[A-Z2-9-]+|[a-zA-Z0-9_-]+)$/.test(path) ||
+                  (!path.startsWith('/exam/code/') && !/^(?:https?:\/\/[^/]+)?\/exam\/|^exam[-_]/i.test(entry.trim()))) {
+                setError('Nhập mã đề gồm 8 ký tự hoặc dán liên kết phòng thi hợp lệ.');
+                return;
+              }
+              router.push(path);
+            }}>
+              <label className="block text-sm font-semibold" htmlFor="exam-entry">Mã đề hoặc liên kết</label>
+              <input id="exam-entry" autoFocus autoComplete="off" spellCheck={false} value={entry}
+                onChange={e => { setEntry(e.target.value); setError(null); }} placeholder="VD: K7XM-RT8P"
+                className="w-full rounded-xl border border-slate-200 px-4 py-3 text-base focus:ring-2 focus:ring-indigo-400" />
+              <button className="w-full rounded-xl bg-indigo-600 py-3 text-sm font-bold text-white hover:bg-indigo-700">Vào phòng thi</button>
+              <p className="text-xs text-gray-500">Một số đề yêu cầu đăng nhập hoặc mã PIN của giáo viên.</p>
+            </form>
+          ) : (
           <form onSubmit={handleSubmit} className="space-y-4">
             <div>
               <label className="block text-xs font-bold text-gray-700 mb-1.5">
@@ -127,7 +158,7 @@ function LoginForm() {
                 </>
               )}
             </button>
-          </form>
+          </form>)}
 
           <div className="mt-6 text-center text-xs text-gray-500">
             Chưa có tài khoản?{' '}

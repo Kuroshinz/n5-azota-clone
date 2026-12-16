@@ -4,7 +4,8 @@ import { examCode, examSharePath, examEntryPath, normalizeExamCode } from '@/uti
 import React, { useState, useEffect, useMemo } from 'react';
 import Link from 'next/link';
 import { Exam, Submission } from '../../../types/exam';
-import { getStoredExams, getSubmissions, saveExam } from '../../../storage/examStorage';
+import { periods, periodOf, nextEvent, type Period } from '@/utils/examSchedule';
+import { getSubmissions } from '../../../storage/examStorage';
 import { ShareExamModal } from '../../../components/ShareExamModal';
 import { ExamSettingsModal } from '../../../components/ExamSettingsModal';
 import { Navbar } from '../../../components/Navbar';
@@ -44,6 +45,14 @@ export default function TeacherExamsPage() {
   const [isLoading, setIsLoading] = useState(true);
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [examToDelete, setExamToDelete] = useState<Exam | null>(null);
+  const [period, setPeriod] = useState<Period>('all');
+  const [byTime, setByTime] = useState(false);
+  const [now, setNow] = useState(Date.now);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(Date.now()), 15000);
+    return () => window.clearInterval(timer);
+  }, []);
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | 'proctoring' | 'practice' | 'public' | 'private'>('all');
   const [cloningId, setCloningId] = useState<string | null>(null);
@@ -81,20 +90,14 @@ export default function TeacherExamsPage() {
   // Sync with Server Database
   const loadExams = async () => {
     setIsLoading(true);
-
+    setFailed(false);
     try {
-      const res = await fetch('/api/exams');
+      const res = await fetch('/api/exams', { cache: 'no-store' });
       const data = await res.json();
-      if (data.success && Array.isArray(data.exams)) {
-        setExams(data.exams);
-        data.exams.forEach((ex: Exam) => saveExam(ex));
-      } else {
-        setExams([]);
-      }
-    } catch (err) {
-      console.warn('Could not fetch exams from API, using cached data', err);
-      const localExams = getStoredExams();
-      setExams(localExams);
+      if (!res.ok || !data.success || !Array.isArray(data.exams)) throw new Error();
+      setExams(data.exams);
+    } catch {
+      setFailed(true);
     } finally {
       setIsLoading(false);
     }
@@ -154,7 +157,7 @@ export default function TeacherExamsPage() {
     }
   };
 
-  const filteredExams = useMemo(() => {
+  const matching = useMemo(() => {
     return exams.filter(exam => {
       const matchSearch =
         exam.title.toLowerCase().includes(searchQuery.toLowerCase()) ||
@@ -171,6 +174,9 @@ export default function TeacherExamsPage() {
     });
   }, [exams, searchQuery, statusFilter]);
 
+  const filteredExams = matching.filter(exam => period === 'all' || periodOf(exam.settings, now) === period);
+  if (byTime) filteredExams.sort((a, b) => nextEvent(a.settings, now) - nextEvent(b.settings, now));
+
   return (
     <div className="min-h-screen bg-slate-50 pb-20">
       <Navbar />
@@ -183,7 +189,7 @@ export default function TeacherExamsPage() {
               Quản lý đề thi của tôi
             </h1>
             <p className="text-xs text-gray-500 mt-1">
-              Đồng bộ trực tiếp với Cơ sở dữ liệu | Tạo đề thi mới, cấu hình phòng thi và xem bảng điểm thí sinh nộp bài.
+              Theo dõi lịch mở đề, chia sẻ phòng thi và xem bảng điểm.
             </p>
           </div>
 
@@ -198,6 +204,15 @@ export default function TeacherExamsPage() {
           </div>
         </div>
 
+        <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+          {(Object.keys(periods) as Period[]).map(key => (
+            <button key={key} aria-pressed={key === period} onClick={() => setPeriod(key)}
+              className={`flex items-center justify-between rounded-2xl border p-4 text-sm font-semibold ${key === period ? 'border-indigo-600 bg-indigo-600 text-white' : 'border-slate-200 bg-white text-slate-700 hover:border-indigo-300'}`}>
+              {periods[key]}
+              <span className="text-xl font-black">{failed || isLoading ? '—' : matching.filter(e => key === 'all' || periodOf(e.settings, now) === key).length}</span>
+            </button>
+          ))}
+        </div>
         {/* Search & Filter Bar */}
         <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 bg-white p-3.5 rounded-2xl border border-gray-200/80 shadow-xs">
           <div className="relative flex-1">
@@ -211,44 +226,33 @@ export default function TeacherExamsPage() {
             />
           </div>
 
-          <div className="flex flex-wrap items-center gap-1.5 text-xs">
-            <button
-              onClick={() => setStatusFilter('all')}
-              className={`px-3 py-1.5 rounded-xl font-semibold text-xs transition cursor-pointer ${
-                statusFilter === 'all' ? 'bg-indigo-600 text-white shadow-xs' : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
-              }`}
-            >
-              Tất cả ({exams.length})
-            </button>
-            <button
-              onClick={() => setStatusFilter('proctoring')}
-              className={`px-3 py-1.5 rounded-xl font-semibold text-xs transition cursor-pointer ${
-                statusFilter === 'proctoring' ? 'bg-indigo-600 text-white shadow-xs' : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
-              }`}
-            >
-              Giám sát
-            </button>
-            <button
-              onClick={() => setStatusFilter('practice')}
-              className={`px-3 py-1.5 rounded-xl font-semibold text-xs transition cursor-pointer ${
-                statusFilter === 'practice' ? 'bg-indigo-600 text-white shadow-xs' : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
-              }`}
-            >
-              Ôn tập
-            </button>
-            <button
-              onClick={() => setStatusFilter('public')}
-              className={`px-3 py-1.5 rounded-xl font-semibold text-xs transition cursor-pointer ${
-                statusFilter === 'public' ? 'bg-indigo-600 text-white shadow-xs' : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
-              }`}
-            >
-              Công khai
-            </button>
-          </div>
+          <select aria-label="Loại đề" value={statusFilter} onChange={e => setStatusFilter(e.target.value as typeof statusFilter)}
+            className="rounded-xl border border-gray-200 p-2 text-sm">
+            <option value="all">Mọi loại đề</option>
+            <option value="proctoring">Có giám sát</option>
+            <option value="practice">Không giám sát</option>
+            <option value="public">Công khai</option>
+            <option value="private">Riêng tư</option>
+          </select>
+          <select aria-label="Sắp xếp" value={byTime ? 'time' : 'default'} onChange={e => setByTime(e.target.value === 'time')}
+            className="rounded-xl border border-gray-200 p-2 text-sm">
+            <option value="default">Thứ tự mặc định</option>
+            <option value="time">Sắp mở hoặc đóng trước</option>
+          </select>
         </div>
-
+        {isLoading && <p role="status">Đang tải đề thi…</p>}
+        {failed && <p role="alert" className="rounded-xl bg-rose-50 p-5 text-rose-800">
+          Không tải được danh sách đề. <button className="font-bold underline" onClick={loadExams}>Thử lại</button>
+        </p>}
+        {!failed && !isLoading && exams.length > 0 && !filteredExams.length && (
+          <div className="rounded-2xl bg-white p-8 text-center text-sm">
+            Không có đề phù hợp. <button className="font-bold text-indigo-700" onClick={() => {
+              setPeriod('all'); setStatusFilter('all'); setSearchQuery('');
+            }}>Xóa bộ lọc</button>
+          </div>
+        )}
         {/* Empty State */}
-        {exams.length === 0 && !isLoading && (
+        {!failed && exams.length === 0 && !isLoading && (
           <div className="my-12 rounded-3xl border border-dashed border-gray-300 bg-white p-12 text-center shadow-xs max-w-lg mx-auto">
             <div className="mx-auto mb-4 flex h-16 w-16 items-center justify-center rounded-2xl bg-indigo-50 text-indigo-600">
               <BookOpen className="h-8 w-8" />
@@ -271,6 +275,8 @@ export default function TeacherExamsPage() {
         <div className="grid grid-cols-1 gap-6 md:grid-cols-2 lg:grid-cols-3">
           {filteredExams.map(exam => {
             const submissionsCount = exam.submissionCount ?? getSubmissions(exam.id).length;
+            const state = periodOf(exam.settings, now);
+            const time = state === 'upcoming' ? exam.settings?.startTime : exam.settings?.endTime;
             const createdDate = new Date(exam.createdAt).toLocaleDateString('vi-VN');
             const isPublic = exam.isPublic !== false;
 
@@ -291,6 +297,12 @@ export default function TeacherExamsPage() {
                     </span>
                   </div>
 
+                  <div className="mb-2 flex flex-wrap items-center gap-2 text-xs">
+                    <span className={`rounded-lg px-2 py-1 font-bold ${state === 'open' ? 'bg-emerald-50 text-emerald-800' : state === 'upcoming' ? 'bg-amber-50 text-amber-800' : 'bg-slate-100 text-slate-600'}`}>{periods[state]}</span>
+                    {time && Number.isFinite(Date.parse(time)) && <span className="text-slate-600">
+                      {state === 'upcoming' ? 'Mở' : 'Đóng'} lúc {new Date(time).toLocaleString('vi-VN', {dateStyle:'short', timeStyle:'short'})}
+                    </span>}
+                  </div>
                   <h3 className="text-base font-bold text-gray-900 group-hover:text-indigo-600 transition line-clamp-2">
                     {exam.title}
                   </h3>
