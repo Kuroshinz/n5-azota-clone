@@ -34,28 +34,7 @@ import {
   FileSpreadsheet,
 } from 'lucide-react';
 
-function scaled(s: Submission) {
-  return 10 * s.score / (s.totalScore || 10);
-}
-
-function attempts(rows: Submission[], mode: string) {
-  if (mode === 'all') return rows;
-  const chosen = new Map<string, Submission>();
-  for (const row of rows) {
-    const uid = row.userId || row.user?.id;
-    const key = uid ? 'user:' + uid : 'entry:' + row.id;
-    const prev = chosen.get(key);
-    if (!prev || (mode === 'best' && scaled(row) !== scaled(prev)
-      ? scaled(row) > scaled(prev)
-      : Date.parse(row.submittedAt) > Date.parse(prev.submittedAt))) chosen.set(key, row);
-  }
-  return Array.from(chosen.values());
-}
-
-function csvText(value: string) {
-  const safe = /^[\s]*[=+@-]/.test(value) ? "'" + value : value;
-  return '"' + safe.replace(/"/g, '""') + '"';
-}
+import { attempts, scaled, matchesSubmission, csvDocument, gradeRows, type AttemptMode } from '@/utils/submissionAnalysis';
 
 function breakdown(exam: Exam, rows: Submission[]) {
   return exam.questions.map((q, index) => {
@@ -87,7 +66,7 @@ export default function TeacherSubmissionsPage() {
   const [sortBy, setSortBy] = useState<'date_desc' | 'score_desc' | 'score_asc'>('date_desc');
   const [isUnauthorized, setIsUnauthorized] = useState(false);
 
-  const [mode, setMode] = useState('all');
+  const [mode, setMode] = useState<AttemptMode>('all');
   const [refresh, setRefresh] = useState(0);
   const [failed, setFailed] = useState(false);
   const [showQuestions, setShowQuestions] = useState(false);
@@ -133,16 +112,7 @@ export default function TeacherSubmissionsPage() {
   const filteredSubmissions = useMemo(() => {
     let result = [...cohort];
 
-    if (searchTerm.trim()) {
-      const q = searchTerm.trim().toLowerCase();
-      result = result.filter(
-        s =>
-          submissionCode(s.id).replace('-', '').includes(q.toUpperCase().replace('-', '')) ||
-          s.studentName.toLowerCase().includes(q) ||
-          (s.studentPhone && s.studentPhone.includes(q)) ||
-          (s.user?.phone && s.user.phone.includes(q))
-      );
-    }
+    result = result.filter(row => matchesSubmission(row, searchTerm));
 
     if (filterType === 'violations') {
       result = result.filter(s => {
@@ -203,55 +173,28 @@ export default function TeacherSubmissionsPage() {
   }
   const questions = useMemo(() => showQuestions && exam?.questions ? breakdown(exam, filteredSubmissions) : [], [showQuestions, exam, filteredSubmissions]);
 
-  const handleExportCSV = () => {
-    if (filteredSubmissions.length === 0) {
-      alert('Chưa có bài nộp nào để xuất bảng điểm!');
-      return;
-    }
-
-    const headers = [
-      'STT', 'Mã bài làm',
-      'Họ và tên thí sinh',
-      'Số điện thoại',
-      'Điểm số',
-      'Thang điểm',
-      'Thời gian nộp bài',
-      'Số lần rời màn hình',
-      'Số lần thoát toàn màn hình',
-      'Ghi chú vi phạm'
-    ];
-
-    const rows = filteredSubmissions.map((s, index) => {
-      const outScreen = s.proctoringReport?.outScreenCount || 0;
-      const fsExit = s.proctoringReport?.fullscreenExitCount || 0;
-      const hasViolation = outScreen > 0 || fsExit > 0;
-      const dateStr = new Date(s.submittedAt).toLocaleString('vi-VN');
-
-      return [
-        index + 1, submissionCode(s.id),
-        csvText(s.studentName),
-        csvText(s.studentPhone || s.user?.phone || ''),
-        s.score,
-        s.totalScore || 10,
-        `"${dateStr}"`,
-        outScreen,
-        fsExit,
-        hasViolation ? '"Có nghi vấn vi phạm quy chế"' : '"Hợp lệ"'
-      ].join(',');
-    });
-
-    // UTF-8 BOM (\uFEFF) ensures Vietnamese accented characters render perfectly in Excel
-    const csvContent = '\uFEFF' + [headers.join(','), ...rows].join('\r\n');
-    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
+  const downloadCSV = (rows: (string | number)[][], suffix: string) => {
+    const url = URL.createObjectURL(new Blob([csvDocument(rows)], { type: 'text/csv;charset=utf-8;' }));
     const link = document.createElement('a');
-    const safeTitle = (exam?.title || 'bang_diem').replace(/[^a-zA-Z0-9_\u00C0-\u024F\u1E00-\u1EFF]/g, '_');
-    link.setAttribute('href', url);
-    link.setAttribute('download', `${safeTitle}_bang_diem.csv`);
+    const safeTitle = (exam?.title || 'bang_diem').replace(/[^\p{L}\p{N}_-]/gu, '_');
+    link.href = url;
+    link.download = safeTitle + '_' + suffix + '.csv';
     document.body.appendChild(link);
     link.click();
-    document.body.removeChild(link);
-    URL.revokeObjectURL(url);
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  };
+  const handleExportCSV = () => {
+    if (filteredSubmissions.length) downloadCSV(gradeRows(filteredSubmissions), 'bang_diem');
+  };
+  const exportQuestions = () => {
+    if (!stats.total) return;
+    downloadCSV([
+      ['Câu','Nội dung','Số bài','Đúng hoàn toàn','Chưa đúng hoàn toàn','Bỏ trống','Tỉ lệ đúng (%)'],
+      ...questions.map(q => [q.index + 1, q.label, stats.total, q.keyed ? q.correct : '',
+        q.keyed ? stats.total - q.correct - q.blank : '', q.blank,
+        q.keyed ? Number((100 * q.correct / stats.total).toFixed(1)) : ''])
+    ], 'thong_ke_cau');
   };
 
   if (authLoading) {
@@ -363,7 +306,7 @@ export default function TeacherSubmissionsPage() {
                 <p className="text-xs text-slate-600 mt-1" aria-live="polite">{filteredSubmissions.length} bài đang chọn · {stats.pass} bài đạt từ 5/10 · Điểm quy về thang 10</p>
               </div>
               <div className="flex flex-wrap gap-2 text-sm">
-                <select aria-label="Lần thi theo tài khoản" className="rounded-xl border border-slate-200 p-2" value={mode} onChange={e => setMode(e.target.value)}>
+                <select aria-label="Lần thi theo tài khoản" className="rounded-xl border border-slate-200 p-2" value={mode} onChange={e => setMode(e.target.value as AttemptMode)}>
                   <option value="all">Tất cả lần thi</option>
                   <option value="latest">Lần gần nhất</option>
                   <option value="best">Điểm cao nhất</option>
@@ -392,6 +335,7 @@ export default function TeacherSubmissionsPage() {
               <button aria-expanded={showQuestions} className="rounded-xl bg-emerald-800 text-white px-3 py-2" onClick={() => setShowQuestions(v => !v)}>{showQuestions ? 'Thu gọn' : 'Xem thống kê từng câu'}</button>
             </div>
             {showQuestions && <div>
+              <button type="button" disabled={!stats.total} onClick={exportQuestions} className="mb-2 rounded-xl border border-emerald-200 px-3 py-2 text-xs font-bold text-emerald-800 disabled:opacity-50">Xuất thống kê câu hỏi CSV</button>
               <p className="text-xs text-slate-600 mb-2">Ưu tiên câu ít bài đúng nhất theo đáp án hiện tại. Câu đúng/sai cần đúng cả 4 ý. Điểm bài nộp được giữ nguyên.</p>
               <div className="max-h-72 overflow-auto">
                 {questions.map(q => <div key={q.index} className="border-t border-slate-100 py-3 text-sm">
@@ -411,7 +355,7 @@ export default function TeacherSubmissionsPage() {
                 <Users className="h-4 w-4 text-indigo-500" />
               </div>
               <div className="text-xl sm:text-2xl font-black text-gray-900">{stats.total}</div>
-              <div className="text-[11px] text-gray-400 mt-0.5">Thí sinh đã hoàn thành</div>
+              <div className="text-[11px] text-gray-400 mt-0.5">Bài theo bộ lọc</div>
             </div>
 
             <div className="rounded-2xl border border-gray-200/80 bg-white p-4 shadow-xs">
@@ -528,6 +472,8 @@ export default function TeacherSubmissionsPage() {
                     return (
                       <div
                         key={sub.id}
+                        role="button" tabIndex={0} aria-pressed={isSelected}
+                        onKeyDown={event => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); setSelectedSub(sub); } }}
                         onClick={() => setSelectedSub(sub)}
                         className={`p-3.5 flex items-center justify-between cursor-pointer transition ${
                           isSelected
@@ -585,7 +531,7 @@ export default function TeacherSubmissionsPage() {
                     <div>
                       <div className="flex items-center gap-2">
                         <h2 className="text-base font-bold text-gray-900">{selectedSub.studentName}</h2>
-                        <span className="text-xs text-gray-400 font-mono">ID: {selectedSub.id}</span>
+                        <span className="text-xs text-gray-400 font-mono">Mã bài: {submissionCode(selectedSub.id)}</span>
                       </div>
                       <div className="flex flex-wrap items-center gap-3 text-xs text-gray-500 mt-1">
                         {selectedSub.studentPhone && (
