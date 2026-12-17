@@ -7,6 +7,7 @@ import { parseExamText } from '../../../parser/examParser';
 import { extractTextAndImagesFromDocx } from '../../../parser/wordExtractor';
 import { cleanPdfExamText, normalizePdfInlineChoices, extractTextFromPdf } from '../../../parser/pdfExtractor';
 import { ExamQuestionReview } from '../../../components/ExamQuestionReview';
+import { startQuestionHistory, recordQuestionEdit, undoQuestionEdit, redoQuestionEdit, type QuestionHistory } from '../../../utils/questionHistory';
 import { reviewExamQuestions } from '../../../utils/examReview';
 import { ShareExamModal } from '../../../components/ShareExamModal';
 import { ExamSettingsModal } from '../../../components/ExamSettingsModal';
@@ -90,7 +91,7 @@ export default function CreateExamPage() {
   const [title, setTitle] = useState('');
   const [durationMinutes, setDurationMinutes] = useState(45);
   const [rawText, setRawText] = useState('');
-  const [edited, setEdited] = useState<{ source: string; questions: Question[] } | null>(null);
+  const [edited, setEdited] = useState<{ source: string; history: QuestionHistory } | null>(null);
   const [isPublic, setIsPublic] = useState(true);
 
   // Exam Settings state
@@ -117,7 +118,7 @@ export default function CreateExamPage() {
 
   const [publishedExam, setPublishedExam] = useState<Exam | null>(null);
   const parsedQuestions = useMemo(() => parseExamText(rawText).questions, [rawText]);
-  const questions = edited?.questions ?? parsedQuestions;
+  const questions = edited?.history.current ?? parsedQuestions;
   const sourceChanged = edited !== null && edited.source !== rawText;
   const review = useMemo(() => reviewExamQuestions(questions), [questions]);
 
@@ -784,8 +785,19 @@ export default function CreateExamPage() {
             review={review}
             sourceChanged={sourceChanged}
             onReplaceFromSource={() => setEdited(null)}
-            onKeepReview={() => setEdited((current) => current ? { ...current, source: rawText } : null)}
-            onChange={(updated) => setEdited((current) => ({ source: current?.source ?? rawText, questions: updated }))}
+            onKeepReview={() => setEdited(current => current ? {
+              source: rawText, history: startQuestionHistory(current.history.current)
+            } : null)}
+            canUndo={!sourceChanged && !!edited?.history.past.length}
+            canRedo={!sourceChanged && !!edited?.history.future.length}
+            onUndo={() => setEdited(current => current && current.source === rawText
+              ? { ...current, history: undoQuestionEdit(current.history) } : current)}
+            onRedo={() => setEdited(current => current && current.source === rawText
+              ? { ...current, history: redoQuestionEdit(current.history) } : current)}
+            onChange={updated => setEdited(current => ({
+              source: current?.source ?? rawText,
+              history: recordQuestionEdit(current?.history ?? startQuestionHistory(parsedQuestions), updated),
+            }))}
           />
         </div>
       </main>

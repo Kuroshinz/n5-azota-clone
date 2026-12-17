@@ -1,8 +1,9 @@
 'use client';
 
+import { duplicateQuestion } from '../utils/questionHistory';
 import { auditQuestions, matchesQuestion } from '../utils/questionAudit';
 import { useMemo, useState } from 'react';
-import { BookOpen, Eye, ListChecks, Plus, Scale } from 'lucide-react';
+import { BookOpen, Copy, Eye, ListChecks, Plus, Scale, Undo2, Redo2 } from 'lucide-react';
 import type { Question } from '../types/exam';
 import type { reviewExamQuestions } from '../utils/examReview';
 import { QuestionCard } from './QuestionCard';
@@ -16,6 +17,10 @@ interface ExamQuestionReviewProps {
   onReplaceFromSource: () => void;
   onKeepReview: () => void;
   onChange: (questions: Question[]) => void;
+  canUndo?: boolean;
+  canRedo?: boolean;
+  onUndo?: () => void;
+  onRedo?: () => void;
 }
 
 export function ExamQuestionReview({
@@ -25,6 +30,7 @@ export function ExamQuestionReview({
   onReplaceFromSource,
   onKeepReview,
   onChange,
+  canUndo, canRedo, onUndo, onRedo,
 }: ExamQuestionReviewProps) {
   const [preview, setPreview] = useState(false);
   const [onlyIssues, setOnlyIssues] = useState(false);
@@ -89,6 +95,12 @@ export function ExamQuestionReview({
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
+          {onUndo && <button type="button" disabled={preview || !canUndo} onClick={() => { reset(); onUndo(); }} className={toolButton}>
+            <Undo2 className="h-4 w-4" aria-hidden="true" /> Hoàn tác
+          </button>}
+          {onRedo && <button type="button" disabled={preview || !canRedo} onClick={() => { reset(); onRedo(); }} className={toolButton}>
+            <Redo2 className="h-4 w-4" aria-hidden="true" /> Làm lại
+          </button>}
           <button type="button" onClick={() => addQuestion(questions.length)} className={toolButton}>
             <Plus className="h-4 w-4" aria-hidden="true" /> Thêm câu
           </button>
@@ -176,6 +188,11 @@ export function ExamQuestionReview({
                   {issues.map((issue) => <li key={issue}>{issue}</li>)}
                 </ul>
               )}
+              <div className="flex justify-end">
+                <button type="button" disabled={sourceChanged}
+                  aria-label={'Nhân bản câu ' + (index + 1)} onClick={() => { reset(); onChange(duplicateQuestion(questions, index)); }}
+                  className={toolButton}><Copy className="h-4 w-4" aria-hidden="true" /> Nhân bản</button>
+              </div>
               <QuestionEditorCard
                 question={question}
                 displayNumber={index + 1}
