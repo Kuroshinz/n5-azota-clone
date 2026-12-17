@@ -1,3 +1,4 @@
+import { scheduleBlock } from '@/server/examAttempt';
 import { ExamEditConflict, examVersion } from '@/server/examVersion';
 import { examScheduleError } from '@/utils/examSettings';
 import { isDeepStrictEqual } from 'node:util';
@@ -33,10 +34,15 @@ export async function GET(
       );
     }
 
+    const serverNow=Date.now();
     // DATA PRIVACY: If caller is NOT the author or admin, sanitize and strictly strip all answers
     if (!isAuthorOrAdmin) {
+      const scheduleBlocked=scheduleBlock(exam.settings,serverNow);
+      if(scheduleBlocked)return NextResponse.json({success:true,scheduleBlocked,serverNow,isAuthor:false,exam:{
+        id:exam.id,title:exam.title,durationMinutes:exam.durationMinutes,totalQuestions:exam.totalQuestions,settings:exam.settings,questions:[]
+      }},{headers:{'Cache-Control':'private, no-store'}});
       if (exam.settings?.password && !await admits(id,request.headers.get('x-exam-ticket'))) {
-        return NextResponse.json({success:true,locked:true,isAuthor:false,exam:{
+        return NextResponse.json({success:true,locked:true,serverNow,isAuthor:false,exam:{
           id:exam.id,title:exam.title,durationMinutes:exam.durationMinutes,totalQuestions:exam.totalQuestions,
           settings:exam.settings,questions:[]
         }},{headers:{'Cache-Control':'private, no-store'}});
@@ -70,10 +76,10 @@ export async function GET(
         questions: sanitizedQuestions,
       };
 
-      return NextResponse.json({ success: true, exam: sanitizedExam, examVersion:examVersion(exam), isAuthor: false }, {headers:{'Cache-Control':'private, no-store'}});
+      return NextResponse.json({ success: true, exam: sanitizedExam, examVersion:examVersion(exam), serverNow, isAuthor: false }, {headers:{'Cache-Control':'private, no-store'}});
     }
 
-    return NextResponse.json({ success: true, exam, examVersion:examVersion(exam), isAuthor: true }, {headers:{'Cache-Control':'private, no-store'}});
+    return NextResponse.json({ success: true, exam, examVersion:examVersion(exam), serverNow, isAuthor: true }, {headers:{'Cache-Control':'private, no-store'}});
   } catch (error: any) {
     return NextResponse.json({ success: false, error: error.message }, { status: 500 });
   }

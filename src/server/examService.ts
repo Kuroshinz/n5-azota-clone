@@ -7,11 +7,13 @@ import { prisma, isDatabaseConfigured } from './prisma';
 import { deleteEmptyExams, ExamHasSubmissions } from './examDeletion';
 import { createHash, randomUUID } from 'node:crypto';
 import { Prisma } from '@prisma/client';
+import { checkSubmissionWindow } from './examAttempt';
 import { ExamEditConflict, ExamVersionChanged, examEditBlocked, examVersion } from './examVersion';
 
 export interface SubmitExamParams {
   attemptId?: string;
   examVersion?: string;
+  attemptToken?: unknown;
   examId: string;
   userId?: string | null;
   studentName?: string;
@@ -243,14 +245,16 @@ export class ExamService {
     return isDatabaseConfigured || deleted;
   }
 
-  public async submitExam(params: SubmitExamParams, { durable = false } = {}): Promise<Submission> {
+  public async submitExam(params: SubmitExamParams, { durable = false, receivedAt = Date.now() } = {}): Promise<Submission> {
     if (durable && !isDatabaseConfigured && process.env.NODE_ENV === 'production') {
       throw new Error('PostgreSQL is required to submit an exam');
     }
     const submissionId = params.attemptId
       ? 'sub-' + createHash('sha256').update(JSON.stringify([params.examId, params.userId ?? null, params.attemptId])).digest('hex')
       : `sub-${randomUUID()}`;
-    const grade = (exam: Pick<Exam,'id'|'questions'>): Submission => {
+    const grade = (exam: Pick<Exam,'id'|'questions'|'settings'>): Submission => {
+      const binding=params.attemptId&&params.examVersion?{examId:exam.id,attemptId:params.attemptId,userId:params.userId??null,examVersion:params.examVersion}:undefined;
+      checkSubmissionWindow(exam.settings,receivedAt,binding,params.attemptToken);
       if (params.examVersion !== undefined && params.examVersion !== examVersion(exam)) throw new ExamVersionChanged();
       const { score, totalScore } = calculateScore(exam as Exam, params.answers || {});
       return {
@@ -284,7 +288,7 @@ export class ExamService {
       }
       const row = await tx.exam.findUnique({where:{id:params.examId}});
       if (!row) throw new Error('Exam not found');
-      const submission = grade({id:row.id,questions:JSON.parse(row.questionsJson)});
+      const submission = grade({id:row.id,questions:JSON.parse(row.questionsJson),settings:JSON.parse(row.settingsJson||'{}')});
       let safeUserId = params.userId ?? null;
       if (!durable && safeUserId && !await tx.user.findUnique({where:{id:safeUserId},select:{id:true}})) safeUserId = null;
       const record = await tx.submission.create({

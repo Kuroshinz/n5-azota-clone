@@ -3,6 +3,7 @@ import type { Question, StudentAnswerValue } from '../types/exam';
 export type AttemptDraft = {
   attemptId: string;
   examVersion?: string;
+  attemptToken?: string;
   deadline: number;
   answers: Record<number, StudentAnswerValue>;
   flags: number[];
@@ -19,6 +20,12 @@ export async function draftKey(examId: string, identity: string, retry: boolean,
   return 'zenox:attempt:1:' + Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2, '0')).join('');
 }
 
+export async function draftIndexKey(examId:string,identity:string,retry:boolean) {
+  const bytes=new TextEncoder().encode(JSON.stringify([examId,identity,retry]));
+  const digest=await crypto.subtle.digest('SHA-256',bytes);
+  return 'zenox:attempt:index:1:'+Array.from(new Uint8Array(digest),b=>b.toString(16).padStart(2,'0')).join('');
+}
+
 export function secondsLeft(deadline: number, now = Date.now()) {
   return Math.max(0, Math.ceil((deadline - now) / 1000));
 }
@@ -33,6 +40,7 @@ export function readAttempt(raw: string | null, questions: Question[], maxSecond
     const saved: AttemptDraft = JSON.parse(raw);
     if (!saved || typeof saved.attemptId !== 'string' || !/^[a-f0-9-]{36}$/i.test(saved.attemptId) ||
         (saved.examVersion !== undefined && (typeof saved.examVersion !== 'string' || !/^[a-f0-9]{64}$/.test(saved.examVersion))) ||
+        (saved.attemptToken!==undefined&&(typeof saved.attemptToken!=='string'||!/^\d{13}\.\d{13}\.[a-f0-9]{64}$/.test(saved.attemptToken))) ||
         !Number.isFinite(saved.deadline) || saved.deadline < now - 86400000 ||
         !Array.isArray(saved.order) || saved.order.length !== questions.length ||
         !Array.isArray(saved.flags) || !saved.answers || typeof saved.answers !== 'object' ||

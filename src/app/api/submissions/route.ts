@@ -1,3 +1,4 @@
+import { ExamScheduleConflict } from '@/server/examAttempt';
 import { ExamVersionChanged, examVersion } from '@/server/examVersion';
 import { admits } from '@/server/examPin';
 import { NextRequest, NextResponse } from 'next/server';
@@ -42,6 +43,7 @@ export async function GET(request: NextRequest) {
 }
 
 export async function POST(request: NextRequest) {
+  const receivedAt=Date.now();
   try {
     const currentUser = getAuthUser(request);
     const body = await request.json();
@@ -102,14 +104,16 @@ export async function POST(request: NextRequest) {
       examId: body.examId,
       attemptId,
       examVersion:version,
+      attemptToken:body.attemptToken,
       userId,
       studentName,
       studentPhone,
       answers: body.answers,
       proctoringReport: body.proctoringReport,
-    }, { durable: true });
+    }, { durable: true, receivedAt });
     return NextResponse.json({ success: true, submission: studentResult(submission, await examService.getExam(body.examId), currentUser) }, { headers: privateResultHeaders });
   } catch (error) {
+    if(error instanceof ExamScheduleConflict)return NextResponse.json({success:false,code:error.code,error:error.message},{status:409,headers:privateResultHeaders});
     if (error instanceof ExamVersionChanged) return NextResponse.json({success:false,code:'EXAM_VERSION_CHANGED',error:error.message},{status:409,headers:privateResultHeaders});
     return NextResponse.json({
       success: false,

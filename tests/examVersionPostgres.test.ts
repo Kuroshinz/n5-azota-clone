@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { prisma } from '../src/server/prisma';
 import { examService } from '../src/server/examService';
 import { examVersion, ExamEditConflict, ExamVersionChanged } from '../src/server/examVersion';
+import { ExamScheduleConflict } from '../src/server/examAttempt';
 import { type Exam } from '../src/types/exam';
 
 const enabled = process.env.ZENOX_QA_LOCAL_DB === '1' &&
@@ -56,4 +57,20 @@ describe.skipIf(!enabled)('PostgreSQL exam version concurrency (disposable local
     expect(retry.answers).toEqual({1:'A'});expect(retry.score).toBe(10);
     expect(await prisma.submission.count({where:{examId:exam.id}})).toBe(1);
   });
+  it('checks the committed schedule under the same lock as grading',async()=>{
+    const exam=await create();
+    const receivedAt=Date.now();
+    let entered!:()=>void,release!:()=>void;
+    const ready=new Promise<void>(r=>{entered=r});const hold=new Promise<void>(r=>{release=r});
+    const closing=prisma.$transaction(async tx=>{
+      await tx.exam.update({where:{id:exam.id},data:{settingsJson:JSON.stringify({endTime:new Date(receivedAt-60000).toISOString()})}});
+      entered();await hold;
+    });
+    await ready;
+    const late=examService.submitExam(params(exam),{durable:true,receivedAt}).then(()=>null,e=>e);
+    await delay(150);release();await closing;
+    expect(await late).toBeInstanceOf(ExamScheduleConflict);
+    expect(await prisma.submission.count({where:{examId:exam.id}})).toBe(0);
+  });
+
 });

@@ -5,7 +5,6 @@ import React, { useState, useEffect, useRef } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { Exam, Question } from '@/types/exam';
-import { getExam } from '@/storage/examStorage';
 import { MathView } from '@/components/MathView';
 import {
   Printer,
@@ -43,23 +42,18 @@ export default function ExamPrintPage() {
     if (!examId) return;
     setExamCode(shortExamCode(examId));
 
-    // 1. Initial local storage load
-    const cached = getExam(examId);
-    if (cached) {
-      setExam(cached);
-      setLoading(false);
-    }
-
-    // 2. Fetch server database state
-    fetch(`/api/exams/${examId}`)
-      .then(res => res.json())
-      .then(data => {
-        if (data.success && data.exam) {
-          setExam(data.exam);
-        }
+    let active=true;
+    setExam(null);
+    setLoading(true);
+    // Printing follows the current server access policy, never a stale cache.
+    fetch(`/api/exams/${examId}`,{cache:'no-store'})
+      .then(res=>res.json())
+      .then(data=>{
+        if(active&&data.success&&!data.locked&&!data.scheduleBlocked&&data.exam?.questions?.length)setExam(data.exam);
       })
-      .catch(err => console.warn('Could not fetch exam for print', err))
-      .finally(() => setLoading(false));
+      .catch(()=>{})
+      .finally(()=>{if(active)setLoading(false);});
+    return()=>{active=false;};
   }, [examId]);
 
   const handlePrint = () => {

@@ -9,7 +9,7 @@ import {
   getExam,
   saveExam,
 } from '../../../storage/examStorage';
-import { draftKey, questionOrder, readAttempt, secondsLeft } from '@/utils/attemptDraft';
+import { draftIndexKey, draftKey, questionOrder, readAttempt, secondsLeft } from '@/utils/attemptDraft';
 import { shuffleExamQuestions, validateExamAccess } from '../../../utils/examSettings';
 import { useProctoring } from '../../../hooks/useProctoring';
 import { QuestionCard } from '../../../components/QuestionCard';
@@ -141,6 +141,12 @@ function ExamSession() {
   const [checking, setChecking] = useState(false);
   const ticket = useRef('');
   const version = useRef('');
+  const attemptToken=useRef<string|undefined>();
+  const serverOffset=useRef(0);
+  const indexKey=useRef('');
+  const [scheduleBlocked,setScheduleBlocked]=useState<string|null>(null);
+  const [deadlineConflict,setDeadlineConflict]=useState<string|null>(null);
+  const serverTime=()=>Date.now()+serverOffset.current;
   const [versionConflict, setVersionConflict] = useState(false);
   const [passwordInput, setPasswordInput] = useState('');
   const [accessError, setAccessError] = useState<string | null>(null);
@@ -253,6 +259,8 @@ function ExamSession() {
     setPasswordInput('');
     ticket.current = '';
     version.current = '';
+    attemptToken.current=undefined;
+    setScheduleBlocked(null);
     setAccessError(null);
     // 2. Fetch official exam from server database
     fetch(`/api/exams/${examId}`, {cache:'no-store'})
@@ -264,6 +272,8 @@ function ExamSession() {
             setAccessError('Chỉ người tạo đề hoặc quản trị viên được làm thử.');
             return;
           }
+          if(Number.isFinite(data.serverNow))serverOffset.current=data.serverNow-Date.now();
+          setScheduleBlocked(data.scheduleBlocked||null);
           version.current = typeof data.examVersion === 'string' ? data.examVersion : '';
           setLocked(!!data.locked);
           setReadyId(examId);
@@ -287,7 +297,7 @@ function ExamSession() {
           setDisplayQuestions(questionsToDisplay);
           const customTime = isRetryParam ? Math.max(5, questionsToDisplay.length * 3) : data.exam.durationMinutes;
           setTimeLeftSeconds(customTime * 60);
-          if (!data.locked && !isPreview) saveExam(data.exam);
+          if (!data.locked && !data.scheduleBlocked && !isPreview) saveExam(data.exam);
         } else {
           setAccessError(data.error || 'Không tải được đề thi.');
         }
@@ -303,10 +313,11 @@ function ExamSession() {
     if (!storageKey.current || finished.current || !hasStarted) return;
     try {
       sessionStorage.setItem(storageKey.current, JSON.stringify({
-        attemptId: pendingAttempt.current, examVersion:version.current || undefined, deadline: deadline.current,
+        attemptId: pendingAttempt.current, examVersion:version.current || undefined, attemptToken:attemptToken.current, deadline: deadline.current,
         answers, flags: Array.from(flaggedIds), order: questionOrder(displayQuestions),
         current: currentQuestionIndex, mode: viewMode, submitted: pending
       }));
+      if(indexKey.current)sessionStorage.setItem(indexKey.current,storageKey.current);
       setSaveFailed(false);
     } catch { setSaveFailed(true); }
   };
@@ -322,7 +333,7 @@ function ExamSession() {
   useEffect(() => {
     if (!hasStarted) return;
     const tick = () => {
-      const left = secondsLeft(deadline.current);
+      const left = secondsLeft(deadline.current,serverTime());
       setTimeLeftSeconds(left);
       if (!left && !timeoutSent.current && !finished.current) {
         timeoutSent.current = true;
@@ -340,7 +351,7 @@ function ExamSession() {
   }, [hasStarted]);
 
   const handleSelectOption = (questionId: number, val: StudentAnswerValue) => {
-    if (isAutoSubmitting || submitInFlight.current || submitError || finished.current || Date.now() >= deadline.current) return;
+    if (isAutoSubmitting || submitInFlight.current || submitError || finished.current || serverTime() >= deadline.current) return;
     setAnswers(prev => ({ ...prev, [questionId]: val }));
   };
 
@@ -366,7 +377,7 @@ function ExamSession() {
 
     // Validate access (password / time limits)
     if (readyId !== examId || checking) return;
-    const check = validateExamAccess(exam.settings ? {...exam.settings,password:undefined} : undefined, '');
+    const check = validateExamAccess(exam.settings ? {...exam.settings,password:undefined} : undefined, '',new Date(serverTime()));
     if (!isPreview && !check.allowed) {
       if (check.reason === 'invalid_password') {
         setAccessError('Mật khẩu đề thi không đúng. Vui lòng kiểm tra lại!');
@@ -381,6 +392,7 @@ function ExamSession() {
     setAccessError(null);
 
     let questionsToDisplay = displayQuestions;
+    let activeExam=exam;
     if (locked) {
       setChecking(true);
       try {
@@ -396,10 +408,13 @@ function ExamSession() {
         const data = await fetch('/api/exams/' + encodeURIComponent(examId), {
           cache:'no-store',headers:{'x-exam-ticket':access.ticket}
         }).then(r=>r.json());
+        if(Number.isFinite(data.serverNow))serverOffset.current=data.serverNow-Date.now();
+        if(data.scheduleBlocked){setScheduleBlocked(data.scheduleBlocked);setAccessError('Đề thi không còn trong thời gian mở.');return;}
         if (!data.success || data.locked || !data.exam?.questions?.length) throw new Error();
         ticket.current = access.ticket;
         version.current = typeof data.examVersion === 'string' ? data.examVersion : '';
         setExam(data.exam);
+        activeExam=data.exam;
         questionsToDisplay = data.exam.questions;
           if (isRetryParam && typeof window !== 'undefined') {
             try {
@@ -427,8 +442,8 @@ function ExamSession() {
       }
     }
     if (!version.current) { setAccessError('Không xác định được phiên bản đề. Hãy tải lại trang.'); return; }
-    const duration = (isRetryParam ? Math.max(5, questionsToDisplay.length * 3) : exam.durationMinutes) * 60;
-    deadline.current = Date.now() + duration * 1000;
+    const duration = (isRetryParam ? Math.max(5, questionsToDisplay.length * 3) : activeExam.durationMinutes) * 60;
+    deadline.current = serverTime() + duration * 1000;
     pendingAttempt.current = crypto.randomUUID();
     let resume: ReturnType<typeof readAttempt> = null;
     if (!isPreview) {
@@ -437,14 +452,22 @@ function ExamSession() {
         const identity = user?.id ? 'account:' + user.id : 'guest:' + JSON.stringify([activeName, studentPhone.trim()]);
         const key = await draftKey(examId, identity, isRetryParam, questionsToDisplay);
         storageKey.current = key;
-        resume = readAttempt(sessionStorage.getItem(key), questionsToDisplay, duration);
+        indexKey.current=await draftIndexKey(examId,identity,isRetryParam);
+        const previousKey=sessionStorage.getItem(indexKey.current);
+        if(previousKey && previousKey!==key && sessionStorage.getItem(previousKey)){
+          setAccessError('Đề đã thay đổi nội dung. Hãy tải bản nháp đã lưu và mở thẻ mới nếu muốn bắt đầu lượt thi khác.');
+          return;
+        }
+        resume = readAttempt(sessionStorage.getItem(key), questionsToDisplay, duration,serverTime());
       } catch { setSaveFailed(true); }
       finally { setChecking(false); }
     }
+    const resumedDifferentVersion=Boolean(resume?.saved.examVersion&&resume.saved.examVersion!==version.current);
     if (resume) {
       const { saved } = resume;
       deadline.current = saved.deadline;
       pendingAttempt.current = saved.attemptId;
+      attemptToken.current=saved.attemptToken;
       setAnswers(saved.answers);
       setFlaggedIds(new Set(saved.flags));
       setViewMode(saved.mode);
@@ -462,7 +485,25 @@ function ExamSession() {
         setSubmitError(true);
       }
     }
-    setTimeLeftSeconds(secondsLeft(deadline.current));
+    if(!isPreview && !attemptToken.current && !resumedDifferentVersion){
+      setChecking(true);
+      try{
+        const response=await fetch('/api/exams/'+encodeURIComponent(examId)+'/attempt',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({attemptId:pendingAttempt.current,examVersion:version.current,ticket:ticket.current})});
+        const data=await response.json();
+        if(!response.ok||!data.success||typeof data.attemptToken!=='string'||!Number.isFinite(data.deadline)||!Number.isFinite(data.serverNow)){
+          setAccessError(data.error||'Máy chủ chưa xác nhận bắt đầu bài thi. Hãy thử lại.');
+          if(data.code==='EXAM_NOT_STARTED'||data.code==='EXAM_ENDED')setScheduleBlocked(data.code);
+          return;
+        }
+        serverOffset.current=data.serverNow-Date.now();
+        attemptToken.current=data.attemptToken;
+        deadline.current=Math.min(resume?.saved.deadline??(serverTime()+duration*1000),data.deadline);
+      }catch{setAccessError('Không thể kết nối để bắt đầu. Bản nháp vẫn được giữ.');return;}
+      finally{setChecking(false);}
+    }
+    const endTime=!isPreview&&activeExam.settings?.endTime?Date.parse(activeExam.settings.endTime):NaN;
+    if(Number.isFinite(endTime))deadline.current=Math.min(deadline.current,endTime);
+    setTimeLeftSeconds(secondsLeft(deadline.current,serverTime()));
     // Apply shuffling
     const shuffled = shuffleExamQuestions(
       questionsToDisplay,
@@ -479,7 +520,7 @@ function ExamSession() {
   };
 
   const handleSubmitExam = async (forced = false) => {
-    if (!exam || versionConflict || submitInFlight.current || finished.current) return;
+    if (!exam || versionConflict || deadlineConflict || submitInFlight.current || finished.current) return;
     setShowConfirmSubmit(false);
     persist(true);
     pendingAttempt.current ??= crypto.randomUUID();
@@ -503,6 +544,7 @@ function ExamSession() {
           ticket: ticket.current,
           attemptId: pendingAttempt.current,
           examVersion:version.current,
+          attemptToken:attemptToken.current,
           studentName: user?.fullName || studentName.trim() || 'Học sinh',
           studentPhone: user?.phone || studentPhone.trim() || null,
           answers,
@@ -514,11 +556,12 @@ function ExamSession() {
       const submission: Submission | undefined = data.submission;
       if (!response.ok || !data.success || !submission?.id) {
         if (data.code === 'EXAM_VERSION_CHANGED') { setVersionConflict(true); timeoutSent.current = true; }
+        if(['EXAM_NOT_STARTED','EXAM_ENDED','EXAM_ATTEMPT_EXPIRED','EXAM_ATTEMPT_INVALID'].includes(data.code)){setDeadlineConflict(data.error||'Đã hết thời gian làm bài.');timeoutSent.current=true;}
         setSubmitError(true);
         return;
       }
       finished.current = true;
-      try { if (storageKey.current) sessionStorage.removeItem(storageKey.current); } catch {}
+      try { if (storageKey.current) sessionStorage.removeItem(storageKey.current); if(indexKey.current&&sessionStorage.getItem(indexKey.current)===storageKey.current)sessionStorage.removeItem(indexKey.current); } catch {}
       if (isPreview) {
         setHasStarted(false);
         setPreviewResult(submission);
@@ -533,12 +576,26 @@ function ExamSession() {
     }
   };
 
-  const downloadDraft = () => {
-    const blob = new Blob([JSON.stringify({examId:exam.id,examVersion:version.current,attemptId:pendingAttempt.current,answers},null,2)],{type:'application/json'});
-    const url = URL.createObjectURL(blob);
-    const anchor = document.createElement('a');
-    anchor.href = url; anchor.download = 'Zenox-bai-lam-chua-nop.json'; anchor.click();
-    setTimeout(() => URL.revokeObjectURL(url),1000);
+  const exportAnswers=(data:object)=>{
+    const blob=new Blob([JSON.stringify(data,null,2)],{type:'application/json'});
+    const url=URL.createObjectURL(blob);
+    const anchor=document.createElement('a');
+    anchor.href=url;anchor.download='Zenox-bai-lam-chua-nop.json';anchor.click();
+    setTimeout(()=>URL.revokeObjectURL(url),1000);
+  };
+  const downloadDraft = () => exportAnswers({examId:exam.id,examVersion:version.current,attemptId:pendingAttempt.current,answers});
+  const downloadSavedDraft=async()=>{
+    try{
+      const name=user?.fullName||studentName.trim();
+      if(!name){setAccessError('Nhập đúng họ tên đã dùng lúc làm bài để tìm bản nháp.');return;}
+      const identity=user?.id?'account:'+user.id:'guest:'+JSON.stringify([name,studentPhone.trim()]);
+      const key=sessionStorage.getItem(await draftIndexKey(examId,identity,isRetryParam));
+      const raw=key&&key.startsWith('zenox:attempt:1:')?sessionStorage.getItem(key):null;
+      if(!raw){setAccessError('Không tìm thấy bản nháp trong thẻ này.');return;}
+      const draft=JSON.parse(raw);
+      if(!draft||typeof draft.attemptId!=='string'||!draft.answers||typeof draft.answers!=='object')throw new Error();
+      exportAnswers({examId,examVersion:draft.examVersion,attemptId:draft.attemptId,answers:draft.answers});
+    }catch{setAccessError('Không đọc được bản nháp đã lưu.');}
   };
 
   const formatTimer = (seconds: number) => {
@@ -652,7 +709,7 @@ function ExamSession() {
 
           {/* Timing notice if set */}
           {(exam.settings?.startTime || exam.settings?.endTime) && (
-            <div className="mb-4 text-xs text-gray-500 flex items-center justify-center gap-3">
+            <div className="mb-4 text-xs text-gray-500 flex flex-wrap items-center justify-center gap-3">
               {exam.settings?.startTime && (
                 <span className="flex items-center gap-1">
                   <Calendar className="h-3.5 w-3.5 text-gray-400" />
@@ -751,8 +808,9 @@ function ExamSession() {
           )}
 
           {!isPreview && <p className="mb-4 rounded-xl bg-indigo-50 p-3 text-left text-xs leading-5 text-indigo-900">
-            Khi tải lại trong cùng thẻ, hãy vào lại bằng đúng thông tin ban đầu để tiếp tục. Thời gian vẫn chạy và bài hết giờ sẽ được gửi khi vào lại.
+            Khi tải lại trong cùng thẻ, hãy vào lại bằng đúng thông tin ban đầu để tiếp tục. Thời gian vẫn chạy; nếu đã hết hạn, hãy tải bản nháp và liên hệ giáo viên.
           </p>}
+          {scheduleBlocked && <p role="status" className="mb-4 rounded-xl bg-amber-50 p-3 text-sm text-amber-900">{scheduleBlocked==='EXAM_NOT_STARTED'?'Chưa đến giờ mở đề thi.':'Đã hết hạn nộp bài.'}</p>}
           {/* Access error message */}
           {accessError && (
             <div className="mb-4 rounded-xl bg-rose-50 p-3 text-xs font-semibold text-rose-700 border border-rose-200">
@@ -763,7 +821,7 @@ function ExamSession() {
           <div className="space-y-2">
             <button
               type="button"
-              disabled={checking || readyId !== examId || (locked && !passwordInput.trim())}
+              disabled={checking || readyId !== examId || Boolean(scheduleBlocked) || (locked && !passwordInput.trim())}
               onClick={handleStartExam}
               className="flex w-full items-center justify-center gap-2 rounded-xl bg-indigo-600 py-3 text-sm font-semibold text-white shadow-lg shadow-indigo-200 hover:bg-indigo-700 active:scale-95 transition"
             >
@@ -771,6 +829,8 @@ function ExamSession() {
               <ArrowRight className="h-4 w-4" />
             </button>
 
+            {scheduleBlocked && <button type="button" onClick={()=>window.location.reload()} className="w-full rounded-xl border border-gray-300 py-2.5 text-sm font-semibold">Kiểm tra lại giờ mở đề</button>}
+            {!isPreview && <button type="button" onClick={downloadSavedDraft} className="w-full rounded-xl border border-gray-300 py-2.5 text-sm font-semibold">Tải bản nháp đã lưu</button>}
             <Link
               href={`/exam/${exam.id}/print`}
               target="_blank"
@@ -805,8 +865,8 @@ function ExamSession() {
     <div className="zenox-workspace min-h-screen pb-16">
       {submitError && (
         <div role="alert" className="fixed inset-x-3 top-3 z-[70] mx-auto flex max-w-xl flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950 shadow-md">
-          <p>{versionConflict ? 'Phiên bản đề đã thay đổi. Bài chưa được nộp; hãy tải bản nháp và liên hệ giáo viên.' : 'Máy chủ chưa xác nhận nộp bài. Câu trả lời đang được giữ.'}</p>
-          {versionConflict ? (
+          <p>{versionConflict ? 'Phiên bản đề đã thay đổi. Bài chưa được nộp; hãy tải bản nháp và liên hệ giáo viên.' : deadlineConflict || 'Máy chủ chưa xác nhận nộp bài. Câu trả lời đang được giữ.'}</p>
+          {versionConflict || deadlineConflict ? (
             <button type="button" onClick={downloadDraft} className="zenox-primary rounded-lg px-3 py-2 font-semibold">Tải bản nháp</button>
           ) : (
             <button type="button" onClick={() => handleSubmitExam(isAutoSubmitting)} className="zenox-primary rounded-lg px-3 py-2 font-semibold">Thử nộp lại</button>

@@ -1,0 +1,25 @@
+import { NextRequest, NextResponse } from 'next/server';
+import { getAuthUser, isAdminOrOwner } from '@/server/authService';
+import { examService } from '@/server/examService';
+import { admits } from '@/server/examPin';
+import { examVersion } from '@/server/examVersion';
+import { ExamScheduleConflict, issueAttempt } from '@/server/examAttempt';
+
+export async function POST(req:NextRequest,{params}:{params:{id:string}}) {
+  const reply=(body:object,status=200)=>NextResponse.json(body,{status,headers:{'Cache-Control':'private, no-store'}});
+  try {
+    const body=await req.json();
+    if(!body||typeof body.attemptId!=='string'||! /^[a-f0-9-]{36}$/i.test(body.attemptId)||typeof body.examVersion!=='string'||! /^[a-f0-9]{64}$/.test(body.examVersion))return reply({success:false,error:'Lượt thi không hợp lệ.'},400);
+    const exam=await examService.getExam(params.id);
+    if(!exam)return reply({success:false,error:'Không tìm thấy đề thi.'},404);
+    const viewer=getAuthUser(req);
+    const manager=viewer&&(viewer.userId===exam.authorId||isAdminOrOwner(viewer));
+    if(!manager&&(exam.isPublic===false||(exam.settings?.password&&!await admits(exam.id,body.ticket))))return reply({success:false,error:'Vui lòng xác thực lại quyền vào thi.'},403);
+    if(body.examVersion!==examVersion(exam))return reply({success:false,code:'EXAM_VERSION_CHANGED',error:'Phiên bản đề đã thay đổi. Hãy tải lại trước khi làm bài.'},409);
+    const lease=issueAttempt({examId:exam.id,attemptId:body.attemptId,userId:viewer?.userId??null,examVersion:body.examVersion},exam.settings,exam.durationMinutes);
+    return reply({success:true,...lease});
+  } catch(error) {
+    if(error instanceof ExamScheduleConflict)return reply({success:false,code:error.code,error:error.message},409);
+    return reply({success:false,error:'Máy chủ chưa xác nhận bắt đầu bài thi.'},503);
+  }
+}
