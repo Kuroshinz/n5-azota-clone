@@ -8,6 +8,9 @@ import {
   getSubmissions as getLocalSubmissions
 } from '@/storage/examStorage';
 
+const privateHeaders={'Cache-Control':'private, no-store'};
+const healthUnavailable=()=>NextResponse.json({success:false,error:'Chưa xác nhận được dữ liệu từ PostgreSQL.',system:{databaseStatus:'unavailable'}},{status:503,headers:privateHeaders});
+
 export async function GET(req: NextRequest) {
   try {
     const auth = getAuthUser(req);
@@ -22,27 +25,16 @@ export async function GET(req: NextRequest) {
     let recentExams: any[] = [];
     let recentSubs: any[] = [];
 
+    if (!isDatabaseConfigured && process.env.NODE_ENV === 'production') return healthUnavailable();
     if (isDatabaseConfigured) {
-      try {
-        [usersCount, examsCount, submissionsCount, recentUsers, recentExams, recentSubs] = await Promise.all([
-          prisma.user.count(),
-          prisma.exam.count(),
-          prisma.submission.count(),
-          prisma.user.findMany({ take: 6, orderBy: { createdAt: 'desc' }, select: { id: true, fullName: true, role: true, createdAt: true } }),
-          prisma.exam.findMany({ take: 6, orderBy: { createdAt: 'desc' }, select: { id: true, title: true, createdAt: true } }),
-          prisma.submission.findMany({ take: 6, orderBy: { submittedAt: 'desc' }, select: { id: true, studentName: true, score: true, submittedAt: true } }),
-        ]);
-      } catch {
-        const u = getLocalUsers();
-        const e = listLocalExams();
-        const s = getLocalSubmissions();
-        usersCount = u.length;
-        examsCount = e.length;
-        submissionsCount = s.length;
-        recentUsers = u.slice(0, 6);
-        recentExams = e.slice(0, 6);
-        recentSubs = s.slice(0, 6);
-      }
+      [usersCount, examsCount, submissionsCount, recentUsers, recentExams, recentSubs] = await prisma.$transaction(async tx=>Promise.all([
+        tx.user.count(),
+        tx.exam.count(),
+        tx.submission.count(),
+        tx.user.findMany({ take: 6, orderBy: { createdAt: 'desc' }, select: { id: true, fullName: true, role: true, createdAt: true } }),
+        tx.exam.findMany({ take: 6, orderBy: { createdAt: 'desc' }, select: { id: true, title: true, createdAt: true } }),
+        tx.submission.findMany({ take: 6, orderBy: { submittedAt: 'desc' }, select: { id: true, studentName: true, score: true, submittedAt: true } }),
+      ]),{isolationLevel:Prisma.TransactionIsolationLevel.RepeatableRead});
     } else {
       const u = getLocalUsers();
       const e = listLocalExams();
@@ -97,12 +89,12 @@ export async function GET(req: NextRequest) {
       success: true,
       system: {
         databaseConfigured: isDatabaseConfigured,
+        databaseStatus: isDatabaseConfigured ? 'confirmed' : 'local-demo',
         databaseType: isDatabaseConfigured ? 'PostgreSQL' : 'In-Memory (Local Dev)',
         nodeVersion: process.version,
         uptimeSeconds: Math.floor(process.uptime()),
         serverTime: new Date().toISOString(),
         memoryUsageMB: Math.round(process.memoryUsage().heapUsed / 1024 / 1024),
-        zeroDataLeakActive: true,
       },
       counts: {
         users: usersCount,
@@ -110,9 +102,9 @@ export async function GET(req: NextRequest) {
         submissions: submissionsCount,
       },
       activityLogs: activities.slice(0, 15),
-    });
-  } catch (err: any) {
-    return NextResponse.json({ success: false, error: err.message }, { status: 500 });
+    },{headers:privateHeaders});
+  } catch {
+    return healthUnavailable();
   }
 }
 
@@ -158,13 +150,9 @@ export async function POST(req: NextRequest) {
       }, { status: 409 });
     }
 
-    // 3. Action: Clear Cache
+    // The legacy action performed no cache invalidation. Never report fake success.
     if (body.action === 'clear_cache') {
-      return NextResponse.json({
-        success: true,
-        message: 'Đã làm mới toàn bộ bộ nhớ đệm hệ thống thành công!',
-        clearedAt: new Date().toISOString(),
-      });
+      return NextResponse.json({success:false,error:'Không hỗ trợ xóa cache toàn hệ thống. Hãy tải lại thông tin hệ thống.'},{status:409,headers:privateHeaders});
     }
 
     // Legacy callers used an empty body; new callers explicitly request export.
