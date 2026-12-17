@@ -213,7 +213,7 @@ export const QuestionEditorCard: React.FC<QuestionEditorCardProps> = ({
     >
       {/* Top Bar */}
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3 border-b border-gray-100 pb-3">
-        <div className="flex items-center gap-2">
+        <div className="flex min-w-0 max-w-full flex-wrap items-center gap-2">
           {/* Drag Handle */}
           <div
             className="flex h-7 w-7 items-center justify-center rounded-lg text-gray-400 hover:bg-gray-100 hover:text-indigo-600 cursor-grab active:cursor-grabbing transition"
@@ -252,11 +252,11 @@ export const QuestionEditorCard: React.FC<QuestionEditorCardProps> = ({
           </span>
 
           {/* Type Selector Dropdown */}
-          <div className="relative">
+          <div className="relative min-w-0 max-w-full">
             <select
               value={qType}
               onChange={(e) => handleTypeChange(e.target.value as any)}
-              className="appearance-none rounded-lg border border-gray-200 bg-slate-50 py-1 pl-2.5 pr-7 text-xs font-semibold text-gray-700 hover:bg-slate-100 focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500 cursor-pointer"
+              className="max-w-full appearance-none rounded-lg border border-gray-200 bg-slate-50 py-1 pl-2.5 pr-7 text-xs font-semibold text-gray-700 hover:bg-slate-100 focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500 cursor-pointer"
             >
               <option value="multiple_choice">Dạng 1: Trắc nghiệm (A, B, C, D)</option>
               <option value="true_false">Dạng 2: Đúng / Sai (a, b, c, d)</option>
@@ -266,7 +266,7 @@ export const QuestionEditorCard: React.FC<QuestionEditorCardProps> = ({
           </div>
         </div>
 
-        <div className="flex items-center gap-3">
+        <div className="flex min-w-0 max-w-full flex-wrap items-center gap-3">
           {/* Score Input */}
           <div className="flex items-center gap-1.5 text-xs text-gray-600">
             <span className="font-medium">Điểm:</span>

@@ -1,6 +1,7 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
+import { examScheduleError, fromLocalDateTime, toLocalDateTime } from '../utils/examSettings';
 import { ExamSettings, DEFAULT_EXAM_SETTINGS } from '../types/exam';
 import {
   Settings,
@@ -13,13 +14,14 @@ import {
   AlertTriangle,
   X,
   Check,
+  Loader2,
 } from 'lucide-react';
 
 interface ExamSettingsModalProps {
   isOpen: boolean;
   onClose: () => void;
   settings: ExamSettings;
-  onSaveSettings: (newSettings: ExamSettings) => void;
+  onSaveSettings: (newSettings: ExamSettings) => void | Promise<void>;
 }
 
 export const ExamSettingsModal: React.FC<ExamSettingsModalProps> = ({
@@ -30,22 +32,41 @@ export const ExamSettingsModal: React.FC<ExamSettingsModalProps> = ({
 }) => {
   const [localSettings, setLocalSettings] = useState<ExamSettings & {removePin?:boolean}>(settings);
 
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
+  const pending = useRef(false);
   useEffect(() => {
-    setLocalSettings(settings || DEFAULT_EXAM_SETTINGS);
+    if (isOpen) {
+      setLocalSettings(settings || DEFAULT_EXAM_SETTINGS);
+      setError('');
+    }
   }, [settings, isOpen]);
 
   if (!isOpen) return null;
 
-  const handleSave = () => {
-    onSaveSettings(localSettings);
-    onClose();
+  const handleSave = async () => {
+    if (pending.current) return;
+    const issue = examScheduleError(localSettings);
+    if (issue) { setError(issue); return; }
+    pending.current = true;
+    setSaving(true);
+    setError('');
+    try {
+      await onSaveSettings(localSettings);
+      onClose();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Chưa xác nhận được cấu hình. Vui lòng thử lại.');
+    } finally {
+      pending.current = false;
+      setSaving(false);
+    }
   };
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm animate-in fade-in duration-200">
-      <div className="relative flex max-h-[90vh] w-full max-w-2xl flex-col rounded-2xl bg-white shadow-2xl">
+      <div role="dialog" aria-modal="true" aria-label="Cấu hình đề thi" className="relative flex max-h-[90vh] w-full max-w-2xl flex-col rounded-2xl bg-white shadow-2xl">
         {/* Header */}
-        <div className="flex items-center justify-between border-b border-gray-100 px-6 py-4">
+        <div className="flex items-center justify-between gap-2 border-b border-gray-100 px-4 py-4 sm:px-6">
           <div className="flex items-center gap-2.5">
             <div className="rounded-xl bg-indigo-50 p-2 text-indigo-600">
               <Settings className="h-5 w-5" />
@@ -58,6 +79,7 @@ export const ExamSettingsModal: React.FC<ExamSettingsModalProps> = ({
           <button
             type="button"
             onClick={onClose}
+            disabled={saving}
             className="rounded-lg p-1.5 text-gray-400 hover:bg-gray-100 hover:text-gray-600 transition"
           >
             <X className="h-5 w-5" />
@@ -65,7 +87,7 @@ export const ExamSettingsModal: React.FC<ExamSettingsModalProps> = ({
         </div>
 
         {/* Body content */}
-        <div className="flex-1 overflow-y-auto p-6 space-y-6">
+        <fieldset disabled={saving} className="min-h-0 min-w-0 flex-1 overflow-y-auto p-4 sm:p-6 space-y-6">
           {/* Section 1: Practice vs Proctoring mode toggle */}
           <div>
             <label className="block text-xs font-bold uppercase tracking-wider text-gray-500 mb-2">
@@ -133,7 +155,7 @@ export const ExamSettingsModal: React.FC<ExamSettingsModalProps> = ({
                 <AlertTriangle className="h-4 w-4 text-amber-500" />
                 Cấu hình Cưỡng chế Thu bài khi Gian lận
               </div>
-              <div className="flex items-center justify-between">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
                   <span className="text-sm font-medium text-gray-800">Giới hạn vi phạm cho phép</span>
                   <p className="text-xs text-gray-500">Tự động nộp bài khi học sinh chuyển tab/thoát toàn màn hình quá mức</p>
@@ -177,6 +199,7 @@ export const ExamSettingsModal: React.FC<ExamSettingsModalProps> = ({
                 <input type="checkbox" checked={!!localSettings.removePin} onChange={e => setLocalSettings({...localSettings,password:'',removePin:e.target.checked})}/> Bỏ PIN khi lưu đề
               </label>}
               {/* Timing */}
+              <p className="text-xs text-gray-500">Giờ theo múi giờ trên thiết bị của bạn.</p>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2">
                 <div>
                   <label className="flex items-center gap-1.5 text-xs font-semibold text-gray-700 mb-1">
@@ -185,14 +208,15 @@ export const ExamSettingsModal: React.FC<ExamSettingsModalProps> = ({
                   </label>
                   <input
                     type="datetime-local"
-                    value={localSettings.startTime ? localSettings.startTime.slice(0, 16) : ''}
+                    aria-label="Bắt đầu mở đề"
+                    value={toLocalDateTime(localSettings.startTime)}
                     onChange={(e) =>
                       setLocalSettings({
                         ...localSettings,
-                        startTime: e.target.value ? new Date(e.target.value).toISOString() : undefined,
+                        startTime: fromLocalDateTime(e.target.value),
                       })
                     }
-                    className="w-full rounded-lg border border-gray-300 bg-white px-3 py-1.5 text-xs text-gray-800 focus:border-indigo-500 focus:outline-none"
+                    className="min-w-0 w-full rounded-lg border border-gray-300 bg-white px-3 py-1.5 text-xs text-gray-800 focus:border-indigo-500 focus:outline-none"
                   />
                 </div>
                 <div>
@@ -202,14 +226,15 @@ export const ExamSettingsModal: React.FC<ExamSettingsModalProps> = ({
                   </label>
                   <input
                     type="datetime-local"
-                    value={localSettings.endTime ? localSettings.endTime.slice(0, 16) : ''}
+                    aria-label="Hạn chót nộp bài"
+                    value={toLocalDateTime(localSettings.endTime)}
                     onChange={(e) =>
                       setLocalSettings({
                         ...localSettings,
-                        endTime: e.target.value ? new Date(e.target.value).toISOString() : undefined,
+                        endTime: fromLocalDateTime(e.target.value),
                       })
                     }
-                    className="w-full rounded-lg border border-gray-300 bg-white px-3 py-1.5 text-xs text-gray-800 focus:border-indigo-500 focus:outline-none"
+                    className="min-w-0 w-full rounded-lg border border-gray-300 bg-white px-3 py-1.5 text-xs text-gray-800 focus:border-indigo-500 focus:outline-none"
                   />
                 </div>
               </div>
@@ -296,6 +321,9 @@ export const ExamSettingsModal: React.FC<ExamSettingsModalProps> = ({
               </button>
             </div>
           </div>
+        </fieldset>
+        <div className="px-4 sm:px-6" aria-live="polite">
+          {error && <p role="alert" className="mb-2 rounded-lg bg-rose-50 p-3 text-xs font-medium text-rose-800">{error}</p>}
         </div>
 
         {/* Footer */}
@@ -303,6 +331,7 @@ export const ExamSettingsModal: React.FC<ExamSettingsModalProps> = ({
           <button
             type="button"
             onClick={onClose}
+            disabled={saving}
             className="rounded-lg px-4 py-2 text-sm font-medium text-gray-600 hover:bg-gray-200 transition"
           >
             Hủy
@@ -310,10 +339,11 @@ export const ExamSettingsModal: React.FC<ExamSettingsModalProps> = ({
           <button
             type="button"
             onClick={handleSave}
-            className="flex items-center gap-1.5 rounded-lg bg-indigo-600 px-5 py-2 text-sm font-semibold text-white shadow-sm hover:bg-indigo-700 transition"
+            disabled={saving}
+            className="disabled:opacity-50 flex items-center gap-1.5 rounded-lg bg-indigo-600 px-5 py-2 text-sm font-semibold text-white shadow-sm hover:bg-indigo-700 transition"
           >
-            <Check className="h-4 w-4" />
-            Lưu cấu hình
+            {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Check className="h-4 w-4" />}
+            {saving ? 'Đang lưu…' : 'Lưu cấu hình'}
           </button>
         </div>
       </div>

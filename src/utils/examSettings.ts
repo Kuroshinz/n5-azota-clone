@@ -78,3 +78,33 @@ export function shuffleExamQuestions(
 
   return result;
 }
+
+/** Convert stored UTC instants to the wall-clock value expected by datetime-local. */
+export function toLocalDateTime(value?: string): string {
+  if (!value) return '';
+  const date = new Date(value);
+  if (!Number.isFinite(date.getTime())) return '';
+  const local = new Date(date.getTime() - date.getTimezoneOffset() * 60000);
+  return local.toISOString().slice(0, 16);
+}
+
+/** Return undefined for a cleared input, and preserve the timezone in saved instants. */
+export function fromLocalDateTime(value: string): string | undefined {
+  if (!value) return undefined;
+  const date = new Date(value);
+  if (!Number.isFinite(date.getTime())) return value;
+  return date.toISOString();
+}
+
+/** Validate optional time bounds on both client and server before saving configuration. */
+export function examScheduleError(settings: unknown): string | null {
+  if (settings === undefined) return null;
+  if (!settings || typeof settings !== 'object' || Array.isArray(settings)) return 'Cấu hình đề thi không hợp lệ.';
+  const { startTime, endTime } = settings as Record<string, unknown>;
+  const valid = (value: unknown) => value === undefined || value === '' ||
+    (typeof value === 'string' && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,3})?)?(?:Z|[+-]\d{2}:\d{2})$/.test(value) && Number.isFinite(Date.parse(value)));
+  if (!valid(startTime) || !valid(endTime)) return 'Giờ mở đề hoặc hạn nộp không hợp lệ.';
+  if (typeof startTime === 'string' && startTime && typeof endTime === 'string' && endTime &&
+      Date.parse(endTime) <= Date.parse(startTime)) return 'Hạn chót nộp bài phải sau thời gian mở đề.';
+  return null;
+}

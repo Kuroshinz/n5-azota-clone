@@ -1,3 +1,4 @@
+import { examScheduleError } from '@/utils/examSettings';
 import { isDeepStrictEqual } from 'node:util';
 import { NextRequest, NextResponse } from 'next/server';
 import { examService } from '@/server/examService';
@@ -52,6 +53,8 @@ export async function POST(request: NextRequest) {
     const publishing = body.publish === true;
 
     if (body.rawText && !publishing) {
+      const scheduleIssue = examScheduleError(body.settings);
+      if (scheduleIssue) return NextResponse.json({ success: false, error: scheduleIssue }, { status: 400 });
       const exam = await examService.createExamFromText(body.rawText, {
         title: body.title,
         durationMinutes: body.durationMinutes ? Number(body.durationMinutes) : 45,
@@ -65,6 +68,8 @@ export async function POST(request: NextRequest) {
     const targetExam = body.exam || (body.id && body.title && body.questions ? body : null);
 
     if (targetExam) {
+      const scheduleIssue = examScheduleError(targetExam.settings);
+      if (scheduleIssue) return NextResponse.json({ success: false, error: scheduleIssue }, { status: 400 });
       if (publishing) {
         try {
           if (typeof targetExam.id !== 'string' || !targetExam.id ||

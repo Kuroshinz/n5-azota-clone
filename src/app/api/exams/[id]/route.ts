@@ -1,3 +1,4 @@
+import { examScheduleError } from '@/utils/examSettings';
 import { isDeepStrictEqual } from 'node:util';
 import { validExamQuestionSet } from '@/utils/examReview';
 import { admits } from '@/server/examPin';
@@ -111,6 +112,8 @@ export async function PUT(
         body.settings !== undefined && (!body.settings || typeof body.settings !== 'object' || Array.isArray(body.settings))) {
       return NextResponse.json({ success: false, error: 'Kiểm tra tên đề, thời gian và cấu hình.' }, { status: 400 });
     }
+    const scheduleIssue = examScheduleError(body.settings);
+    if (scheduleIssue) return NextResponse.json({ success: false, error: scheduleIssue }, { status: 400 });
     const questionsChanged = body.questions !== undefined && !isDeepStrictEqual(body.questions, JSON.parse(JSON.stringify(existing.questions)));
     if (questionsChanged && !validExamQuestionSet(body.questions)) {
       return NextResponse.json({ success: false, error: 'Kiểm tra nội dung, mã câu hỏi, điểm và đáp án trước khi lưu.' }, { status: 400 });

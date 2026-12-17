@@ -4,7 +4,7 @@ import { examCode, examSharePath } from '@/utils/examCode';
 
 import React, { useState, useEffect, useMemo } from 'react';
 import Link from 'next/link';
-import { Exam, Submission } from '../../../types/exam';
+import { Exam, Submission, ExamSettings, DEFAULT_EXAM_SETTINGS } from '../../../types/exam';
 import { periods, periodOf, nextEvent, type Period } from '@/utils/examSchedule';
 import { getSubmissions } from '../../../storage/examStorage';
 import { ShareExamModal } from '../../../components/ShareExamModal';
@@ -149,23 +149,26 @@ export default function TeacherExamsPage() {
     }
   };
 
-  const handleSaveSettings = async (updatedSettings: any) => {
-    if (!selectedSettingsExam) return;
+  const handleSaveSettings = async (updatedSettings: ExamSettings) => {
+    if (!selectedSettingsExam) throw new Error('Không tìm thấy đề cần lưu.');
+    const id = selectedSettingsExam.id;
+    let res: Response;
     try {
-      const res = await fetch(`/api/exams/${selectedSettingsExam.id}`, {
+      res = await fetch(`/api/exams/${id}`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ settings: updatedSettings }),
       });
-      const data = await res.json();
-      if (data.success && data.exam) {
-        setExams(prev => prev.map(e => e.id === data.exam.id ? { ...e, settings: data.exam.settings } : e));
-      }
-    } catch (e) {
-      console.error('Failed to update exam settings', e);
-    } finally {
-      setSelectedSettingsExam(null);
+    } catch {
+      throw new Error('Mất kết nối. Cấu hình chưa được xác nhận, hãy thử lại.');
     }
+    const data = await res.json().catch(() => null);
+    if (!res.ok || data?.success !== true || data.exam?.id !== id || !data.exam.settings) {
+      throw new Error('Máy chủ chưa xác nhận lưu cấu hình. Hãy thử lại.');
+    }
+    setExams(prev => prev.map(e => e.id === id ? { ...e, settings: data.exam.settings } : e));
+    setToastMessage('Đã lưu cấu hình đề thi.');
+    setTimeout(() => setToastMessage(null), 5000);
   };
 
   const matching = useMemo(() => {
@@ -215,6 +218,7 @@ export default function TeacherExamsPage() {
           </div>
         </div>
 
+        {toastMessage && <p role="status" className="rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-sm font-medium text-emerald-900">{toastMessage}</p>}
         <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
           {(Object.keys(periods) as Period[]).map(key => (
             <button key={key} aria-pressed={key === period} onClick={() => setPeriod(key)}
@@ -523,13 +527,7 @@ export default function TeacherExamsPage() {
         <ExamSettingsModal
           isOpen={true}
           onClose={() => setSelectedSettingsExam(null)}
-          settings={selectedSettingsExam.settings || {
-            shuffleQuestions: false,
-            shuffleOptions: false,
-            enableProctoring: false,
-            maxViolations: 3,
-            showResultAfterSubmit: 'score_and_answers',
-          }}
+          settings={selectedSettingsExam.settings || DEFAULT_EXAM_SETTINGS}
           onSaveSettings={handleSaveSettings}
         />
       )}

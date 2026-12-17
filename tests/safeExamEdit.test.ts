@@ -6,7 +6,7 @@ import { examService } from '../src/server/examService';
 import { authService } from '../src/server/authService';
 import { parseExamText } from '../src/parser/examParser';
 import { prisma } from '../src/server/prisma';
-import type { Exam } from '../src/types/exam';
+import { DEFAULT_EXAM_SETTINGS, type Exam } from '../src/types/exam';
 
 const authorId = 'qa-edit-author';
 const token = authService.createToken({userId: authorId, role:'TEACHER', fullName:'QA'});
@@ -34,6 +34,14 @@ describe('Safe teacher exam edits', () => {
       expect((await examService.getExam(exam.id))?.questions).toEqual(exam.questions);
     }
     expect((await update({durationMinutes:301})).status).toBe(400);
+  });
+  it('rejects invalid schedules on update and publish, without modifying a previously saved schedule', async () => {
+    const settings = {...DEFAULT_EXAM_SETTINGS, startTime:'2026-12-17T07:30:00Z', endTime:'2026-12-17T08:30:00Z'};
+    expect((await update({settings})).status).toBe(200);
+    const reversed = {...settings, endTime:'2026-12-17T07:00:00Z'};
+    expect((await update({settings:reversed})).status).toBe(400);
+    expect((await POST(request({exam:{...exam,settings:reversed},publish:true},'POST'))).status).toBe(400);
+    expect((await examService.getExam(exam.id))?.settings).toMatchObject(settings);
   });
   it('derives total from actual questions rather than client metadata and preserves immutable metadata', async () => {
     const response = await update({title:'  Đề sửa  ', questions:[...exam.questions,{...exam.questions[0],id:7}],totalQuestions:99,authorId:'other',createdAt:'wrong',id:'other'});
