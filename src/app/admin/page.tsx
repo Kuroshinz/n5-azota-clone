@@ -398,7 +398,7 @@ export default function AdminDashboardPage() {
 
   // User Actions: Delete User
   const handleDeleteUser = async (userId: string, name: string) => {
-    if (!window.confirm(`Bạn có chắc chắn muốn xóa tài khoản "${name}"? Thao tác này không thể hoàn tác!`)) return;
+    if (!window.confirm(`Bạn có chắc chắn muốn xóa tài khoản "${name}"? Chỉ xóa nếu tài khoản chưa có đề hoặc bài nộp. Thao tác không thể hoàn tác!`)) return;
     try {
       const res = await fetch(`/api/admin/users?userId=${userId}`, { method: 'DELETE' });
       const data = await res.json();
@@ -720,7 +720,7 @@ export default function AdminDashboardPage() {
 
   const handleBulkUserDelete = async () => {
     if (selectedUserIds.size === 0) return;
-    if (!confirm(`Bạn có chắc chắn muốn xóa ${selectedUserIds.size} người dùng đã chọn?`)) return;
+    if (!confirm(`Chỉ xóa khi tất cả ${selectedUserIds.size} tài khoản đã chọn chưa có đề hoặc bài nộp. Bạn có chắc chắn?`)) return;
     try {
       const res = await fetch('/api/admin/users', {
         method: 'POST',
@@ -952,7 +952,7 @@ export default function AdminDashboardPage() {
 
       {/* Toast Alert */}
       {feedback && (
-        <div className="fixed top-20 right-6 z-50 animate-in fade-in slide-in-from-top-4">
+        <div className="fixed top-20 left-3 right-3 sm:left-auto sm:right-6 sm:max-w-md z-50 animate-in fade-in slide-in-from-top-4">
           <div className={`rounded-xl px-4 py-2.5 text-xs font-bold text-white shadow-xl ${
             feedback.type === 'success' ? 'bg-emerald-600' : 'bg-rose-600'
           }`}>
@@ -1286,6 +1286,10 @@ export default function AdminDashboardPage() {
               </button>
             </div>
 
+            <p className="rounded-xl bg-amber-50 px-3 py-2 text-xs text-amber-900">
+              Chỉ xóa tài khoản chưa tạo đề và chưa nộp bài. Nếu danh sách có tài khoản được bảo vệ, không tài khoản nào bị xóa.
+            </p>
+
             {/* Bulk Actions Banner for Users */}
             {selectedUserIds.size > 0 && (
               <div className="flex flex-wrap items-center justify-between gap-3 bg-purple-50 border border-purple-200 rounded-xl px-4 py-2.5 text-xs text-purple-900 animate-in fade-in">
@@ -1456,8 +1460,8 @@ export default function AdminDashboardPage() {
                     selectedUserIds.has(u.id) ? 'border-purple-500 ring-1 ring-purple-400 bg-purple-50/20' : 'border-gray-200'
                   }`}
                 >
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="flex items-center gap-2.5">
+                  <div className="flex flex-wrap items-start justify-between gap-2">
+                    <div className="flex min-w-0 flex-1 items-center gap-2.5">
                       <input
                         type="checkbox"
                         checked={selectedUserIds.has(u.id)}
@@ -1467,14 +1471,14 @@ export default function AdminDashboardPage() {
                       <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-purple-100 text-purple-700 font-bold text-sm uppercase shrink-0">
                         {u.fullName?.charAt(0) || 'U'}
                       </div>
-                      <div className="min-w-0">
+                      <div className="min-w-0 flex-1">
                         <div className="flex items-center gap-1.5 flex-wrap">
-                          <span className="font-bold text-gray-900 text-sm truncate">{u.fullName}</span>
+                          <span className="font-bold text-gray-900 text-sm break-words min-w-0">{u.fullName}</span>
                           {u.id === 'admin-master-root' && (
                             <span className="text-[9px] bg-amber-100 text-amber-800 font-bold px-1.5 py-0.2 rounded">Master</span>
                           )}
                         </div>
-                        <div className="text-xs text-gray-500 font-mono mt-0.5">{u.phone}</div>
+                        <div className="text-xs text-gray-500 font-mono mt-0.5 break-all">{u.phone}</div>
                       </div>
                     </div>
 

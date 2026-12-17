@@ -1,12 +1,20 @@
+import { AccountDeletionConflict, deleteUnusedAccounts } from '@/server/accountDeletion';
 import { authErrorResponse } from '@/server/authErrors';
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma, isDatabaseConfigured } from '@/server/prisma';
 import { passwordIsSupported } from '@/server/recoveryCodes';
-import { getAuthUser, getLocalUsers, updateLocalUserRole, deleteLocalUser, isAdminOrOwner, isOwner, isSovereignOwnerPhone, authService, SUPER_ADMIN_CONFIG, resolveEffectiveRole } from '@/server/authService';
+import { getAuthUser, getLocalUsers, updateLocalUserRole, isAdminOrOwner, isOwner, isSovereignOwnerPhone, authService, SUPER_ADMIN_CONFIG, resolveEffectiveRole } from '@/server/authService';
 
 async function verifiedManager(req: NextRequest) {
   const user = await getAuthUser(req);
   return isAdminOrOwner(user) ? user : null;
+}
+
+function accountDeleteFailure(error: unknown) {
+  if (error instanceof AccountDeletionConflict) {
+    return NextResponse.json({success:false,code:error.code,error:error.message},{status:error.status});
+  }
+  return NextResponse.json({success:false,error:'Chưa xác nhận được thao tác xóa tài khoản. Tải lại danh sách để kiểm tra.'},{status:503});
 }
 
 function normalizeAdminUser<T extends { phone: string; role: string }>(user: T) {
@@ -191,30 +199,15 @@ export async function DELETE(req: NextRequest) {
       );
     }
 
-    const targetDeleteUser = await authService.getUserById(userId);
-    if (!targetDeleteUser) return NextResponse.json({ success: false, error: 'Không tìm thấy tài khoản' }, { status: 404 });
-    if (isAdminOrOwner(targetDeleteUser) && !isOwner(auth)) {
-      return NextResponse.json({ success: false, error: 'Chỉ Chủ sở hữu (OWNER) được quản lý tài khoản quản trị' }, { status: 403 });
-    }
-    if (userId === auth?.userId || userId === 'admin-master-root' || (targetDeleteUser && isOwner(targetDeleteUser))) {
-      return NextResponse.json(
-        { success: false, error: 'Không thể xóa tài khoản Chủ sở hữu (OWNER)' },
-        { status: 400 }
-      );
-    }
-
     if (!isDatabaseConfigured) {
-      deleteLocalUser(userId);
-      return NextResponse.json({ success: true, message: 'Đã xóa người dùng thành công' });
+      return NextResponse.json({ success: false, error: 'Cần kết nối PostgreSQL để kiểm tra liên kết dữ liệu trước khi xóa.' }, { status: 503 });
     }
 
     try {
-      await prisma.user.delete({
-        where: { id: userId }
-      });
-      return NextResponse.json({ success: true, message: 'Đã xóa người dùng thành công' });
-    } catch {
-      return NextResponse.json({ success: false, error: 'Chưa xóa được tài khoản trong cơ sở dữ liệu' }, { status: 503 });
+      const count = await deleteUnusedAccounts(auth!.userId, [userId]);
+      return NextResponse.json({ success: true, count, message: 'Đã xóa người dùng thành công' });
+    } catch (error) {
+      return accountDeleteFailure(error);
     }
   } catch (err: any) {
     const authFailure = authErrorResponse(err);
@@ -259,25 +252,19 @@ export async function POST(req: NextRequest) {
 
     if (body.action === 'bulk_delete') {
       const { userIds } = body;
-      if (!Array.isArray(userIds) || userIds.length === 0) {
-        return NextResponse.json({ success: false, error: 'Thiếu danh sách userIds' }, { status: 400 });
+      if (!Array.isArray(userIds) || userIds.length === 0 || userIds.length > 500 ||
+          userIds.some(id => typeof id !== 'string' || !id.trim() || id.length > 128)) {
+        return NextResponse.json({ success: false, error: 'Danh sách tài khoản không hợp lệ (tối đa 500 tài khoản).' }, { status: 400 });
       }
-      let count = 0;
-      for (const uid of new Set(userIds)) {
-        if (typeof uid !== 'string' || uid === auth?.userId) continue;
-        const target = await authService.getUserById(uid);
-        if (target && !isOwner(target) && (!isAdminOrOwner(target) || isOwner(auth))) {
-          try {
-            if (isDatabaseConfigured) {
-              await prisma.user.delete({ where: { id: uid } });
-            } else {
-              deleteLocalUser(uid);
-            }
-            count++;
-          } catch {}
-        }
+      if (!isDatabaseConfigured) {
+        return NextResponse.json({ success: false, error: 'Cần kết nối PostgreSQL để kiểm tra liên kết dữ liệu trước khi xóa.' }, { status: 503 });
       }
-      return NextResponse.json({ success: true, message: `Đã xóa thành công ${count} người dùng` });
+      try {
+        const count = await deleteUnusedAccounts(auth!.userId, userIds);
+        return NextResponse.json({ success: true, count, message: `Đã xóa thành công ${count} người dùng` });
+      } catch (error) {
+        return accountDeleteFailure(error);
+      }
     }
 
     if (body.action === 'bulk_role') {

@@ -1,0 +1,44 @@
+import { Prisma } from '@prisma/client';
+import { isAdminOrOwner, isOwner } from './authService';
+import { prisma } from './prisma';
+
+export const accountDeletionBlocked = 'Không thể xóa tài khoản đã tạo đề hoặc có bài nộp. Giữ lại tài khoản để bảo toàn lịch sử và quyền xem kết quả.';
+
+export class AccountDeletionConflict extends Error {
+  constructor(public status: 403 | 404 | 409, public code: string, message: string) {
+    super(message);
+  }
+}
+
+type Account = { id: string; role: string; phone: string };
+
+// Lock the acting account and every target in a stable order. FK inserts
+// take a conflicting key-share lock on users, so counts after locking are
+// authoritative even when a submission or exam was created concurrently.
+export async function deleteUnusedAccounts(actorId: string, ids: string[]): Promise<number> {
+  const targets = [...new Set(ids)].sort();
+  const lockIds = [...new Set([actorId, ...targets])].sort();
+  return prisma.$transaction(async tx => {
+    const rows = await tx.$queryRaw<Account[]>(
+      Prisma.sql`SELECT id, role, phone FROM users WHERE id IN (${Prisma.join(lockIds)}) ORDER BY id FOR UPDATE`
+    );
+    const actor = rows.find(row => row.id === actorId);
+    if (!actor || !isAdminOrOwner(actor)) {
+      throw new AccountDeletionConflict(403, 'USER_DELETE_FORBIDDEN', 'Bạn không có quyền xóa tài khoản.');
+    }
+    const selected = targets.map(id => rows.find(row => row.id === id));
+    if (selected.some(row => !row)) {
+      throw new AccountDeletionConflict(404, 'USER_NOT_FOUND', 'Có tài khoản không còn tồn tại. Tải lại danh sách; chưa xóa tài khoản nào.');
+    }
+    if (selected.some(row => row!.id === actorId || isOwner(row) || (isAdminOrOwner(row) && !isOwner(actor)))) {
+      throw new AccountDeletionConflict(403, 'USER_DELETE_FORBIDDEN', 'Danh sách chứa tài khoản được bảo vệ. Chưa xóa tài khoản nào.');
+    }
+    const examCount = await tx.exam.count({where:{authorId:{in:targets}}});
+    const submissionCount = await tx.submission.count({where:{userId:{in:targets}}});
+    if (examCount || submissionCount) {
+      throw new AccountDeletionConflict(409, 'USER_HAS_RECORDS', accountDeletionBlocked);
+    }
+    const result = await tx.user.deleteMany({where:{id:{in:targets}}});
+    return result.count;
+  }, {isolationLevel:Prisma.TransactionIsolationLevel.ReadCommitted});
+}
