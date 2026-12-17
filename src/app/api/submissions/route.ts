@@ -1,6 +1,6 @@
 import { ExamScheduleConflict } from '@/server/examAttempt';
 import { ExamVersionChanged, examVersion } from '@/server/examVersion';
-import { admits } from '@/server/examPin';
+import { admits, ExamAccessChanged } from '@/server/examPin';
 import { NextRequest, NextResponse } from 'next/server';
 import { examService } from '@/server/examService';
 import { managesExam, studentResult, privateResultHeaders } from '@/server/resultPolicy';
@@ -65,7 +65,7 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({success:false,error:'Chỉ người tạo đề hoặc quản trị viên được làm thử.'},{status:403});
     }
     if (!manager && (paper.isPublic === false || (paper.settings?.password && !await admits(paper.id,body.ticket)))) {
-      return NextResponse.json({success:false,error:'Vui lòng xác thực lại quyền vào thi.'},{status:403});
+      throw new ExamAccessChanged();
     }
 
     if (body.examVersion !== undefined && (typeof body.examVersion !== 'string' || !/^[a-f0-9]{64}$/.test(body.examVersion))) {
@@ -110,9 +110,10 @@ export async function POST(request: NextRequest) {
       studentPhone,
       answers: body.answers,
       proctoringReport: body.proctoringReport,
-    }, { durable: true, receivedAt });
+    }, { durable: true, receivedAt, access:{manager:Boolean(currentUser&&isAdminOrOwner(currentUser)),ticket:body.ticket} });
     return NextResponse.json({ success: true, submission: studentResult(submission, await examService.getExam(body.examId), currentUser) }, { headers: privateResultHeaders });
   } catch (error) {
+    if(error instanceof ExamAccessChanged)return NextResponse.json({success:false,code:error.code,error:error.message},{status:403,headers:privateResultHeaders});
     if(error instanceof ExamScheduleConflict)return NextResponse.json({success:false,code:error.code,error:error.message},{status:409,headers:privateResultHeaders});
     if (error instanceof ExamVersionChanged) return NextResponse.json({success:false,code:'EXAM_VERSION_CHANGED',error:error.message},{status:409,headers:privateResultHeaders});
     return NextResponse.json({

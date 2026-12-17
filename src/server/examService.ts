@@ -1,4 +1,4 @@
-import { protect, visibleSettings, migratePin, storeLocalPin } from './examPin';
+import { protect, visibleSettings, migratePin, storeLocalPin, permitsStoredPin, ExamAccessChanged } from './examPin';
 import { Exam, OptionKey, StudentAnswerValue, Submission, DEFAULT_EXAM_SETTINGS, ExamSettings } from '../types/exam';
 import { ProctoringReport } from '../types/proctoring';
 import { parseExamText } from '../parser/examParser';
@@ -253,13 +253,17 @@ export class ExamService {
     return isDatabaseConfigured || deleted;
   }
 
-  public async submitExam(params: SubmitExamParams, { durable = false, receivedAt = Date.now() } = {}): Promise<Submission> {
+  public async submitExam(params: SubmitExamParams, { durable = false, receivedAt = Date.now(), access }: {durable?:boolean;receivedAt?:number;access?:{manager:boolean;ticket?:unknown}} = {}): Promise<Submission> {
     if (durable && !isDatabaseConfigured && process.env.NODE_ENV === 'production') {
       throw new Error('PostgreSQL is required to submit an exam');
     }
     const submissionId = params.attemptId
       ? 'sub-' + createHash('sha256').update(JSON.stringify([params.examId, params.userId ?? null, params.attemptId])).digest('hex')
       : `sub-${randomUUID()}`;
+    const checkAccess=(exam:Pick<Exam,'id'|'authorId'|'isPublic'|'settings'>)=>{
+      if(!access||access.manager||(params.userId&&params.userId===exam.authorId))return;
+      if(exam.isPublic===false||!permitsStoredPin(exam.id,exam.settings,access.ticket,receivedAt))throw new ExamAccessChanged();
+    };
     const grade = (exam: Pick<Exam,'id'|'questions'|'settings'>): Submission => {
       const binding=params.attemptId&&params.examVersion?{examId:exam.id,attemptId:params.attemptId,userId:params.userId??null,examVersion:params.examVersion}:undefined;
       checkSubmissionWindow(exam.settings,receivedAt,binding,params.attemptToken);
@@ -273,10 +277,11 @@ export class ExamService {
       };
     };
     if (!isDatabaseConfigured) {
-      const prior = params.attemptId ? memorySubmissions.get(submissionId) : undefined;
-      if (prior) return prior;
       const exam = getLocalExam(params.examId);
       if (!exam) throw new Error('Exam not found');
+      checkAccess(exam);
+      const prior = params.attemptId ? memorySubmissions.get(submissionId) : undefined;
+      if (prior) return prior;
       const submission = grade(exam);
       saveLocalSubmission(submission);
       memorySubmissions.set(submissionId,submission);
@@ -285,7 +290,11 @@ export class ExamService {
 
     return prisma.$transaction(async tx => {
       await tx.$queryRaw(Prisma.sql`SELECT id FROM exams WHERE id = ${params.examId} FOR UPDATE`);
-      // Keep retry idempotent even if a previous response was lost.
+      const row = await tx.exam.findUnique({where:{id:params.examId}});
+      if (!row) throw new Error('Exam not found');
+      const settings=JSON.parse(row.settingsJson||'{}');
+      checkAccess({...row,settings});
+      // Keep authorized retry idempotent even if a previous response was lost.
       const include = {user:{select:{id:true,fullName:true,phone:true,email:true}}} as const;
       const prior = params.attemptId ? await tx.submission.findUnique({where:{id:submissionId},include}) : null;
       if (prior) {
@@ -294,9 +303,7 @@ export class ExamService {
           answers:JSON.parse(prior.answersJson),proctoringReport:JSON.parse(prior.proctoringReportJson),
           submittedAt:prior.submittedAt.toISOString(),user:prior.user};
       }
-      const row = await tx.exam.findUnique({where:{id:params.examId}});
-      if (!row) throw new Error('Exam not found');
-      const submission = grade({id:row.id,questions:JSON.parse(row.questionsJson),settings:JSON.parse(row.settingsJson||'{}')});
+      const submission = grade({id:row.id,questions:JSON.parse(row.questionsJson),settings});
       let safeUserId = params.userId ?? null;
       if (!durable && safeUserId && !await tx.user.findUnique({where:{id:safeUserId},select:{id:true}})) safeUserId = null;
       const record = await tx.submission.create({

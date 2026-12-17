@@ -95,4 +95,19 @@ describe.skipIf(!enabled)('PostgreSQL exam version concurrency (disposable local
     expect((await examService.getExam(exam.id))?.title).toBe('Fresh rename');
   });
 
+  it('refuses a new grade after a concurrent transaction commits private visibility',async()=>{
+    const exam=await create();
+    let entered!:()=>void,release!:()=>void;
+    const ready=new Promise<void>(r=>{entered=r});const hold=new Promise<void>(r=>{release=r});
+    const closing=prisma.$transaction(async tx=>{
+      await tx.exam.update({where:{id:exam.id},data:{isPublic:false}});
+      entered();await hold;
+    });
+    await ready;
+    const denied=examService.submitExam(params(exam),{durable:true,access:{manager:false}}).then(()=>null,e=>e);
+    await delay(150);release();await closing;
+    expect(await denied).toMatchObject({code:'EXAM_ACCESS_CHANGED'});
+    expect(await prisma.submission.count({where:{examId:exam.id}})).toBe(0);
+  });
+
 });

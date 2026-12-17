@@ -556,7 +556,7 @@ function ExamSession() {
       const submission: Submission | undefined = data.submission;
       if (!response.ok || !data.success || !submission?.id) {
         if (data.code === 'EXAM_VERSION_CHANGED') { setVersionConflict(true); timeoutSent.current = true; }
-        if(['EXAM_NOT_STARTED','EXAM_ENDED','EXAM_ATTEMPT_EXPIRED','EXAM_ATTEMPT_INVALID'].includes(data.code)){setDeadlineConflict(data.error||'Đã hết thời gian làm bài.');timeoutSent.current=true;}
+        if(['EXAM_NOT_STARTED','EXAM_ENDED','EXAM_ATTEMPT_EXPIRED','EXAM_ATTEMPT_INVALID','EXAM_ACCESS_CHANGED'].includes(data.code)){setDeadlineConflict(data.error||'Đã hết thời gian làm bài.');timeoutSent.current=true;}
         setSubmitError(true);
         return;
       }
@@ -632,6 +632,21 @@ function ExamSession() {
     );
   }
 
+  if(!isPreview && readyId!==examId){
+    return <main className="mx-auto flex min-h-screen max-w-lg flex-col justify-center p-4">
+      <section className="rounded-2xl border border-gray-200 bg-white p-6 text-center shadow-sm">
+        <h1 className="text-xl font-bold text-gray-900">{accessError?'Chưa thể mở đề thi':'Đang tải đề thi...'}</h1>
+        {accessError&&<><p role="alert" className="my-4 break-words text-sm text-gray-600">{accessError}</p>
+          {!user&&<div className="mb-3 space-y-2 text-left">
+            <label className="block text-xs font-semibold">Họ tên đã dùng khi làm bài<input value={studentName} onChange={e=>setStudentName(e.target.value)} className="mt-1 w-full rounded-lg border p-2 text-sm" /></label>
+            <label className="block text-xs font-semibold">Lớp / Số điện thoại đã dùng (nếu có)<input value={studentPhone} onChange={e=>setStudentPhone(e.target.value)} className="mt-1 w-full rounded-lg border p-2 text-sm" /></label>
+          </div>}
+          <button type="button" onClick={downloadSavedDraft} className="mb-2 w-full rounded-xl border border-gray-300 py-3 text-sm font-semibold">Tải bản nháp đã lưu</button>
+          <button type="button" onClick={()=>window.location.reload()} className="w-full rounded-xl bg-indigo-600 py-3 text-sm font-semibold text-white">Kiểm tra lại đề thi</button>
+        </>}
+      </section>
+    </main>;
+  }
   if (isPreview && readyId !== examId && accessError) {
     return (
       <main className="mx-auto flex min-h-screen max-w-lg flex-col justify-center p-4">

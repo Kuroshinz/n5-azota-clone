@@ -78,10 +78,23 @@ export async function issue(id:string, pin:string) {
   return expires + '.' + signature(id,value,expires);
 }
 
-export async function admits(id:string, ticket:unknown) {
-  if (typeof ticket !== 'string' || !/^\d{13}\.[a-f0-9]{64}$/.test(ticket)) return false;
-  const [time, proof] = ticket.split('.');
-  if (+time <= Date.now()) return false;
-  const value = await digest(id);
-  return !!value && timingSafeEqual(Buffer.from(proof), Buffer.from(signature(id,value,+time)));
+function validTicket(id:string,ticket:unknown,value:string|undefined,now:number) {
+  if (!value || typeof ticket !== 'string' || !/^\d{13}\.[a-f0-9]{64}$/.test(ticket)) return false;
+  const [time,proof]=ticket.split('.');
+  if(+time<=now)return false;
+  return timingSafeEqual(Buffer.from(proof),Buffer.from(signature(id,value,+time)));
+}
+export async function admits(id:string,ticket:unknown) {
+  if(typeof ticket!=='string'||!/^\d{13}\.[a-f0-9]{64}$/.test(ticket))return false;
+  return validTicket(id,ticket,await digest(id),Date.now());
+}
+// No database read or PIN migration here: the caller already holds the
+// authoritative exam row lock. A legacy un-migrated PIN fails closed.
+export function permitsStoredPin(id:string,settings:Settings|undefined,ticket:unknown,now:number) {
+  const stored=isDatabaseConfigured?settings?.pinDigest:memory.get(id);
+  return !stored&&!settings?.password || validTicket(id,ticket,typeof stored==='string'?stored:undefined,now);
+}
+export class ExamAccessChanged extends Error {
+  readonly code='EXAM_ACCESS_CHANGED';
+  constructor(){super('Quyền vào đề đã thay đổi. Bài chưa được xác nhận nộp; hãy tải bản nháp và liên hệ giáo viên.');}
 }
