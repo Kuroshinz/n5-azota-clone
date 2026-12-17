@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Question } from '../src/types/exam';
-import { startQuestionHistory, recordQuestionEdit, undoQuestionEdit, redoQuestionEdit, duplicateQuestion } from '../src/utils/questionHistory';
+import { startQuestionHistory, recordQuestionEdit, undoQuestionEdit, redoQuestionEdit, duplicateQuestion, moveQuestion, createQuestionIdAllocator, importQuestionsWithFreshIds } from '../src/utils/questionHistory';
 
 const q: Question = {
   id: 9, type:'multiple_choice', content:'Câu hỏi', rawText:'', score: 2,
@@ -49,5 +49,26 @@ describe('Reviewed question history', () => {
     expect(original.subItems![0].content).toBe('Ý a');
     expect(original.acceptedAnswers).toEqual(['1']);
     expect(duplicateQuestion(rows,99)).toBe(rows);
+  });
+});
+
+describe('Stable identity in saved exam editing', () => {
+  it('moves questions without rewriting their identities or source text', () => {
+    const rows = [{...q,rawText:'Question 1: A'}, {...q,id:20,rawText:'Question 2: B'}];
+    const moved = moveQuestion(rows,0,1);
+    expect(moved).toEqual([rows[1], rows[0]]);
+    expect(rows[0].id).toBe(9);
+    expect(moveQuestion(rows,0,9)).toBe(rows);
+  });
+  it('allocates fresh IDs even after deleting or undoing newly inserted questions', () => {
+    const rows = [q,{...q,id:20}];
+    const allocate = createQuestionIdAllocator(rows,10);
+    const duplicated = duplicateQuestion(rows,0,allocate());
+    expect(duplicated.map(x=>x.id)).toEqual([9,21,20]);
+    const appended = importQuestionsWithFreshIds(rows,[q,q], 'append', allocate);
+    expect(appended.map(x=>x.id)).toEqual([9,20,22,23]);
+    const replaced = importQuestionsWithFreshIds(appended,[q], 'replace', allocate);
+    expect(replaced.map(x=>x.id)).toEqual([24]);
+    expect(allocate()).toBe(25);
   });
 });

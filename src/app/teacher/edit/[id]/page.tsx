@@ -9,6 +9,7 @@ import { Exam, Question, ExamSettings, DEFAULT_EXAM_SETTINGS } from '../../../..
 import { distributeExamScores, normalizeExamQuestions, normalizeQuestion } from '../../../../parser/examParser';
 import { ImportQuestionsModal } from '../../../../components/ImportQuestionsModal';
 import { hasFormulaOrCharacterIssue, fixExamQuestionsCharacters } from '../../../../parser/mathConverter';
+import { createQuestionIdAllocator, duplicateQuestion, importQuestionsWithFreshIds, moveQuestion, recordQuestionEdit, redoQuestionEdit, startQuestionHistory, undoQuestionEdit } from '../../../../utils/questionHistory';
 import { validExamQuestionSet } from '../../../../utils/examReview';
 import { QuestionEditorCard } from '../../../../components/QuestionEditorCard';
 import { ExamSettingsModal } from '../../../../components/ExamSettingsModal';
@@ -43,6 +44,8 @@ import {
   ExternalLink,
   Search,
   X,
+  Undo2,
+  Redo2,
 } from 'lucide-react';
 
 /** Lowercases and strips Vietnamese diacritics so "hoa hoc" matches "hóa học". */
@@ -64,7 +67,10 @@ export default function EditExamPage() {
   const [exam, setExam] = useState<Exam | null>(null);
   const [title, setTitle] = useState('');
   const [durationMinutes, setDurationMinutes] = useState(45);
-  const [questions, setQuestions] = useState<Question[]>([]);
+  const [questionHistory, setQuestionHistory] = useState(() => startQuestionHistory([]));
+  const questions = questionHistory.current;
+  const setQuestions = (next: Question[]) => setQuestionHistory(history => recordQuestionEdit(history, next));
+  const allocateQuestionId = React.useRef(createQuestionIdAllocator([]));
   const [settings, setSettings] = useState<ExamSettings>(DEFAULT_EXAM_SETTINGS);
   const [isPublic, setIsPublic] = useState(true);
 
@@ -107,7 +113,9 @@ export default function EditExamPage() {
         setExam(data.exam);
         setTitle(data.exam.title);
         setDurationMinutes(data.exam.durationMinutes);
-        setQuestions(data.exam.questions || []);
+        const loadedQuestions = data.exam.questions || [];
+        allocateQuestionId.current = createQuestionIdAllocator(loadedQuestions);
+        setQuestionHistory(startQuestionHistory(loadedQuestions));
         setSettings(data.exam.settings || DEFAULT_EXAM_SETTINGS);
         setIsPublic(data.exam.isPublic !== false);
       } catch {
@@ -155,17 +163,7 @@ export default function EditExamPage() {
       return;
     }
 
-    const next = [...questions];
-    const [moved] = next.splice(draggedIndex, 1);
-    next.splice(targetIndex, 0, moved);
-
-    const reindexed = next.map((q, idx) => ({
-      ...q,
-      id: idx + 1,
-      rawText: q.rawText ? q.rawText.replace(/^(?:Câu|Bài|Question)\s*\d+/i, `Câu ${idx + 1}`) : `Câu ${idx + 1}: `,
-    }));
-
-    setQuestions(reindexed);
+    setQuestions(moveQuestion(questions, draggedIndex, targetIndex));
     setNormalizeToast(`Đã di chuyển Câu ${draggedIndex + 1} tới vị trí Câu ${targetIndex + 1}!`);
     setTimeout(() => setNormalizeToast(null), 2500);
 
@@ -177,18 +175,7 @@ export default function EditExamPage() {
     const targetIndex = direction === 'up' ? fromIndex - 1 : fromIndex + 1;
     if (targetIndex < 0 || targetIndex >= questions.length) return;
 
-    const next = [...questions];
-    const temp = next[fromIndex];
-    next[fromIndex] = next[targetIndex];
-    next[targetIndex] = temp;
-
-    const reindexed = next.map((q, idx) => ({
-      ...q,
-      id: idx + 1,
-      rawText: q.rawText ? q.rawText.replace(/^(?:Câu|Bài|Question)\s*\d+/i, `Câu ${idx + 1}`) : `Câu ${idx + 1}: `,
-    }));
-
-    setQuestions(reindexed);
+    setQuestions(moveQuestion(questions, fromIndex, targetIndex));
     setNormalizeToast(`Đã đổi vị trí Câu ${fromIndex + 1} và Câu ${targetIndex + 1}!`);
     setTimeout(() => setNormalizeToast(null), 2000);
   };
@@ -196,7 +183,7 @@ export default function EditExamPage() {
   // Insert a new question at any specific position (at beginning, between questions, or at end)
   const handleInsertQuestion = (insertIndex: number) => {
     const newQ: Question = {
-      id: Date.now(),
+      id: allocateQuestionId.current(),
       type: 'multiple_choice',
       rawText: `Câu ${insertIndex + 1}: `,
       content: '',
@@ -213,26 +200,13 @@ export default function EditExamPage() {
     const next = [...questions];
     next.splice(insertIndex, 0, newQ);
 
-    // Re-index question IDs and headers sequentially
-    const reindexed = next.map((q, idx) => ({
-      ...q,
-      id: idx + 1,
-      rawText: q.rawText ? q.rawText.replace(/^(?:Câu|Bài|Question)\s*\d+/i, `Câu ${idx + 1}`) : `Câu ${idx + 1}: `,
-    }));
-
-    setQuestions(reindexed);
+    setQuestions(next);
     setNormalizeToast(`Đã chèn câu hỏi mới vào vị trí Câu ${insertIndex + 1}!`);
     setTimeout(() => setNormalizeToast(null), 2500);
   };
 
   const handleDeleteQuestion = (index: number) => {
-    const next = questions.filter((_, idx) => idx !== index);
-    const reindexed = next.map((q, idx) => ({
-      ...q,
-      id: idx + 1,
-      rawText: q.rawText ? q.rawText.replace(/^(?:Câu|Bài|Question)\s*\d+/i, `Câu ${idx + 1}`) : `Câu ${idx + 1}: `,
-    }));
-    setQuestions(reindexed);
+    setQuestions(questions.filter((_, idx) => idx !== index));
   };
 
   const handleAddQuestion = () => {
@@ -250,14 +224,7 @@ export default function EditExamPage() {
 
   // Handle questions imported from Word/PDF/Text
   const handleApplyImportedQuestions = (imported: Question[], mode: 'replace' | 'append') => {
-    if (mode === 'replace') {
-      const indexed = imported.map((q, idx) => ({ ...q, id: idx + 1 }));
-      setQuestions(indexed);
-    } else {
-      const startId = questions.length;
-      const indexed = imported.map((q, idx) => ({ ...q, id: startId + idx + 1 }));
-      setQuestions([...questions, ...indexed]);
-    }
+    setQuestions(importQuestionsWithFreshIds(questions, imported, mode, allocateQuestionId.current));
     setNormalizeToast(`Đã nạp ${imported.length} câu hỏi mới vào đề thi!`);
     setTimeout(() => setNormalizeToast(null), 3000);
   };
@@ -522,7 +489,7 @@ export default function EditExamPage() {
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex min-w-0 flex-wrap items-center gap-2">
             {/* Share link button */}
             <button
               onClick={handleCopyLink}
@@ -585,6 +552,7 @@ export default function EditExamPage() {
             {/* Settings Modal Button */}
             <button
               onClick={() => setIsSettingsOpen(true)}
+              aria-label="Cấu hình đề thi"
               className="inline-flex items-center gap-1.5 rounded-xl border border-gray-200 bg-white px-3 py-2 text-xs font-semibold text-gray-700 hover:bg-gray-50 transition shadow-sm"
             >
               <Settings className="h-4 w-4 text-gray-500" />
@@ -682,7 +650,7 @@ export default function EditExamPage() {
 
           {/* Quick Metrics Bar */}
           <div className="mt-4 pt-4 border-t border-gray-100 flex flex-wrap items-center justify-between gap-3 text-xs text-gray-500">
-            <div className="flex items-center gap-4">
+            <div className="flex flex-wrap items-center gap-3">
               <span className="flex items-center gap-1.5">
                 <FileText className="h-4 w-4 text-indigo-500" />
                 <strong className="text-gray-900">{questions.length}</strong> câu hỏi
@@ -776,13 +744,23 @@ export default function EditExamPage() {
 
         {/* Questions List */}
         <div className="space-y-4">
-          <div className="flex items-center justify-between">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="text-sm font-bold text-gray-900 uppercase tracking-wider">
               {normalizedSearchQuery
                 ? `Kết quả tìm kiếm (${filteredQuestionEntries.length}/${questions.length} câu)`
                 : `Nội dung câu hỏi (${questions.length})`}
             </h2>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <button type="button" disabled={!questionHistory.past.length}
+                onClick={() => { setQuestionHistory(undoQuestionEdit); setSearchQuery(''); }}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-gray-200 bg-white px-3 py-1.5 text-xs font-semibold text-gray-600 hover:bg-gray-50 disabled:opacity-40 disabled:cursor-not-allowed">
+                <Undo2 className="h-3.5 w-3.5" /> Hoàn tác
+              </button>
+              <button type="button" disabled={!questionHistory.future.length}
+                onClick={() => { setQuestionHistory(redoQuestionEdit); setSearchQuery(''); }}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-gray-200 bg-white px-3 py-1.5 text-xs font-semibold text-gray-600 hover:bg-gray-50 disabled:opacity-40 disabled:cursor-not-allowed">
+                <Redo2 className="h-3.5 w-3.5" /> Làm lại
+              </button>
               {questions.length > 0 && (
                 <button
                   type="button"
@@ -881,6 +859,7 @@ export default function EditExamPage() {
                   question={q}
                   onChange={(updated) => handleQuestionChange(idx, updated)}
                   onDelete={() => handleDeleteQuestion(idx)}
+                  onDuplicate={() => setQuestions(duplicateQuestion(questions, idx, allocateQuestionId.current()))}
                   onInsertBelow={() => handleInsertQuestion(idx + 1)}
                   onMoveUp={() => handleMoveQuestion(idx, 'up')}
                   onMoveDown={() => handleMoveQuestion(idx, 'down')}

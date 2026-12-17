@@ -8,6 +8,7 @@ import { MathView } from './MathView';
 import {
   Volume2,
   Trash2,
+  Copy,
   GripVertical,
   ArrowUp,
   ArrowDown,
@@ -31,6 +32,7 @@ interface QuestionEditorCardProps {
   displayNumber: number;
   onChange: (updated: Question) => void;
   onDelete: () => void;
+  onDuplicate?: () => void;
   onInsertBelow?: () => void;
   onMoveUp?: () => void;
   onMoveDown?: () => void;
@@ -47,6 +49,7 @@ export const QuestionEditorCard: React.FC<QuestionEditorCardProps> = ({
   displayNumber,
   onChange,
   onDelete,
+  onDuplicate,
   onInsertBelow,
   onMoveUp,
   onMoveDown,
@@ -308,6 +311,13 @@ export const QuestionEditorCard: React.FC<QuestionEditorCardProps> = ({
             </button>
           )}
 
+          {onDuplicate && (
+            <button type="button" onClick={onDuplicate} title="Nhân bản câu hỏi này" aria-label="Nhân bản câu hỏi này"
+              className="flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-medium text-indigo-600 hover:bg-indigo-50 transition">
+              <Copy className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">Nhân bản</span>
+            </button>
+          )}
           {/* Delete Question */}
           <button
             type="button"

@@ -39,10 +39,9 @@ export function redoQuestionEdit(history: QuestionHistory): QuestionHistory {
   };
 }
 
-export function duplicateQuestion(questions: Question[], index: number): Question[] {
+export function duplicateQuestion(questions: Question[], index: number, nextId = questions.reduce((highest, item) => Math.max(highest, item.id), 0) + 1): Question[] {
   const question = questions[index];
   if (!question) return questions;
-  const nextId = questions.reduce((highest, item) => Math.max(highest, item.id), 0) + 1;
   const duplicate: Question = {
     ...question,
     id: nextId,
@@ -51,4 +50,24 @@ export function duplicateQuestion(questions: Question[], index: number): Questio
     acceptedAnswers: question.acceptedAnswers ? [...question.acceptedAnswers] : undefined,
   };
   return [...questions.slice(0, index + 1), duplicate, ...questions.slice(index + 1)];
+}
+
+/** Position is presentation only: IDs identify answers and must not change when rows move. */
+export function moveQuestion(questions: Question[], from: number, to: number): Question[] {
+  if (from === to || from < 0 || to < 0 || from >= questions.length || to >= questions.length) return questions;
+  const next = [...questions];
+  const [moved] = next.splice(from, 1);
+  next.splice(to, 0, moved);
+  return next;
+}
+
+/** Never recycle a question ID during an editing session, including after undo/delete. */
+export function createQuestionIdAllocator(questions: Question[], floor = Date.now()): () => number {
+  let highest = questions.reduce((max, question) => Math.max(max, question.id), floor);
+  return () => ++highest;
+}
+
+export function importQuestionsWithFreshIds(questions: Question[], imported: Question[], mode: 'replace' | 'append', allocate: () => number): Question[] {
+  const fresh = imported.map(question => ({ ...question, id: allocate() }));
+  return mode === 'replace' ? fresh : [...questions, ...fresh];
 }
