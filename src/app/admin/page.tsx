@@ -460,7 +460,7 @@ export default function AdminDashboardPage() {
 
   // Exam Actions: Delete Exam
   const handleDeleteExam = async (examId: string, title: string) => {
-    if (!window.confirm(`Bạn có chắc muốn xóa đề thi "${title}"? Mọi bài nộp của đề thi này cũng sẽ bị xóa!`)) return;
+    if (!window.confirm(`Bạn có chắc muốn xóa đề thi "${title}"? Chỉ đề chưa có bài nộp mới được xóa.`)) return;
     try {
       const res = await fetch(`/api/admin/exams?examId=${examId}`, { method: 'DELETE' });
       const data = await res.json();
@@ -774,7 +774,7 @@ export default function AdminDashboardPage() {
 
   const handleBulkExamDelete = async () => {
     if (selectedExamIds.size === 0) return;
-    if (!confirm(`Bạn có chắc chắn muốn xóa ${selectedExamIds.size} đề thi đã chọn?`)) return;
+    if (!confirm(`Bạn có chắc chắn muốn xóa ${selectedExamIds.size} đề thi đã chọn? Nếu có đề đã có bài nộp, toàn bộ thao tác bị từ chối.`)) return;
     try {
       const res = await fetch('/api/admin/exams', {
         method: 'POST',

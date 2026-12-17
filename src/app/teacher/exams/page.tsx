@@ -497,8 +497,9 @@ export default function TeacherExamsPage() {
                     <button
                       type="button"
                       onClick={() => setExamToDelete(exam)}
-                      className="flex h-8 w-8 items-center justify-center rounded-xl border border-rose-200 bg-rose-50/50 text-rose-600 hover:bg-rose-100 transition cursor-pointer"
-                      title="Xóa đề thi"
+                      disabled={(exam.submissionCount ?? 0) > 0}
+                      className="flex h-8 w-8 items-center justify-center rounded-xl border border-rose-200 bg-rose-50/50 text-rose-600 hover:bg-rose-100 transition cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                      title={(exam.submissionCount ?? 0) > 0 ? "Đề có bài nộp — hãy chuyển sang riêng tư" : "Xóa đề thi"}
                     >
                       <Trash2 className="h-3.5 w-3.5" />
                     </button>
@@ -546,7 +547,7 @@ export default function TeacherExamsPage() {
             <p className="text-xs text-gray-500 mb-6 leading-relaxed">
               Bạn có chắc chắn muốn xóa đề thi{' '}
               <strong className="text-gray-900 font-semibold">&quot;{examToDelete.title}&quot;</strong>?
-              Hành động này sẽ xóa vĩnh viễn đề thi và toàn bộ dữ liệu bài nộp liên quan khỏi hệ thống.
+              Chỉ đề chưa có bài nộp mới được xóa. Nếu đã có bài nộp, hãy chuyển đề sang riêng tư để giữ lịch sử.
             </p>
 
             <div className="flex items-center justify-end gap-3">

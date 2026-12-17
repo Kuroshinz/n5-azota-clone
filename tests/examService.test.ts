@@ -164,7 +164,7 @@ D. 4
     expect(subs[0].id).toBe(submission.id);
   });
 
-  it('deletes an exam and its associated submissions from SQLite', async () => {
+  it('refuses to delete an exam when official submissions exist', async () => {
     await examService.saveExam(sampleExam);
     await examService.submitExam({
       examId: sampleExam.id,
@@ -173,16 +173,16 @@ D. 4
       proctoringReport: { outScreenCount: 0, fullscreenExitCount: 0, totalOutDurationSeconds: 0, events: [] },
     });
 
+    const beforeSubs = await examService.getSubmissions(sampleExam.id);
     const beforeDelete = await examService.getExam(sampleExam.id);
     expect(beforeDelete).not.toBeNull();
 
-    const result = await examService.deleteExam(sampleExam.id);
-    expect(result).toBe(true);
+    await expect(examService.deleteExam(sampleExam.id)).rejects.toThrow('Đề đã có bài nộp');
 
     const afterDelete = await examService.getExam(sampleExam.id);
-    expect(afterDelete).toBeNull();
+    expect(afterDelete).not.toBeNull();
 
     const remainingSubs = await examService.getSubmissions(sampleExam.id);
-    expect(remainingSubs).toHaveLength(0);
+    expect(remainingSubs).toEqual(beforeSubs);
   });
 });

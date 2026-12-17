@@ -1,4 +1,5 @@
 import { examCode, normalizeExamCode } from '@/utils/examCode';
+import { deleteEmptyExams, ExamHasSubmissions, examDeletionBlocked } from '@/server/examDeletion';
 import { safeJSON, migratePin } from '@/server/examPin';
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma, isDatabaseConfigured } from '@/server/prisma';
@@ -214,7 +215,7 @@ export async function POST(req: NextRequest) {
       const ids = Array.from(new Set<string>(examIds));
       const where = { id: { in: ids } };
       const result = action === 'bulk_delete'
-        ? await prisma.exam.deleteMany({where})
+        ? {count: await deleteEmptyExams(ids)}
         : await prisma.exam.updateMany({where, data:{isPublic}});
       const verb = action === 'bulk_delete' ? 'xóa' : 'cập nhật';
       return NextResponse.json({success:true, count:result.count,
@@ -252,6 +253,7 @@ export async function POST(req: NextRequest) {
 
     return NextResponse.json({ success: false, error: 'Hành động không hợp lệ' }, { status: 400 });
   } catch (err: any) {
+    if (err instanceof ExamHasSubmissions) return NextResponse.json({success:false,error:examDeletionBlocked}, {status:409});
     return unavailable();
   }
 }
@@ -372,13 +374,11 @@ export async function DELETE(req: NextRequest) {
 
 
 
-    try {
-      await prisma.exam.delete({
-        where: { id: examId }
-      });
-      return NextResponse.json({ success: true, message: 'Đã xóa đề thi thành công' });
-    } catch { return unavailable(); }
+    const count = await deleteEmptyExams([examId]);
+    if (!count) return NextResponse.json({success:false,error:'Không tìm thấy đề thi'}, {status:404});
+    return NextResponse.json({ success: true, message: 'Đã xóa đề thi thành công' });
   } catch (err: any) {
+    if (err instanceof ExamHasSubmissions) return NextResponse.json({success:false,error:examDeletionBlocked}, {status:409});
     return unavailable();
   }
 }

@@ -4,6 +4,7 @@ import { ProctoringReport } from '../types/proctoring';
 import { parseExamText } from '../parser/examParser';
 import { calculateScore, getExam as getLocalExam, saveExam as saveLocalExam, listExams as listLocalExams, getSubmissions as getLocalSubmissions, saveSubmission as saveLocalSubmission, deleteExam as deleteLocalExam } from '../storage/examStorage';
 import { prisma, isDatabaseConfigured } from './prisma';
+import { deleteEmptyExams, ExamHasSubmissions } from './examDeletion';
 import { createHash, randomUUID } from 'node:crypto';
 
 export interface SubmitExamParams {
@@ -178,6 +179,7 @@ export class ExamService {
             settings,
           };
         }
+        return null; // A confirmed DB miss must not resurrect an old cached exam.
       } catch {
         if (process.env.NODE_ENV === 'production') throw new Error('Cannot load exam');
         // Fallback below
@@ -256,19 +258,18 @@ export class ExamService {
   }
 
   public async deleteExam(id: string): Promise<boolean> {
-    deleteLocalExam(id);
-    for (const [sId, s] of memorySubmissions.entries()) {
-      if (s.examId === id) memorySubmissions.delete(sId);
-    }
-
     if (isDatabaseConfigured) {
-      try {
-        await prisma.exam.delete({
-          where: { id },
-        });
-      } catch {}
+      const count = await deleteEmptyExams([id]);
+      if (!count) return false;
+    } else {
+      if (process.env.NODE_ENV === 'production') throw new Error('PostgreSQL is required to delete an exam');
+      if (getLocalSubmissions(id).length || [...memorySubmissions.values()].some(s => s.examId === id)) {
+        throw new ExamHasSubmissions();
+      }
     }
-    return true;
+    // Invalidate local cache only after confirmed deletion.
+    const deleted = deleteLocalExam(id);
+    return isDatabaseConfigured || deleted;
   }
 
   public async submitExam(params: SubmitExamParams, { durable = false } = {}): Promise<Submission> {

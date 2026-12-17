@@ -1,0 +1,27 @@
+import { Prisma } from '@prisma/client';
+import { prisma } from './prisma';
+
+export const examDeletionBlocked = 'Đề đã có bài nộp. Hãy chuyển đề sang riêng tư để giữ lại bảng điểm và lịch sử.';
+export class ExamHasSubmissions extends Error {
+  constructor() { super(examDeletionBlocked); }
+}
+
+// A PostgreSQL FK insert takes a key-share lock on its parent exam. Acquire
+// FOR UPDATE (not NO KEY UPDATE) before counting, so a concurrent submission
+// either commits before the count, or fails after the exam is deleted.
+// Read committed ensures the count sees submissions committed while waiting.
+export async function deleteEmptyExams(ids: string[]): Promise<number> {
+  const unique = [...new Set(ids)].sort();
+  if (!unique.length) return 0;
+  return prisma.$transaction(async tx => {
+    const locked = await tx.$queryRaw<{id: string}[]>(
+      Prisma.sql`SELECT id FROM exams WHERE id IN (${Prisma.join(unique)}) ORDER BY id FOR UPDATE`
+    );
+    const existingIds = locked.map(row => row.id);
+    if (!existingIds.length) return 0;
+    const count = await tx.submission.count({where:{examId:{in:existingIds}}});
+    if (count > 0) throw new ExamHasSubmissions();
+    const result = await tx.exam.deleteMany({where:{id:{in:existingIds}}});
+    return result.count;
+  }, {isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted});
+}
