@@ -73,4 +73,26 @@ describe.skipIf(!enabled)('PostgreSQL exam version concurrency (disposable local
     expect(await prisma.submission.count({where:{examId:exam.id}})).toBe(0);
   });
 
+  it('rejects a metadata edit made from a snapshot preceding a concurrent committed schedule edit',async()=>{
+    const exam=await create();
+    const snapshot=await examService.getExam(exam.id);
+    expect(snapshot?.editRevision).toMatch(/^[a-f0-9]{64}$/);
+    let entered!:()=>void,release!:()=>void;
+    const ready=new Promise<void>(r=>{entered=r});const hold=new Promise<void>(r=>{release=r});
+    const startTime=new Date(Date.now()+60_000).toISOString();
+    const opening=prisma.$transaction(async tx=>{
+      await tx.exam.update({where:{id:exam.id},data:{settingsJson:JSON.stringify({startTime})}});
+      entered();await hold;
+    });
+    await ready;
+    const stale=examService.saveExam({...snapshot!,title:'Stale rename'},{durable:true,expected:snapshot!}).then(()=>null,e=>e);
+    await delay(150);release();await opening;
+    expect(await stale).toBeInstanceOf(ExamEditConflict);
+    const current=await examService.getExam(exam.id);
+    expect(current).toMatchObject({title:'Local version QA',settings:{startTime}});
+    expect(current?.editRevision).not.toBe(snapshot!.editRevision);
+    await examService.saveExam({...current!,title:'Fresh rename'},{durable:true,expected:current!});
+    expect((await examService.getExam(exam.id))?.title).toBe('Fresh rename');
+  });
+
 });

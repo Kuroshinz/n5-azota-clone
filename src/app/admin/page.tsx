@@ -113,6 +113,7 @@ export default function AdminDashboardPage() {
   // Quick Edit Exam State
   const [quickEditModalOpen, setQuickEditModalOpen] = useState(false);
   const [targetExamForEdit, setTargetExamForEdit] = useState<any>(null);
+  const [quickEditError,setQuickEditError]=useState('');
   const [quickTitle, setQuickTitle] = useState('');
   const [quickDuration, setQuickDuration] = useState(45);
   const [quickIsPublic, setQuickIsPublic] = useState(true);
@@ -528,22 +529,31 @@ export default function AdminDashboardPage() {
     }
   };
 
-  // Exam Actions: Open Quick Edit
-  const handleOpenQuickEdit = (exam: any) => {
-    setTargetExamForEdit(exam);
-    setQuickTitle(exam.title || '');
-    setQuickDuration(exam.durationMinutes || 45);
-    setQuickIsPublic(exam.isPublic !== false);
-    setQuickAuthorId(exam.author?.id || exam.authorId || '');
-    let settings: any = {};
-    try {
-      settings = typeof exam.settingsJson === 'string' ? JSON.parse(exam.settingsJson) : exam.settings || {};
-    } catch {}
-    setHasPin(!!settings.password);
-    setRemovePin(false);
-    setQuickPassword('');
-    setQuickMaxViolations(settings.maxViolations ?? 3);
-    setQuickEditModalOpen(true);
+  // Quick edits must use one confirmed detail snapshot, not a stale list row.
+  const quickEditRequest=React.useRef(0);
+  const handleOpenQuickEdit = async (exam: any) => {
+    const request=++quickEditRequest.current;
+    try{
+      const res=await fetch('/api/admin/exams?id='+encodeURIComponent(exam.id),{cache:'no-store'});
+      const data=await res.json();
+      if(request!==quickEditRequest.current)return;
+      if(!res.ok||!data.success||typeof data.exam?.editRevision!=='string')throw new Error();
+      const fresh=data.exam;
+      setTargetExamForEdit(fresh);
+      setQuickEditError('');
+      setQuickTitle(fresh.title||'');
+      setQuickDuration(fresh.durationMinutes||45);
+      setQuickIsPublic(fresh.isPublic!==false);
+      setQuickAuthorId(fresh.author?.id||fresh.authorId||'');
+      const settings=fresh.settings||{};
+      setHasPin(!!settings.password);
+      setRemovePin(false);
+      setQuickPassword('');
+      setQuickMaxViolations(settings.maxViolations??3);
+      setQuickEditModalOpen(true);
+    }catch{
+      if(request===quickEditRequest.current)showToast('Chưa tải được phiên bản mới nhất của đề thi. Vui lòng thử lại.','error');
+    }
   };
 
   // Exam Actions: Save Quick Edit
@@ -554,12 +564,14 @@ export default function AdminDashboardPage() {
       return;
     }
     setIsSavingQuickEdit(true);
+    setQuickEditError('');
     try {
       const res = await fetch('/api/admin/exams', {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           examId: targetExamForEdit.id,
+          editRevision:targetExamForEdit.editRevision,
           title: quickTitle.trim(),
           durationMinutes: Number(quickDuration) || 45,
           isPublic: quickIsPublic,
@@ -576,10 +588,10 @@ export default function AdminDashboardPage() {
         setQuickEditModalOpen(false);
         loadExams();
       } else {
-        showToast(data.error || 'Cập nhật thất bại', 'error');
+        setQuickEditError(res.status===409 ? (data.error||'Đề đã thay đổi.')+' Các thay đổi chưa lưu vẫn ở đây. Đóng và mở lại để đối chiếu phiên bản mới nhất.' : data.error||'Cập nhật thất bại.');
       }
     } catch {
-      showToast('Lỗi máy chủ', 'error');
+      setQuickEditError('Chưa xác nhận được kết quả lưu. Hãy thử lại.');
     } finally {
       setIsSavingQuickEdit(false);
     }
@@ -2823,7 +2835,7 @@ export default function AdminDashboardPage() {
       {/* ========================================================== */}
       {quickEditModalOpen && targetExamForEdit && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-xs p-4 animate-in fade-in">
-          <div className="w-full max-w-lg max-h-[92vh] overflow-y-auto rounded-2xl bg-white shadow-2xl border border-gray-200">
+          <div role="dialog" aria-modal="true" aria-label="Sửa nhanh thông tin đề thi" className="w-full max-w-lg max-h-[92vh] overflow-y-auto rounded-2xl bg-white shadow-2xl border border-gray-200">
             <div className="flex items-center justify-between border-b border-gray-200 px-6 py-4 bg-slate-50">
               <h3 className="text-base font-bold text-gray-900 flex items-center gap-2">
                 <Sliders className="w-5 h-5 text-purple-600" />
@@ -2838,10 +2850,11 @@ export default function AdminDashboardPage() {
             </div>
 
             <div className="p-6 space-y-4">
+              {quickEditError&&<p role="alert" className="mb-3 rounded-xl bg-rose-50 p-3 text-xs text-rose-800">{quickEditError}</p>}
               <div>
-                <label className="block text-xs font-bold text-gray-700 mb-1">Tiêu đề đề thi</label>
+                <label htmlFor="quick-exam-title" className="block text-xs font-bold text-gray-700 mb-1">Tiêu đề đề thi</label>
                 <input
-                  type="text"
+                  type="text" id="quick-exam-title"
                   value={quickTitle}
                   onChange={(e) => setQuickTitle(e.target.value)}
                   className="w-full px-3.5 py-2 bg-slate-50 border border-gray-200 rounded-xl text-xs font-semibold focus:bg-white focus:outline-none focus:ring-2 focus:ring-purple-500/20"

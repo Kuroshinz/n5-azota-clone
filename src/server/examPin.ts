@@ -51,17 +51,20 @@ async function digest(id:string) {
   return (await migratePin(id,row.settingsJson)).pinDigest as string | undefined;
 }
 
-export async function protect(id:string, settings:Settings, source?:string) {
+export async function protect(id:string, settings:Settings, source?:string, commitLocal=true) {
   const {password, pinDigest:ignored, removePin, ...other} = settings;
   const input = typeof password === 'string' ? password.trim() : '';
   const pinDigest = input && input !== mask ? await hash(input)
     : removePin === true ? undefined : await digest(source || id);
   if (input === mask && !pinDigest && removePin !== true) throw new Error('Set a new exam PIN');
-  if (!isDatabaseConfigured) {
-    if (pinDigest) memory.set(id,pinDigest);
-    else memory.delete(id);
-  }
+  if (!isDatabaseConfigured && commitLocal) storeLocalPin(id,{pinDigest});
   return { ...other, ...(pinDigest ? {pinDigest} : {}) };
+}
+
+// The memory fallback must not change the PIN before an edit precondition passes.
+export function storeLocalPin(id:string,settings:Settings) {
+  if (settings.pinDigest) memory.set(id,settings.pinDigest);
+  else memory.delete(id);
 }
 
 function signature(id:string, value:string, expires:number) {

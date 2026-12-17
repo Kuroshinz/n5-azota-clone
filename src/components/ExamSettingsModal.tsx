@@ -64,9 +64,9 @@ export const ExamSettingsModal: React.FC<ExamSettingsModalProps> = ({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm animate-in fade-in duration-200">
-      <div role="dialog" aria-modal="true" aria-label="Cấu hình đề thi" className="relative flex max-h-[90vh] w-full max-w-2xl flex-col rounded-2xl bg-white shadow-2xl">
+      <div role="dialog" aria-modal="true" aria-label="Cấu hình đề thi" className="relative flex max-h-[90dvh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl bg-white shadow-2xl">
         {/* Header */}
-        <div className="flex items-center justify-between gap-2 border-b border-gray-100 px-4 py-4 sm:px-6">
+        <div className="flex shrink-0 items-center justify-between gap-2 border-b border-gray-100 px-4 py-4 sm:px-6">
           <div className="flex items-center gap-2.5">
             <div className="rounded-xl bg-indigo-50 p-2 text-indigo-600">
               <Settings className="h-5 w-5" />
@@ -87,7 +87,8 @@ export const ExamSettingsModal: React.FC<ExamSettingsModalProps> = ({
         </div>
 
         {/* Body content */}
-        <fieldset disabled={saving} className="min-h-0 min-w-0 flex-1 overflow-y-auto p-4 sm:p-6 space-y-6">
+        <div className="min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain">
+          <fieldset disabled={saving} className="min-w-0 p-4 sm:p-6 space-y-6">
           {/* Section 1: Practice vs Proctoring mode toggle */}
           <div>
             <label className="block text-xs font-bold uppercase tracking-wider text-gray-500 mb-2">
@@ -321,13 +322,14 @@ export const ExamSettingsModal: React.FC<ExamSettingsModalProps> = ({
               </button>
             </div>
           </div>
-        </fieldset>
-        <div className="px-4 sm:px-6" aria-live="polite">
+          </fieldset>
+        </div>
+        <div className="shrink-0 px-4 sm:px-6" aria-live="polite">
           {error && <p role="alert" className="mb-2 rounded-lg bg-rose-50 p-3 text-xs font-medium text-rose-800">{error}</p>}
         </div>
 
         {/* Footer */}
-        <div className="flex items-center justify-end gap-3 border-t border-gray-100 bg-gray-50 px-6 py-4 rounded-b-2xl">
+        <div className="flex shrink-0 items-center justify-end gap-3 border-t border-gray-100 bg-gray-50 px-4 py-4 sm:px-6 rounded-b-2xl">
           <button
             type="button"
             onClick={onClose}

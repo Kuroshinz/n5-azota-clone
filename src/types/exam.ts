@@ -80,6 +80,8 @@ export interface Exam {
     phone?: string;
   } | null;
   submissionCount?: number;
+  /** Opaque manager-only precondition; never use it as the grading version. */
+  editRevision?: string;
   createdAt: string;
 }
 

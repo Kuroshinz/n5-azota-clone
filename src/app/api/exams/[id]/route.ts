@@ -1,5 +1,5 @@
 import { scheduleBlock } from '@/server/examAttempt';
-import { ExamEditConflict, examVersion } from '@/server/examVersion';
+import { ExamEditConflict, examVersion, validEditRevision, checkEditRevision } from '@/server/examVersion';
 import { examScheduleError } from '@/utils/examSettings';
 import { isDeepStrictEqual } from 'node:util';
 import { validExamQuestionSet } from '@/utils/examReview';
@@ -71,8 +71,9 @@ export async function GET(
         return sanitized;
       });
 
+      const {editRevision:managerRevision,...publicExam}=exam;
       const sanitizedExam = {
-        ...exam,
+        ...publicExam,
         questions: sanitizedQuestions,
       };
 
@@ -120,6 +121,8 @@ export async function PUT(
         body.settings !== undefined && (!body.settings || typeof body.settings !== 'object' || Array.isArray(body.settings))) {
       return NextResponse.json({ success: false, error: 'Kiểm tra tên đề, thời gian và cấu hình.' }, { status: 400 });
     }
+    if(body.editRevision!==undefined&&!validEditRevision(body.editRevision))return NextResponse.json({success:false,error:'Phiên bản chỉnh sửa không hợp lệ.'},{status:400});
+    checkEditRevision(body.editRevision,existing);
     const scheduleIssue = examScheduleError(body.settings);
     if (scheduleIssue) return NextResponse.json({ success: false, error: scheduleIssue }, { status: 400 });
     const questionsChanged = body.questions !== undefined && !isDeepStrictEqual(body.questions, JSON.parse(JSON.stringify(existing.questions)));
@@ -142,7 +145,7 @@ export async function PUT(
     await examService.saveExam(updatedExam, {durable:true,expected:existing});
     return NextResponse.json({ success: true, exam: updatedExam });
   } catch (error: any) {
-    if (error instanceof ExamEditConflict) return NextResponse.json({success:false,error:error.message},{status:409});
+    if (error instanceof ExamEditConflict) return NextResponse.json({success:false,code:'EXAM_EDIT_CONFLICT',error:error.message},{status:409});
     return NextResponse.json({ success: false, error: 'Máy chủ chưa xác nhận lưu đề.' }, { status: 503 });
   }
 }

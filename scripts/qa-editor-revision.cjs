@@ -1,0 +1,91 @@
+// Local disposable DB only. Two teacher tabs plus Owner quick-edit.
+const {chromium}=require(process.env.PLAYWRIGHT_MODULE||'playwright');
+const assert=require('node:assert/strict');
+const port=Number(process.env.QA_PORT||3107);
+assert.ok(Number.isInteger(port)&&port>=1024&&port<=65535);
+assert.ok(process.env.QA_TEST_ADMIN_TOKEN);
+const base='http://127.0.0.1:'+port;
+(async()=>{
+ const browser=await chromium.launch({headless:true,executablePath:process.env.QA_CHROMIUM_PATH||undefined,args:['--no-sandbox']});
+ try{
+  for(const viewport of [{width:1280,height:800},{width:390,height:844}]){
+   const teacher=await browser.newContext({viewport}),owner=await browser.newContext({viewport}),guest=await browser.newContext({viewport});
+   await owner.addCookies([{name:'azota_token',value:process.env.QA_TEST_ADMIN_TOKEN,url:base}]);
+   const tag=viewport.width,id='qa-editor-revision-'+tag;
+   const reg=await teacher.request.post(base+'/api/auth/register',{data:{phone:'09681'+String(tag).padStart(5,'0'),fullName:'QA Revision Teacher',password:'FakeQA-987654'}});
+   assert.equal(reg.status(),200,await reg.text());
+   const question={id:1,type:'multiple_choice',rawText:'QA',content:'Đề QA?',score:10,options:[{key:'A',content:'Chọn A'},{key:'B',content:'Chọn B'}],correctAnswer:'A'};
+   const create={id,title:id,durationMinutes:20,totalQuestions:1,questions:[question],isPublic:true,createdAt:new Date().toISOString()};
+   const created=await teacher.request.post(base+'/api/exams',{data:{publish:true,exam:create}});
+   assert.equal(created.status(),200,await created.text());
+   const read=async()=> (await (await teacher.request.get(base+'/api/exams/'+id)).json()).exam;
+   const initial=await read();assert.match(initial.editRevision,/^[a-f0-9]{64}$/);
+   const student=await (await guest.request.get(base+'/api/exams/'+id)).json();
+   assert.equal(student.exam.editRevision,undefined);
+   const a=await teacher.newPage(),b=await teacher.newPage();
+   const editor=base+'/teacher/edit/'+id;
+   await a.goto(editor);await b.goto(editor);
+   const title=p=>p.getByPlaceholder('Ví dụ: Kiểm tra 1 tiết Đại số 12...');
+   await title(a).fill(id+' first');await title(b).fill(id+' stale');
+   const wait=(page,path='/api/exams/'+id)=>page.waitForResponse(r=>r.url().endsWith(path)&&r.request().method()==='PUT');
+   let res=wait(a);await a.getByRole('button',{name:'Lưu đề thi'}).click();
+   let accepted=await res;assert.equal(accepted.status(),200,await accepted.text());
+   assert.equal(accepted.request().postDataJSON().editRevision,initial.editRevision);
+   await a.waitForURL('**/teacher/exams');
+   res=wait(b);await b.getByRole('button',{name:'Lưu đề thi'}).click();
+   let refused=await res;assert.equal(refused.status(),409,await refused.text());
+   await b.getByText('Các thay đổi của bạn vẫn ở đây.',{exact:false}).waitFor();
+   assert.equal(await title(b).inputValue(),id+' stale');
+   assert.equal((await read()).title,id+' first');
+   let dims=await b.evaluate(()=>[document.documentElement.scrollWidth,innerWidth]);assert.ok(dims[0]<=dims[1]+1,'Editor overflow '+dims);
+   // Open settings from a confirmed detail (not a stale list row), then race Owner metadata.
+   await a.getByTitle('Cấu hình đề thi').click();
+   const settings=a.getByRole('dialog',{name:'Cấu hình đề thi'});
+   await settings.getByRole('checkbox',{name:'Đảo thứ tự câu hỏi'}).check();
+   const admin=await owner.newPage();await admin.goto(base+'/admin');
+   await admin.getByRole('button',{name:/^Đề thi(?: \(\d+\))?$/}).click();
+   const search=admin.getByPlaceholder('Tìm theo Tiêu đề, Mã đề thi hoặc Tên giáo viên...');
+   await search.fill(id);await search.press('Enter');
+   await admin.getByText(id+' first',{exact:true}).filter({visible:true}).waitFor();
+   const quick=viewport.width>768?admin.getByTitle('Sửa nhanh thông tin & Tác giả đề thi'):admin.getByTitle('Sửa nhanh',{exact:true});
+   await quick.filter({visible:true}).first().click();
+   const dialog=admin.getByRole('dialog',{name:'Sửa nhanh thông tin đề thi'});
+   await dialog.getByLabel('Tiêu đề đề thi').fill(id+' owner');
+   res=wait(admin,'/api/admin/exams');await dialog.getByRole('button',{name:'Lưu thay đổi'}).click();
+   accepted=await res;assert.equal(accepted.status(),200,await accepted.text());
+   const saved=await read();assert.equal(saved.title,id+' owner');
+   res=wait(a);await settings.getByRole('button',{name:'Lưu cấu hình'}).click();
+   refused=await res;assert.equal(refused.status(),409,await refused.text());
+   await settings.getByText('Cấu hình chưa được ghi đè.',{exact:false}).waitFor();
+   assert.ok(await settings.getByRole('checkbox',{name:'Đảo thứ tự câu hỏi'}).isChecked());
+   assert.equal((await read()).settings.shuffleQuestions,false);
+   await settings.getByRole('button',{name:'Hủy'}).click();
+   await a.getByTitle('Cấu hình đề thi').click();
+   await settings.getByRole('checkbox',{name:'Đảo thứ tự câu hỏi'}).check();
+   res=wait(a);await settings.getByRole('button',{name:'Lưu cấu hình'}).click();
+   accepted=await res;assert.equal(accepted.status(),200,await accepted.text());
+   await settings.waitFor({state:'hidden'});
+   assert.equal((await read()).settings.shuffleQuestions,true);
+   assert.equal((await read()).title,id+' owner');
+   // Reopen admin form, then another teacher save invalidates it.
+   await admin.getByText(id+' owner',{exact:true}).filter({visible:true}).waitFor();
+   await quick.filter({visible:true}).first().click();
+   await dialog.getByLabel('Tiêu đề đề thi').fill(id+' owner stale');
+   const current=await read();
+   const edit=await teacher.request.put(base+'/api/exams/'+id,{data:{title:id+' teacher final',editRevision:current.editRevision}});
+   assert.equal(edit.status(),200,await edit.text());
+   res=wait(admin,'/api/admin/exams');await dialog.getByRole('button',{name:'Lưu thay đổi'}).click();
+   refused=await res;assert.equal(refused.status(),409,await refused.text());
+   await dialog.getByText('Các thay đổi chưa lưu vẫn ở đây.',{exact:false}).waitFor();
+   assert.equal(await dialog.getByLabel('Tiêu đề đề thi').inputValue(),id+' owner stale');
+   assert.equal((await read()).title,id+' teacher final');
+   dims=await admin.evaluate(()=>[document.documentElement.scrollWidth,innerWidth]);assert.ok(dims[0]<=dims[1]+1,'Admin overflow '+dims);
+   const retry=await teacher.request.post(base+'/api/exams',{data:{publish:true,exam:create}});
+   assert.equal(retry.status(),409,await retry.text());
+   assert.equal((await read()).title,id+' teacher final');
+   assert.equal((await (await guest.request.get(base+'/api/exams/'+id)).json()).examVersion,student.examVersion);
+   console.log('PASS',viewport,'two-tab editor conflict, preserved inputs, settings vs Owner race, fresh settings, stale Owner refusal, safe create retry');
+   await teacher.close();await owner.close();await guest.close();
+  }
+ }finally{await browser.close();}
+})().catch(e=>{console.error(e);process.exitCode=1});

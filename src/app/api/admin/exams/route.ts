@@ -1,4 +1,4 @@
-import { ExamEditConflict } from '@/server/examVersion';
+import { ExamEditConflict, validEditRevision, checkEditRevision } from '@/server/examVersion';
 import { examCode, normalizeExamCode } from '@/utils/examCode';
 import { deleteEmptyExams, ExamHasSubmissions, examDeletionBlocked } from '@/server/examDeletion';
 import { safeJSON, migratePin } from '@/server/examPin';
@@ -287,6 +287,8 @@ export async function PUT(req: NextRequest) {
       return NextResponse.json({ success: false, error: 'Không tìm thấy đề thi' }, { status: 404 });
     }
 
+    if(body.editRevision!==undefined&&!validEditRevision(body.editRevision))return NextResponse.json({success:false,error:'Phiên bản chỉnh sửa không hợp lệ.'},{status:400});
+    checkEditRevision(body.editRevision,existing);
     const updated = {
       ...existing,
       title: title !== undefined ? String(title).trim() : existing.title,
@@ -303,7 +305,7 @@ export async function PUT(req: NextRequest) {
       exam: updated,
     });
   } catch (err: any) {
-    if (err instanceof ExamEditConflict) return NextResponse.json({success:false,error:err.message},{status:409});
+    if (err instanceof ExamEditConflict) return NextResponse.json({success:false,code:'EXAM_EDIT_CONFLICT',error:err.message},{status:409});
     return unavailable();
   }
 }

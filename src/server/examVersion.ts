@@ -27,3 +27,25 @@ export function examVersion(exam: Pick<Exam,'id'|'questions'>) {
     .update(JSON.stringify(['zenox-exam-questions-v1',exam.id,canonical(exam.questions)]))
     .digest('hex');
 }
+
+// A separate edit precondition covers metadata, access policy and PIN changes,
+// without invalidating students' grading version for harmless metadata edits.
+export function rowEditRevision(row: {
+  id:string; title:string; durationMinutes:number; totalQuestions:number;
+  authorId?:string|null; isPublic?:boolean; createdAt:Date|string;
+  questionsJson:string; settingsJson:string|null;
+}) {
+  const secret=process.env.EXAM_PIN_SECRET||process.env.DATABASE_URL||process.env.JWT_SECRET;
+  if(!secret&&process.env.NODE_ENV==='production')throw new Error('Missing exam security configuration');
+  return createHmac('sha256',secret||fallback).update(JSON.stringify(canonical([
+    'zenox-exam-edit-v1',row.id,row.title,row.durationMinutes,row.totalQuestions,row.authorId??null,row.isPublic!==false,
+    new Date(row.createdAt).toISOString(),JSON.parse(row.questionsJson),JSON.parse(row.settingsJson||'{}'),
+  ]))).digest('hex');
+}
+
+export function validEditRevision(value:unknown): value is string {
+  return typeof value==='string'&&/^[a-f0-9]{64}$/.test(value);
+}
+export function checkEditRevision(value:unknown,current:Exam|null) {
+  if(value!==undefined&&(!current||value!==current.editRevision))throw new ExamEditConflict();
+}

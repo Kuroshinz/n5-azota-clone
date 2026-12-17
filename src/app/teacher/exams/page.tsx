@@ -149,24 +149,38 @@ export default function TeacherExamsPage() {
     }
   };
 
+  const settingsRequest=React.useRef(0);
+  const handleOpenSettings=async(id:string)=>{
+    const request=++settingsRequest.current;
+    try{
+      const res=await fetch('/api/exams/'+encodeURIComponent(id),{cache:'no-store'});
+      const data=await res.json();
+      if(request!==settingsRequest.current)return;
+      if(!res.ok||!data.success||!data.isAuthor||typeof data.exam?.editRevision!=='string')throw new Error();
+      setSelectedSettingsExam(data.exam);
+    }catch{
+      if(request===settingsRequest.current){setToastMessage('Chưa tải được cấu hình mới nhất. Vui lòng thử lại.');setTimeout(()=>setToastMessage(null),5000);}
+    }
+  };
+
   const handleSaveSettings = async (updatedSettings: ExamSettings) => {
-    if (!selectedSettingsExam) throw new Error('Không tìm thấy đề cần lưu.');
+    if (!selectedSettingsExam?.editRevision) throw new Error('Chưa xác nhận được phiên bản đề cần lưu.');
     const id = selectedSettingsExam.id;
     let res: Response;
     try {
       res = await fetch(`/api/exams/${id}`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ settings: updatedSettings }),
+        body: JSON.stringify({ settings: updatedSettings,editRevision:selectedSettingsExam.editRevision }),
       });
     } catch {
       throw new Error('Mất kết nối. Cấu hình chưa được xác nhận, hãy thử lại.');
     }
     const data = await res.json().catch(() => null);
     if (!res.ok || data?.success !== true || data.exam?.id !== id || !data.exam.settings) {
-      throw new Error('Máy chủ chưa xác nhận lưu cấu hình. Hãy thử lại.');
+      throw new Error(res.status===409 ? (data?.error||'Đề đã thay đổi.')+' Cấu hình chưa được ghi đè. Đóng và mở lại để xem cấu hình mới nhất.' : data?.error||'Máy chủ chưa xác nhận lưu cấu hình. Hãy thử lại.');
     }
-    setExams(prev => prev.map(e => e.id === id ? { ...e, settings: data.exam.settings } : e));
+    setExams(prev => prev.map(e => e.id === id ? { ...e, settings: data.exam.settings,editRevision:data.exam.editRevision } : e));
     setToastMessage('Đã lưu cấu hình đề thi.');
     setTimeout(() => setToastMessage(null), 5000);
   };
@@ -458,7 +472,7 @@ export default function TeacherExamsPage() {
 
                     <button
                       type="button"
-                      onClick={() => setSelectedSettingsExam(exam)}
+                      onClick={() => handleOpenSettings(exam.id)}
                       className="flex items-center justify-center gap-1.5 rounded-xl border border-gray-200 bg-gray-50 px-3 py-2 text-xs font-semibold text-gray-700 hover:bg-gray-100 transition cursor-pointer"
                       title="Cấu hình đề thi"
                     >
@@ -527,7 +541,7 @@ export default function TeacherExamsPage() {
       {selectedSettingsExam && (
         <ExamSettingsModal
           isOpen={true}
-          onClose={() => setSelectedSettingsExam(null)}
+          onClose={() => {settingsRequest.current++;setSelectedSettingsExam(null);}}
           settings={selectedSettingsExam.settings || DEFAULT_EXAM_SETTINGS}
           onSaveSettings={handleSaveSettings}
         />

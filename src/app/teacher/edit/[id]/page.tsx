@@ -110,6 +110,8 @@ export default function EditExamPage() {
         if (cancelled) return;
         if (!data.success || !data.exam) throw new Error();
         if (!data.isAuthor || !user) { setIsUnauthorized(true); return; }
+        if(typeof data.exam.editRevision!=='string')throw new Error('Missing edit revision');
+        setSaveError('');
         setExam(data.exam);
         setTitle(data.exam.title);
         setDurationMinutes(data.exam.durationMinutes);
@@ -317,6 +319,7 @@ export default function EditExamPage() {
       settings,
       authorId: exam?.authorId || user?.id,
       isPublic,
+      editRevision:exam.editRevision,
     };
 
     try {
@@ -339,6 +342,7 @@ export default function EditExamPage() {
 
       const data = await res.json();
       if (res.ok && data.success === true && data.exam?.id === examId) {
+        setExam(data.exam);
         setSettings(data.exam.settings);
         setSaveSuccess(true);
         setTimeout(() => {
@@ -346,7 +350,7 @@ export default function EditExamPage() {
           if (user?.role === 'ADMIN' || user?.role === 'OWNER') { router.push('/admin'); } else { router.push('/teacher/exams'); }
         }, 1200);
       } else {
-        setSaveError(data.error || 'Máy chủ chưa xác nhận lưu đề. Vui lòng thử lại.');
+        setSaveError(res.status===409 ? (data.error||'Đề đã thay đổi.')+' Các thay đổi của bạn vẫn ở đây. Mở đề trong thẻ khác để đối chiếu trước khi tải lại.' : data.error || 'Máy chủ chưa xác nhận lưu đề. Vui lòng thử lại.');
       }
     } catch (e) {
       setSaveError('Chưa thể lưu đề lên máy chủ. Vui lòng thử lại.');

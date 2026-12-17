@@ -1,0 +1,73 @@
+import { describe, expect, it } from 'vitest';
+import { NextRequest } from 'next/server';
+import { GET, PUT } from '../src/app/api/exams/[id]/route';
+import { GET as LIST, POST as PUBLISH } from '../src/app/api/exams/route';
+import { authService } from '../src/server/authService';
+import { examService } from '../src/server/examService';
+import { issue } from '../src/server/examPin';
+import { DEFAULT_EXAM_SETTINGS, type Exam } from '../src/types/exam';
+
+const owner='qa-editor-owner';
+const token=authService.createToken({userId:owner,role:'TEACHER',fullName:'QA'});
+const setup=async()=>{
+ const exam:Exam={id:crypto.randomUUID(),title:'Đề gốc',durationMinutes:20,totalQuestions:1,createdAt:new Date().toISOString(),authorId:owner,isPublic:true,settings:{...DEFAULT_EXAM_SETTINGS},questions:[{id:1,type:'multiple_choice',content:'QA?',rawText:'QA',score:10,options:[{key:'A',content:'Yes'},{key:'B',content:'No'}],correctAnswer:'A'}]};
+ await examService.saveExam(exam);
+ const path='http://localhost/api/exams/'+exam.id,params={params:{id:exam.id}};
+ const req=(body?:object,auth=true,method='PUT')=>new NextRequest(path,{method:body?method:'GET',headers:auth?{Authorization:'Bearer '+token}:{},...(body?{body:JSON.stringify(body)}:{})});
+ const get=async(auth=true)=>(await GET(req(undefined,auth),params)).json();
+ const put=(body:object)=>PUT(req(body),params);
+ const publish=(body:object)=>PUBLISH(req({publish:true,exam:body},true,'POST'));
+ return {exam,get,put,publish};
+};
+describe('Teacher edit revisions',()=>{
+ it('returns a manager-only revision consistent across list and detail, independent of the grading version',async()=>{
+  const {exam,get,put}=await setup();
+  const initial=await get(),student=await get(false);
+  expect(initial.exam.editRevision).toMatch(/^[a-f0-9]{64}$/);
+  expect(student.exam).not.toHaveProperty('editRevision');
+  const list=await (await LIST(new NextRequest('http://localhost/api/exams',{headers:{Authorization:'Bearer '+token}}))).json();
+  expect(list.exams.find((x:Exam)=>x.id===exam.id).editRevision).toBe(initial.exam.editRevision);
+  const updated=await put({title:'Tên mới',editRevision:initial.exam.editRevision});
+  expect(updated.status).toBe(200);
+  const saved=(await updated.json()).exam;
+  expect(saved.editRevision).not.toBe(initial.exam.editRevision);
+  expect((await get()).exam.editRevision).toBe(saved.editRevision);
+  expect((await get(false)).examVersion).toBe(student.examVersion);
+ });
+ it('rejects stale metadata/settings and full re-publish, preserving the current record',async()=>{
+  const {get,put,publish}=await setup();
+  const a=(await get()).exam,b=(await get()).exam;
+  expect((await put({title:'Tên đã lưu',durationMinutes:35,settings:{...a.settings,shuffleOptions:true},editRevision:a.editRevision})).status).toBe(200);
+  expect((await put({title:b.title,settings:{...b.settings,enableProctoring:true},editRevision:b.editRevision})).status).toBe(409);
+  expect((await publish({...b,title:'Ghi đè từ import'})).status).toBe(409);
+  expect((await get()).exam).toMatchObject({title:'Tên đã lưu',durationMinutes:35,settings:{shuffleOptions:true,enableProctoring:false}});
+ });
+ it('does not let a retry from a create tab overwrite an existing exam without a revision',async()=>{
+  const {get,publish}=await setup();
+  const {editRevision,...snapshot}=(await get()).exam;
+  const response=await publish({...snapshot,title:'Retry would replace'});
+  expect(response.status).toBe(409);
+  expect((await get()).exam.title).toBe('Đề gốc');
+ });
+ it('changes revision when a masked PIN changes, without mutating the PIN on a stale rejected save',async()=>{
+  const {exam,get,put}=await setup();
+  const initial=(await get()).exam;
+  expect((await put({settings:{...initial.settings,password:'fake-old-pin'},editRevision:initial.editRevision})).status).toBe(200);
+  const old=(await get()).exam;
+  expect(old.settings.password).toBe('••••••••');
+  expect((await put({settings:{...old.settings,password:'fake-current-pin'},editRevision:old.editRevision})).status).toBe(200);
+  const current=(await get()).exam;
+  expect(current.editRevision).not.toBe(old.editRevision);
+  expect(current.settings.password).toBe(old.settings.password);
+  expect((await put({settings:{...old.settings,password:'fake-stale-pin'},editRevision:old.editRevision})).status).toBe(409);
+  expect(await issue(exam.id,'fake-current-pin')).toBeTruthy();
+  expect(await issue(exam.id,'fake-stale-pin')).toBeNull();
+ });
+ it('ignores no malformed precondition, and a fresh retry can save',async()=>{
+  const {get,put}=await setup();
+  expect((await put({title:'bad',editRevision:'malformed'})).status).toBe(400);
+  const current=(await get()).exam;
+  expect(current.title).toBe('Đề gốc');
+  expect((await put({title:'Đã đối chiếu',editRevision:current.editRevision})).status).toBe(200);
+ });
+});

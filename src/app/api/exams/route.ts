@@ -1,4 +1,4 @@
-import { ExamEditConflict } from '@/server/examVersion';
+import { ExamEditConflict, validEditRevision } from '@/server/examVersion';
 import { examScheduleError } from '@/utils/examSettings';
 import { isDeepStrictEqual } from 'node:util';
 import { NextRequest, NextResponse } from 'next/server';
@@ -97,6 +97,10 @@ export async function POST(request: NextRequest) {
         }
       }
 
+      if(targetExam.editRevision!==undefined&&!validEditRevision(targetExam.editRevision))return NextResponse.json({success:false,error:'Phiên bản chỉnh sửa không hợp lệ.'},{status:400});
+      if(targetExam.editRevision!==undefined&&targetExam.editRevision!==existing?.editRevision)return NextResponse.json({success:false,code:'EXAM_EDIT_CONFLICT',error:'Đề đã được cập nhật ở phiên khác. Hãy tải lại trước khi lưu.'},{status:409});
+      if(existing&&publishing&&targetExam.editRevision===undefined)return NextResponse.json({success:false,code:'EXAM_EDIT_CONFLICT',error:'Mã đề này đã được lưu. Mở đề trong danh sách để kiểm tra trước khi chỉnh sửa; dữ liệu hiện tại không bị ghi đè.'},{status:409});
+
       if (existing && (existing.submissionCount ?? 0) > 0 &&
           !isDeepStrictEqual(targetExam.questions, JSON.parse(JSON.stringify(existing.questions)))) {
         return NextResponse.json({ success: false, error: 'Đề đã có bài nộp. Nhân bản đề để thay đổi câu hỏi mà không ảnh hưởng kết quả cũ.' }, { status: 409 });
@@ -110,7 +114,7 @@ export async function POST(request: NextRequest) {
       try {
         await examService.saveExam(targetExam, { durable: publishing, expected:existing ?? undefined, createOnly:!existing });
       } catch (error) {
-        if (error instanceof ExamEditConflict) return NextResponse.json({success:false,error:error.message},{status:409});
+        if (error instanceof ExamEditConflict) return NextResponse.json({success:false,code:'EXAM_EDIT_CONFLICT',error:error.message},{status:409});
         if (!publishing) throw error;
         console.error('Unable to publish exam to PostgreSQL', { name: error instanceof Error ? error.name : 'UnknownError' });
         return NextResponse.json({

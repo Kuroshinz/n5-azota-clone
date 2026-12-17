@@ -1,14 +1,14 @@
-import { protect, visibleSettings, migratePin } from './examPin';
+import { protect, visibleSettings, migratePin, storeLocalPin } from './examPin';
 import { Exam, OptionKey, StudentAnswerValue, Submission, DEFAULT_EXAM_SETTINGS, ExamSettings } from '../types/exam';
 import { ProctoringReport } from '../types/proctoring';
 import { parseExamText } from '../parser/examParser';
 import { calculateScore, getExam as getLocalExam, saveExam as saveLocalExam, listExams as listLocalExams, getSubmissions as getLocalSubmissions, saveSubmission as saveLocalSubmission, deleteExam as deleteLocalExam } from '../storage/examStorage';
 import { prisma, isDatabaseConfigured } from './prisma';
 import { deleteEmptyExams, ExamHasSubmissions } from './examDeletion';
-import { createHash, randomUUID } from 'node:crypto';
+import { createHash, randomUUID, randomBytes } from 'node:crypto';
 import { Prisma } from '@prisma/client';
 import { checkSubmissionWindow } from './examAttempt';
-import { ExamEditConflict, ExamVersionChanged, examEditBlocked, examVersion } from './examVersion';
+import { ExamEditConflict, ExamVersionChanged, examEditBlocked, examVersion, rowEditRevision } from './examVersion';
 
 export interface SubmitExamParams {
   attemptId?: string;
@@ -60,10 +60,10 @@ export class ExamService {
       throw new Error('PostgreSQL is required to publish an exam');
     }
 
-    const privateSettings = await protect(exam.id, exam.settings, source);
-    exam.settings = visibleSettings(privateSettings) as ExamSettings;
-    const checkExisting = (current: Pick<Exam,'id'|'questions'|'authorId'> | null) => {
-      if (createOnly && current || expected && (!current || current.authorId !== expected.authorId || examVersion(current) !== examVersion(expected))) {
+    const privateSettings = await protect(exam.id, exam.settings, source, false);
+    const checkExisting = (current: Pick<Exam,'id'|'questions'|'authorId'|'editRevision'> | null) => {
+      if (createOnly && current || expected && (!current || current.authorId !== expected.authorId ||
+          (expected.editRevision ? current.editRevision !== expected.editRevision : examVersion(current) !== examVersion(expected)))) {
         throw new ExamEditConflict();
       }
     };
@@ -73,6 +73,9 @@ export class ExamService {
       if (current && examVersion(current) !== examVersion(exam) && getLocalSubmissions(exam.id).length) {
         throw new ExamEditConflict(examEditBlocked);
       }
+      storeLocalPin(exam.id,privateSettings);
+      exam.settings=visibleSettings(privateSettings) as ExamSettings;
+      exam.editRevision=randomBytes(32).toString('hex');
       saveLocalExam(exam);
       return exam;
     }
@@ -90,23 +93,25 @@ export class ExamService {
       settingsJson: JSON.stringify(privateSettings),
       isPublic: exam.isPublic !== undefined ? exam.isPublic : true,
     };
-    await prisma.$transaction(async tx => {
+    const saved=await prisma.$transaction(async tx => {
       // Serialize all question writes with grading and deletion. A separate
       // count after taking the row lock sees committed concurrent submissions.
       await tx.$queryRaw(Prisma.sql`SELECT id FROM exams WHERE id = ${exam.id} FOR UPDATE`);
       const row = await tx.exam.findUnique({where:{id:exam.id}});
-      const current = row ? {id:row.id,questions:JSON.parse(row.questionsJson),authorId:row.authorId} : null;
+      const current = row ? {id:row.id,questions:JSON.parse(row.questionsJson),authorId:row.authorId,editRevision:rowEditRevision(row)} : null;
       checkExisting(current);
       if (current && examVersion(current) !== examVersion(exam) && await tx.submission.count({where:{examId:exam.id}})) {
         throw new ExamEditConflict(examEditBlocked);
       }
       if (row) {
-        await tx.exam.update({where:{id:exam.id},data:{...data,authorId:safeAuthorId ?? undefined}});
+        return tx.exam.update({where:{id:exam.id},data:{...data,authorId:safeAuthorId ?? undefined}});
       } else {
         // An insert racing on a new ID must not silently overwrite its winner.
-        await tx.exam.create({data:{id:exam.id,...data,authorId:safeAuthorId,createdAt:exam.createdAt ? new Date(exam.createdAt) : new Date()}});
+        return tx.exam.create({data:{id:exam.id,...data,authorId:safeAuthorId,createdAt:exam.createdAt ? new Date(exam.createdAt) : new Date()}});
       }
     },{isolationLevel:Prisma.TransactionIsolationLevel.ReadCommitted});
+    exam.settings=visibleSettings(privateSettings) as ExamSettings;
+    exam.editRevision=rowEditRevision(saved);
     saveLocalExam(exam);
     return exam;
   }
@@ -134,12 +139,12 @@ export class ExamService {
           }
 
           let settings: ExamSettings = { ...DEFAULT_EXAM_SETTINGS };
-          if (record.settingsJson) {
-            settings = { ...DEFAULT_EXAM_SETTINGS, ...visibleSettings(await migratePin(id,record.settingsJson)) };
-          }
+          const privateSettings=record.settingsJson?await migratePin(id,record.settingsJson):{};
+          settings={...DEFAULT_EXAM_SETTINGS,...visibleSettings(privateSettings)};
 
           return {
             id: record.id,
+            editRevision:rowEditRevision({...record,settingsJson:JSON.stringify(privateSettings)}),
             title: record.title,
             durationMinutes: record.durationMinutes,
             totalQuestions: record.totalQuestions,
@@ -164,6 +169,7 @@ export class ExamService {
       if (!local.settings) {
         local.settings = { ...DEFAULT_EXAM_SETTINGS };
       }
+      local.editRevision??=randomBytes(32).toString('hex');
       return {
         ...local,
         submissionCount: getLocalSubmissions(local.id).length,
@@ -207,6 +213,7 @@ export class ExamService {
 
           return {
             id: record.id,
+            editRevision:rowEditRevision(record),
             title: record.title,
             durationMinutes: record.durationMinutes,
             totalQuestions: record.totalQuestions,
@@ -226,6 +233,7 @@ export class ExamService {
     const result = authorId ? local.filter(e => e.authorId === authorId) : local;
     return result.map(e => ({
       ...e,
+      editRevision:e.editRevision??(e.editRevision=randomBytes(32).toString('hex')),
       submissionCount: (e as any).submissionCount ?? getLocalSubmissions(e.id).length,
     }));
   }
