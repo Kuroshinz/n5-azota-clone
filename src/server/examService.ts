@@ -4,7 +4,7 @@ import { ProctoringReport } from '../types/proctoring';
 import { parseExamText } from '../parser/examParser';
 import { calculateScore, getExam as getLocalExam, saveExam as saveLocalExam, listExams as listLocalExams, getSubmissions as getLocalSubmissions, saveSubmission as saveLocalSubmission, deleteExam as deleteLocalExam } from '../storage/examStorage';
 import { prisma, isDatabaseConfigured } from './prisma';
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 
 export interface SubmitExamParams {
   attemptId?: string;
@@ -284,7 +284,7 @@ export class ExamService {
 
     const submissionId = params.attemptId
       ? 'sub-' + createHash('sha256').update(JSON.stringify([params.examId, params.userId ?? null, params.attemptId])).digest('hex')
-      : `sub-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`;
+      : `sub-${randomUUID()}`;
     if (!isDatabaseConfigured && params.attemptId) {
       const existing = memorySubmissions.get(submissionId);
       if (existing) return existing;

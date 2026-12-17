@@ -5,7 +5,6 @@ import React, { useState, useEffect, useMemo } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { Exam, Question, Submission, StudentAnswerValue, DEFAULT_EXAM_SETTINGS } from '../../../../../types/exam';
-import { getExam, getSubmission, saveExam, saveSubmission } from '../../../../../storage/examStorage';
 import { MathView } from '../../../../../components/MathView';
 import {
   CheckCircle2,
@@ -51,6 +50,7 @@ export default function ExamResultPage() {
   const [exam, setExam] = useState<Exam | null>(null);
   const [submission, setSubmission] = useState<Submission | null>(null);
   const [loading, setLoading] = useState(true);
+  const [policy, setPolicy] = useState<'hidden' | 'score_only' | 'score_and_answers'>('hidden');
   const [activeFilter, setActiveFilter] = useState<'all' | 'correct' | 'wrong' | 'unanswered'>('all');
   const [showCertModal, setShowCertModal] = useState(false);
 
@@ -69,35 +69,28 @@ export default function ExamResultPage() {
   useEffect(() => {
     if (!examId || !subId) return;
 
-    // 1. Initial attempt from localStorage
-    const localExam = getExam(examId);
-    if (localExam) setExam(localExam);
-
-    const localSub = getSubmission(subId);
-    if (localSub) setSubmission(localSub);
-
-    // 2. Fetch from server API securely
-    fetch(`/api/submissions/${subId}`)
+    let active = true;
+    setLoading(true);
+    setSubmission(null);
+    setExam(null);
+    setPolicy('hidden');
+    fetch(`/api/submissions/${subId}`, { cache: 'no-store' })
       .then(res => res.json())
       .then(data => {
-        if (data.success && data.submission) {
+        if (active && data.success && data.submission?.examId === examId && data.exam?.id === examId) {
+          setPolicy(data.showPolicy === 'score_and_answers' || data.showPolicy === 'score_only' ? data.showPolicy : 'hidden');
           setSubmission(data.submission);
-          saveSubmission(data.submission);
-          if (data.exam) {
-            setExam(data.exam);
-            saveExam(data.exam);
-          }
+          setExam(data.exam);
         }
       })
       .catch(() => {})
-      .finally(() => {
-        setLoading(false);
-      });
+      .finally(() => { if (active) setLoading(false); });
+    return () => { active = false; };
   }, [examId, subId]);
 
   // Evaluate each question for status and score breakdown
   const evaluatedQuestions = useMemo<EvaluatedQuestion[]>(() => {
-    if (!exam || !submission) return [];
+    if (!exam || !submission || policy !== 'score_and_answers') return [];
 
     return exam.questions.map((q, idx) => {
       const studentAns = submission.answers?.[q.id];
@@ -192,7 +185,7 @@ export default function ExamResultPage() {
         studentAnswer: studentAns,
       };
     });
-  }, [exam, submission]);
+  }, [exam, submission, policy]);
 
   // Counts for filters
   const correctCount = evaluatedQuestions.filter(q => q.status === 'correct').length;
@@ -247,8 +240,7 @@ export default function ExamResultPage() {
     );
   }
 
-  const policy = exam.settings?.showResultAfterSubmit || 'score_and_answers';
-  const score = submission.score;
+  const score = submission.score ?? 0;
   const totalScore = submission.totalScore || 10;
   const scorePercent = totalScore > 0 ? Math.round((score / totalScore) * 100) : 0;
 
@@ -268,7 +260,7 @@ export default function ExamResultPage() {
     <div className="min-h-screen bg-slate-100 pb-20">
       {/* Top Header */}
       <header className="sticky top-0 z-20 border-b border-gray-200 bg-white/95 px-4 sm:px-6 py-3.5 backdrop-blur shadow-sm">
-        <div className="mx-auto flex max-w-6xl items-center justify-between">
+        <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-3">
             <Link
               href="/"
@@ -288,7 +280,7 @@ export default function ExamResultPage() {
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
               onClick={() => window.print()}
@@ -298,14 +290,14 @@ export default function ExamResultPage() {
               <span>In kết quả</span>
             </button>
             {/* Certificate Button */}
-            <button
+            {policy !== 'hidden' && <button
               type="button"
               onClick={() => setShowCertModal(true)}
               className="inline-flex items-center gap-1.5 rounded-xl bg-amber-500 hover:bg-amber-600 px-3.5 py-1.5 text-xs font-bold text-white shadow-md shadow-amber-200 active:scale-95 transition"
             >
               <Award className="h-3.5 w-3.5" />
               <span>Giấy Chứng Nhận 📜</span>
-            </button>
+            </button>}
 
             {/* Retry Wrong Questions Button */}
             {(wrongCount + unansweredCount) > 0 && (
@@ -320,13 +312,13 @@ export default function ExamResultPage() {
               </button>
             )}
 
-            <Link
+            {policy !== 'hidden' && <Link
               href={`/exam/${exam.id}/leaderboard?highlight=${submission.id}`}
               className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 px-3.5 py-1.5 text-xs font-bold text-white shadow-md shadow-indigo-100 transition"
             >
               <Trophy className="h-3.5 w-3.5" />
               <span>Bảng Xếp Hạng</span>
-            </Link>
+            </Link>}
             <Link
               href={`/exam/${exam.id}`}
               className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-3.5 py-1.5 text-xs font-bold text-white shadow-md shadow-indigo-100 hover:bg-indigo-700 active:scale-95 transition"
@@ -456,14 +448,14 @@ export default function ExamResultPage() {
 
               {/* Student Action Highlights Bar */}
               <div className="pt-2 flex flex-wrap items-center gap-2 border-t border-gray-100">
-                <button
+                {policy !== 'hidden' && <button
                   type="button"
                   onClick={() => setShowCertModal(true)}
                   className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-amber-50 border border-amber-300 text-amber-900 text-xs font-bold hover:bg-amber-100 transition shadow-xs"
                 >
                   <Award className="h-4 w-4 text-amber-600" />
                   <span>Xem & Tải Giấy Chứng Nhận Vinh Danh 📜</span>
-                </button>
+                </button>}
 
                 {(wrongCount + unansweredCount) > 0 && (
                   <button
@@ -476,13 +468,13 @@ export default function ExamResultPage() {
                   </button>
                 )}
 
-                <Link
+                {policy !== 'hidden' && <Link
                   href={`/exam/${exam.id}/leaderboard?highlight=${submission.id}`}
                   className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-slate-50 border border-slate-200 text-slate-700 text-xs font-bold hover:bg-slate-100 transition ml-auto"
                 >
                   <Trophy className="h-4 w-4 text-amber-600" />
                   <span>Xem Bảng Xếp Hạng Thí Sinh 🏆</span>
-                </Link>
+                </Link>}
               </div>
             </div>
           </div>
@@ -878,7 +870,7 @@ export default function ExamResultPage() {
       {/* ========================================================== */}
       {/* CERTIFICATE OF ACHIEVEMENT MODAL */}
       {/* ========================================================== */}
-      {showCertModal && (
+      {policy !== 'hidden' && showCertModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4 animate-in fade-in">
           <div className="w-full max-w-2xl rounded-3xl bg-white shadow-2xl border-4 border-amber-400 overflow-y-auto max-h-[92vh] text-center relative p-4 sm:p-8">
             {/* Close Button */}

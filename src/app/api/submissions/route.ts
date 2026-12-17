@@ -1,6 +1,7 @@
 import { admits } from '@/server/examPin';
 import { NextRequest, NextResponse } from 'next/server';
 import { examService } from '@/server/examService';
+import { managesExam, studentResult, privateResultHeaders } from '@/server/resultPolicy';
 import { getAuthUser, isAdminOrOwner } from '@/server/authService';
 
 export async function GET(request: NextRequest) {
@@ -14,50 +15,26 @@ export async function GET(request: NextRequest) {
     const examId = searchParams.get('examId') || undefined;
     const isMyHistory = searchParams.get('myHistory') === 'true';
 
-    // 1. Student asking for their personal exam history
-    if (isMyHistory) {
-      const allSubs = await examService.getSubmissions();
-      const mySubs = allSubs.filter(s => s.userId === currentUser.userId);
-      const enhancedSubs = await Promise.all(
-        mySubs.map(async (sub) => {
-          try {
-            const ex = await examService.getExam(sub.examId);
-            return {
-              ...sub,
-              examTitle: ex?.title || 'Đề thi trắc nghiệm',
-              totalQuestions: ex?.totalQuestions || ex?.questions?.length || 0,
-            };
-          } catch {
-            return { ...sub, examTitle: 'Đề thi trắc nghiệm' };
-          }
-        })
-      );
-      return NextResponse.json({ success: true, submissions: enhancedSubs });
-    }
-
-    // 2. Querying submissions by exam
-    if (examId) {
+    if (examId && !isMyHistory) {
       const exam = await examService.getExam(examId);
-      if (!exam) {
-        return NextResponse.json({ success: false, error: 'Không tìm thấy đề thi' }, { status: 404 });
+      if (!exam) return NextResponse.json({ success: false, error: 'Không tìm thấy đề thi' }, { status: 404 });
+      const submissions = await examService.getSubmissions(examId);
+      if (managesExam(exam, currentUser)) {
+        return NextResponse.json({ success: true, submissions, isAuthor: true }, { headers: privateResultHeaders });
       }
-
-      // If caller is the author of the exam: returns all submissions with isAuthor: true
-      if (exam.authorId && (exam.authorId === currentUser.userId || isAdminOrOwner(currentUser))) {
-        const submissions = await examService.getSubmissions(examId);
-        return NextResponse.json({ success: true, submissions, isAuthor: true });
-      }
-
-      // If caller is NOT the author (student or other teacher): returns only their own submissions with isAuthor: false
-      const allExamSubs = await examService.getSubmissions(examId);
-      const mySubs = allExamSubs.filter(s => s.userId === currentUser.userId);
-      return NextResponse.json({ success: true, submissions: mySubs, isAuthor: false });
+      return NextResponse.json({ success: true, isAuthor: false,
+        submissions: submissions.filter(s => s.userId === currentUser.userId).map(s => studentResult(s, exam, currentUser)),
+      }, { headers: privateResultHeaders });
     }
-
-    // Default: return only current user's personal submissions
-    const allSubs = await examService.getSubmissions();
-    const mySubs = allSubs.filter(s => s.userId === currentUser.userId);
-    return NextResponse.json({ success: true, submissions: mySubs });
+    const mine = (await examService.getSubmissions()).filter(s => s.userId === currentUser.userId);
+    const exams = new Map(await Promise.all([...new Set(mine.map(s => s.examId))].map(async id =>
+      [id, await examService.getExam(id)] as const
+    )));
+    const submissions = mine.map(sub => {
+      const exam = exams.get(sub.examId) ?? null;
+      return { ...studentResult(sub, exam, currentUser), examTitle: exam?.title || 'Đề thi trắc nghiệm', totalQuestions: exam?.totalQuestions ?? 0 };
+    });
+    return NextResponse.json({ success: true, submissions }, { headers: privateResultHeaders });
   } catch (error: any) {
     return NextResponse.json({ success: false, error: error.message }, { status: 500 });
   }
@@ -124,7 +101,7 @@ export async function POST(request: NextRequest) {
       answers: body.answers,
       proctoringReport: body.proctoringReport,
     }, { durable: true });
-    return NextResponse.json({ success: true, submission });
+    return NextResponse.json({ success: true, submission: studentResult(submission, paper, currentUser) }, { headers: privateResultHeaders });
   } catch {
     return NextResponse.json({
       success: false,

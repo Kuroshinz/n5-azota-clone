@@ -31,7 +31,9 @@ import {
   Plus,
 } from 'lucide-react';
 
-function weekReport(rows: Submission[], now: number) {
+type HistorySubmission = Omit<Submission, 'score'> & { score: number | null; scoreHidden?: boolean };
+
+function weekReport(rows: HistorySubmission[], now: number) {
   const day = (ms: number) => Math.floor((ms + 7 * 3600000) / 86400000);
   const today = day(now);
   const monday = today - (today + 3) % 7;
@@ -41,8 +43,8 @@ function weekReport(rows: Submission[], now: number) {
   const last = days.has(today) ? today : today - 1;
   while (days.has(last - streak)) streak++;
   const week = records.filter(r => day(Date.parse(r.submittedAt)) >= monday);
-  const graded = week.filter(r => Number.isFinite(r.score) && r.totalScore > 0);
-  const avg = graded.length ? (graded.reduce((n,r) => n + 10 * r.score / r.totalScore, 0) / graded.length).toFixed(1) : '—';
+  const graded = week.filter(r => typeof r.score === 'number' && Number.isFinite(r.score) && r.totalScore > 0);
+  const avg = graded.length ? (graded.reduce((n,r) => n + 10 * (r.score ?? 0) / r.totalScore, 0) / graded.length).toFixed(1) : '—';
   return { days, monday, today, streak, count: new Set(week.map(r => r.examId)).size, avg };
 }
 
@@ -51,7 +53,7 @@ export default function StudentDashboardPage() {
   const { user, loading: authLoading } = useAuth();
 
   const [exams, setExams] = useState<Exam[]>([]);
-  const [submissions, setSubmissions] = useState<Submission[]>([]);
+  const [submissions, setSubmissions] = useState<HistorySubmission[]>([]);
   const [historyError, setHistoryError] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
 
@@ -458,6 +460,7 @@ export default function StudentDashboardPage() {
                 <div className="divide-y divide-gray-100">
                   {submissions.map((sub) => {
                     const score = sub.score ?? 0;
+                    const scoreHidden = sub.scoreHidden || sub.score === null;
                     const isHigh = score >= 8.0;
                     const isPass = score >= 5.0;
 
@@ -497,8 +500,8 @@ export default function StudentDashboardPage() {
                         <div className="flex flex-col sm:flex-row items-end sm:items-center gap-3">
                           <div className="text-right">
                             <div className="text-xl font-black text-emerald-600">
-                              {score.toFixed(2)}{' '}
-                              <span className="text-xs font-normal text-gray-400">/ 10</span>
+                              {scoreHidden ? 'Chưa công bố' : score.toFixed(2)}{' '}
+                              {!scoreHidden && <span className="text-xs font-normal text-gray-400">/ {sub.totalScore}</span>}
                             </div>
                             <span
                               className={`inline-block text-[10px] font-bold uppercase tracking-wider ${
@@ -509,7 +512,7 @@ export default function StudentDashboardPage() {
                                   : 'text-amber-600'
                               }`}
                             >
-                              {isHigh ? 'Xuất sắc' : isPass ? 'Đạt' : 'Cần ôn lại'}
+                              {scoreHidden ? 'Chờ giáo viên' : isHigh ? 'Xuất sắc' : isPass ? 'Đạt' : 'Cần ôn lại'}
                             </span>
                           </div>
 

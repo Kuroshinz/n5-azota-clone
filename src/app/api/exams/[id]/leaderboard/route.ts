@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { prisma, isDatabaseConfigured } from '@/server/prisma';
+import { getAuthUser } from '@/server/authService';
+import { managesExam, resultPolicy, privateResultHeaders } from '@/server/resultPolicy';
 import { examService } from '@/server/examService';
-import { getSubmissions as getLocalSubmissions } from '@/storage/examStorage';
+
 
 export async function GET(
   req: NextRequest,
@@ -19,35 +20,18 @@ export async function GET(
       return NextResponse.json({ success: false, error: 'Đề thi không tồn tại' }, { status: 404 });
     }
 
-    let rawSubmissions: any[] = [];
-
-    if (isDatabaseConfigured) {
-      try {
-        rawSubmissions = await prisma.submission.findMany({
-          where: { examId },
-          orderBy: [
-            { score: 'desc' },
-            { submittedAt: 'asc' }
-          ],
-          select: {
-            id: true,
-            studentName: true,
-            score: true,
-            totalScore: true,
-            submittedAt: true,
-          }
-        });
-      } catch {
-        rawSubmissions = getLocalSubmissions()
-          .filter(s => s.examId === examId)
-          .sort((a, b) => b.score - a.score || new Date(a.submittedAt).getTime() - new Date(b.submittedAt).getTime());
-      }
-    } else {
-      rawSubmissions = getLocalSubmissions()
-        .filter(s => s.examId === examId)
-        .sort((a, b) => b.score - a.score || new Date(a.submittedAt).getTime() - new Date(b.submittedAt).getTime());
+    const viewer = getAuthUser(req);
+    const manager = managesExam(exam, viewer);
+    const examSummary = { id: exam.id, title: exam.title, durationMinutes: exam.durationMinutes, totalQuestions: exam.totalQuestions };
+    if (!manager && (exam.isPublic === false || exam.settings?.password)) {
+      return NextResponse.json({ success: false, error: 'Bảng xếp hạng chỉ dành cho người quản lý đề này.' }, { status: 403, headers: privateResultHeaders });
     }
-
+    if (resultPolicy(exam, viewer) === 'hidden') {
+      return NextResponse.json({ success: true, exam: examSummary, hidden: true, leaderboard: [] }, { headers: privateResultHeaders });
+    }
+    const rawSubmissions = (await examService.getSubmissions(examId))
+      .sort((a, b) => b.score - a.score || new Date(a.submittedAt).getTime() - new Date(b.submittedAt).getTime());
+    const highlight = new URL(req.url).searchParams.get('highlight');
     // Calculate rank and strictly omit any phone number or sensitive student identifiers
     let currentRank = 1;
     const leaderboard = rawSubmissions.map((sub, index) => {
@@ -58,11 +42,11 @@ export async function GET(
 
       return {
         rank: currentRank,
-        id: sub.id,
+        id: manager || sub.userId && sub.userId === viewer?.userId || sub.id === highlight ? sub.id : `rank-${index + 1}`,
         studentName: sub.studentName || 'Thí sinh',
         score: sub.score,
         totalScore: sub.totalScore || 10,
-        submittedAt: typeof sub.submittedAt === 'string' ? sub.submittedAt : sub.submittedAt?.toISOString(),
+        submittedAt: sub.submittedAt,
       };
     });
 
@@ -76,7 +60,7 @@ export async function GET(
       },
       totalParticipants: leaderboard.length,
       leaderboard,
-    });
+    }, { headers: privateResultHeaders });
   } catch (err: any) {
     return NextResponse.json({ success: false, error: err.message }, { status: 500 });
   }

@@ -40,28 +40,32 @@ export default function ExamLeaderboardPage() {
   const [leaderboard, setLeaderboard] = useState<LeaderboardEntry[]>([]);
   const [totalParticipants, setTotalParticipants] = useState(0);
   const [loading, setLoading] = useState(true);
+  const [unavailable, setUnavailable] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
 
   useEffect(() => {
     if (!examId) return;
     const fetchLeaderboard = async () => {
       setLoading(true);
+      setUnavailable('');
+      setLeaderboard([]);
       try {
-        const res = await fetch(`/api/exams/${examId}/leaderboard`);
+        const res = await fetch(`/api/exams/${examId}/leaderboard?highlight=${encodeURIComponent(highlightSubId)}`, { cache: 'no-store' });
         const data = await res.json();
         if (data.success) {
           setExam(data.exam);
           setLeaderboard(data.leaderboard || []);
           setTotalParticipants(data.totalParticipants || 0);
-        }
+          if (data.hidden) setUnavailable('Giáo viên chưa công bố điểm số.');
+        } else setUnavailable(data.error || 'Không tải được bảng xếp hạng.');
       } catch (e) {
-        console.error('Failed to load leaderboard', e);
+        setUnavailable('Không tải được bảng xếp hạng.');
       } finally {
         setLoading(false);
       }
     };
     fetchLeaderboard();
-  }, [examId]);
+  }, [examId, highlightSubId]);
 
   const handleExportLeaderboardCSV = () => {
     if (leaderboard.length === 0) return;
@@ -185,6 +189,8 @@ export default function ExamLeaderboardPage() {
             <div className="w-10 h-10 border-4 border-indigo-600 border-t-transparent rounded-full animate-spin" />
             <p className="text-xs font-semibold text-slate-500">Đang tải bảng xếp hạng Zenox Exam...</p>
           </div>
+        ) : unavailable ? (
+          <div role="status" className="rounded-2xl border bg-white p-8 text-center font-semibold">{unavailable}</div>
         ) : leaderboard.length === 0 ? (
           <div className="py-16 text-center bg-white rounded-2xl border border-slate-200 p-8 shadow-xs">
             <Trophy className="w-12 h-12 text-slate-300 mx-auto mb-3" />

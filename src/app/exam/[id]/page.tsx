@@ -8,7 +8,6 @@ import { Exam, Question, StudentAnswerValue, Submission, DEFAULT_EXAM_SETTINGS }
 import {
   getExam,
   saveExam,
-  saveSubmission,
 } from '../../../storage/examStorage';
 import { draftKey, questionOrder, readAttempt, secondsLeft } from '@/utils/attemptDraft';
 import { shuffleExamQuestions, validateExamAccess } from '../../../utils/examSettings';
@@ -510,7 +509,6 @@ function ExamSession() {
         setPreviewResult(submission);
         return;
       }
-      try { saveSubmission(submission); } catch { /* already confirmed by server */ }
       router.push(`/exam/${exam.id}/result/${submission.id}`);
     } catch {
       setSubmitError(true);
