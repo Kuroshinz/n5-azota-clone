@@ -2,7 +2,7 @@
 
 import React, { useState, useRef } from 'react';
 import { Question, OptionKey } from '../types/exam';
-import { parseExamText, distributeExamScores, normalizeExamQuestions } from '../parser/examParser';
+import { parseExamText, normalizeExamQuestions } from '../parser/examParser';
 import { extractTextAndImagesFromDocx } from '../parser/wordExtractor';
 import { extractTextFromPdf } from '../parser/pdfExtractor';
 import {
@@ -22,7 +22,7 @@ import {
 interface ImportQuestionsModalProps {
   isOpen: boolean;
   onClose: () => void;
-  onApplyQuestions: (questions: Question[], mode: 'replace' | 'append') => void;
+  onApplyQuestions: (questions: Question[], mode: 'replace' | 'append', redistribute: boolean) => void;
   currentCount: number;
 }
 
@@ -47,6 +47,10 @@ export function ImportQuestionsModal({
   if (!isOpen) return null;
 
   const handleProcessFile = async (file: File) => {
+    if (isExtracting) return;
+    setParsedQuestions([]);
+    setRawText('');
+    setFileInfo(null);
     const ext = file.name.split('.').pop()?.toLowerCase();
     if (!['docx', 'pdf', 'txt', 'md'].includes(ext || '')) {
       setErrorMessage('Vui lòng chọn file định dạng Word (.docx), PDF (.pdf), Text (.txt) hoặc Markdown (.md)');
@@ -103,6 +107,8 @@ export function ImportQuestionsModal({
 
   const handleTextChange = (text: string) => {
     setRawText(text);
+    setErrorMessage(null);
+    setFileInfo(null);
     if (!text.trim()) {
       setParsedQuestions([]);
       return;
@@ -114,20 +120,8 @@ export function ImportQuestionsModal({
   const handleApply = () => {
     if (parsedQuestions.length === 0) return;
 
-    let finalQuestions = normalizeExamQuestions(parsedQuestions);
-
-    if (autoDistribute) {
-      const targetCount = importMode === 'replace' ? finalQuestions.length : currentCount + finalQuestions.length;
-      const scores = distributeExamScores(targetCount, 10);
-      if (importMode === 'replace') {
-        finalQuestions = finalQuestions.map((q, idx) => ({ ...q, score: scores[idx] ?? 0.25 }));
-      } else {
-        const offset = currentCount;
-        finalQuestions = finalQuestions.map((q, idx) => ({ ...q, score: scores[offset + idx] ?? 0.25 }));
-      }
-    }
-
-    onApplyQuestions(finalQuestions, importMode);
+    const finalQuestions = normalizeExamQuestions(parsedQuestions);
+    onApplyQuestions(finalQuestions, importMode, autoDistribute);
     onClose();
   };
 
@@ -161,6 +155,7 @@ export function ImportQuestionsModal({
         <div className="flex border-b border-gray-100 px-6 pt-2 bg-slate-50/50">
           <button
             type="button"
+            disabled={isExtracting}
             onClick={() => setTab('upload')}
             className={`flex items-center gap-2 border-b-2 px-4 py-2.5 text-xs font-bold transition ${
               tab === 'upload'
@@ -173,6 +168,7 @@ export function ImportQuestionsModal({
           </button>
           <button
             type="button"
+            disabled={isExtracting}
             onClick={() => setTab('text')}
             className={`flex items-center gap-2 border-b-2 px-4 py-2.5 text-xs font-bold transition ${
               tab === 'text'
@@ -193,6 +189,7 @@ export function ImportQuestionsModal({
                 ref={fileInputRef}
                 type="file"
                 accept=".docx,.pdf,.txt,.md"
+                disabled={isExtracting}
                 className="hidden"
                 onChange={(e) => {
                   const file = e.target.files?.[0];
@@ -200,7 +197,7 @@ export function ImportQuestionsModal({
                 }}
               />
               <div
-                onClick={() => fileInputRef.current?.click()}
+                onClick={() => { if (!isExtracting) fileInputRef.current?.click(); }}
                 className="group relative cursor-pointer rounded-2xl border-2 border-dashed border-gray-200 bg-gray-50/60 p-8 text-center transition hover:border-indigo-400 hover:bg-indigo-50/20"
               >
                 <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-xl bg-white shadow-xs group-hover:scale-105 transition">

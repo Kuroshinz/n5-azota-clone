@@ -223,8 +223,8 @@ export default function EditExamPage() {
   };
 
   // Handle questions imported from Word/PDF/Text
-  const handleApplyImportedQuestions = (imported: Question[], mode: 'replace' | 'append') => {
-    setQuestions(importQuestionsWithFreshIds(questions, imported, mode, allocateQuestionId.current));
+  const handleApplyImportedQuestions = (imported: Question[], mode: 'replace' | 'append', redistribute: boolean) => {
+    setQuestions(importQuestionsWithFreshIds(questions, imported, mode, allocateQuestionId.current, redistribute));
     setNormalizeToast(`Đã nạp ${imported.length} câu hỏi mới vào đề thi!`);
     setTimeout(() => setNormalizeToast(null), 3000);
   };
@@ -933,12 +933,12 @@ export default function EditExamPage() {
       />
 
       {/* Import Questions Modal */}
-      <ImportQuestionsModal
+      {isImportModalOpen && <ImportQuestionsModal
         isOpen={isImportModalOpen}
         onClose={() => setIsImportModalOpen(false)}
         onApplyQuestions={handleApplyImportedQuestions}
         currentCount={questions.length}
-      />
+      />}
 
       {/* GDPT 2018 Matrix Modal */}
       <GdptMatrixModal

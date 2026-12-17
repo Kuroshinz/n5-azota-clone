@@ -1,4 +1,5 @@
 import type { Question } from '../types/exam';
+import { distributeExamScores } from '../parser/examParser';
 
 export interface QuestionHistory {
   past: Question[][];
@@ -67,7 +68,10 @@ export function createQuestionIdAllocator(questions: Question[], floor = Date.no
   return () => ++highest;
 }
 
-export function importQuestionsWithFreshIds(questions: Question[], imported: Question[], mode: 'replace' | 'append', allocate: () => number): Question[] {
+export function importQuestionsWithFreshIds(questions: Question[], imported: Question[], mode: 'replace' | 'append', allocate: () => number, redistribute = false): Question[] {
   const fresh = imported.map(question => ({ ...question, id: allocate() }));
-  return mode === 'replace' ? fresh : [...questions, ...fresh];
+  const combined = mode === 'replace' ? fresh : [...questions, ...fresh];
+  if (!redistribute) return combined;
+  const scores = distributeExamScores(combined.length, 10);
+  return combined.map((question, index) => ({ ...question, score: scores[index] }));
 }

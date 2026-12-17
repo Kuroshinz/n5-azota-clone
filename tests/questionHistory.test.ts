@@ -72,3 +72,25 @@ describe('Stable identity in saved exam editing', () => {
     expect(allocate()).toBe(25);
   });
 });
+
+describe('Import score consistency', () => {
+  it('redistributes every row after appending when requested, without changing existing identities', () => {
+    const existing = [{...q,id:9,score:4},{...q,id:20,score:6}];
+    const imported = [{...q,score:10}];
+    const result = importQuestionsWithFreshIds(existing, imported, 'append', createQuestionIdAllocator(existing,20), true);
+    expect(result.map(x=>x.id)).toEqual([9,20,21]);
+    expect(result.map(x=>x.score)).toEqual([3.34,3.33,3.33]);
+    expect(existing.map(x=>x.score)).toEqual([4,6]);
+  });
+  it('keeps all individual scores if redistribution is disabled', () => {
+    const existing = [{...q,score:4}];
+    const result = importQuestionsWithFreshIds(existing,[{...q,score:2}],'append',createQuestionIdAllocator(existing,9),false);
+    expect(result.map(x=>x.score)).toEqual([4,2]);
+  });
+  it('redistributes replacement rows without modifying the existing or imported source', () => {
+    const imported = [{...q,score:2},{...q,score:3}];
+    const result = importQuestionsWithFreshIds([q],imported,'replace',createQuestionIdAllocator([q],9),true);
+    expect(result.map(x=>x.score)).toEqual([5,5]);
+    expect(imported.map(x=>x.score)).toEqual([2,3]);
+  });
+});
