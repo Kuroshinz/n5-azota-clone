@@ -1,0 +1,53 @@
+-- PROTOTYPE ONLY. Do not apply this file to production. No app migration.
+CREATE TABLE qa_classrooms (
+  id text PRIMARY KEY,
+  owner_id text NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
+  name text NOT NULL CHECK (length(trim(name)) BETWEEN 1 AND 120),
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE TABLE qa_class_members (
+  classroom_id text NOT NULL REFERENCES qa_classrooms(id) ON DELETE RESTRICT,
+  user_id text NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
+  active boolean NOT NULL DEFAULT true,
+  PRIMARY KEY (classroom_id, user_id)
+);
+CREATE TABLE qa_assignments (
+  id text PRIMARY KEY,
+  classroom_id text NOT NULL REFERENCES qa_classrooms(id) ON DELETE RESTRICT,
+  exam_id text NOT NULL REFERENCES exams(id) ON DELETE RESTRICT,
+  title text NOT NULL,
+  questions jsonb NOT NULL CHECK (jsonb_typeof(questions) = 'array'),
+  version text NOT NULL CHECK (version ~ '^[a-f0-9]{64}$'),
+  duration_minutes integer NOT NULL CHECK (duration_minutes BETWEEN 1 AND 300),
+  opens_at timestamptz NOT NULL,
+  closes_at timestamptz NOT NULL CHECK (closes_at > opens_at)
+);
+CREATE TABLE qa_assignment_roster (
+  assignment_id text NOT NULL REFERENCES qa_assignments(id) ON DELETE RESTRICT,
+  user_id text NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
+  PRIMARY KEY (assignment_id,user_id)
+);
+CREATE TABLE qa_assignment_attempts (
+  id text PRIMARY KEY,
+  assignment_id text NOT NULL,
+  user_id text NOT NULL,
+  started_at timestamptz NOT NULL,
+  deadline timestamptz NOT NULL CHECK (deadline > started_at),
+  submitted_at timestamptz,
+  answers jsonb,
+  score double precision,
+  total_score double precision,
+  UNIQUE (assignment_id,user_id),
+  FOREIGN KEY (assignment_id,user_id) REFERENCES qa_assignment_roster(assignment_id,user_id) ON DELETE RESTRICT,
+  CHECK ((submitted_at IS NULL AND answers IS NULL AND score IS NULL AND total_score IS NULL) OR
+         (submitted_at IS NOT NULL AND answers IS NOT NULL AND score IS NOT NULL AND total_score IS NOT NULL))
+);
+-- Snapshot immutability at database level; eventual cancellation should be a
+-- separate state record, not an update of the assigned exam content.
+CREATE FUNCTION qa_reject_assignment_mutation() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  RAISE EXCEPTION 'Assigned exam snapshot is immutable';
+END;
+$$;
+CREATE TRIGGER qa_assignment_immutable BEFORE UPDATE OR DELETE ON qa_assignments
+  FOR EACH ROW EXECUTE FUNCTION qa_reject_assignment_mutation();

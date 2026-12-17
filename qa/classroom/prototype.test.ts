@@ -1,0 +1,80 @@
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { randomUUID } from 'node:crypto';
+import type { PrismaClient } from '@prisma/client';
+import { ClassroomQA, localClassroomDb } from './service';
+
+it('refuses non-local connection strings even when explicitly opted in',()=>{
+  vi.stubEnv('ZENOX_QA_LOCAL_DB','1');vi.stubEnv('ZENOX_CLASSROOM_QA_URL','postgresql://qa@remote.invalid:5432/zenox_qa_classroom');
+  try{expect(()=>localClassroomDb()).toThrow('Requires explicitly enabled disposable localhost');}
+  finally{vi.unstubAllEnvs();}
+});
+const enabled=process.env.ZENOX_QA_LOCAL_DB==='1' &&
+  /^postgresql:\/\/[^/]+@127\.0\.0\.1:\d+\/zenox_qa_classroom$/.test(process.env.ZENOX_CLASSROOM_QA_URL||'');
+describe.skipIf(!enabled)('Classroom and immutable assignments — isolated PostgreSQL',()=>{
+  let db:PrismaClient,service:ClassroomQA;
+  beforeAll(()=>{db=localClassroomDb();service=new ClassroomQA();});
+  afterAll(async()=>{await service?.close();await db?.$disconnect();});
+  const user=()=>db.user.create({data:{phone:'qa-'+randomUUID(),fullName:'QA Fixture',passwordHash:'not-a-real-password'}});
+  const questions=[{id:1,type:'multiple_choice',content:'QA?',rawText:'QA',score:10,options:[{key:'A',content:'A'},{key:'B',content:'B'}],correctAnswer:'A',explanation:'Hidden'}];
+  async function fixture(openOffset=-60000,closeOffset=600000){
+    const [teacher,other,student,outsider]=await Promise.all([user(),user(),user(),user()]);
+    const paper=await db.exam.create({data:{id:randomUUID(),title:'QA',authorId:teacher.id,questionsJson:JSON.stringify(questions),durationMinutes:5,totalQuestions:1}});
+    const classId=await service.createClass(teacher.id,'Lớp QA');
+    await service.enroll(teacher.id,classId,student.id);
+    const assignmentId=await service.assign(teacher.id,classId,paper.id,new Date(Date.now()+openOffset),new Date(Date.now()+closeOffset));
+    return {teacher,other,student,outsider,paper,classId,assignmentId};
+  }
+  it('isolates classroom ownership and snapshots the assigned roster',async()=>{
+    const f=await fixture();
+    await expect(service.enroll(f.other.id,f.classId,f.outsider.id)).rejects.toThrow('CLASS_ACCESS_DENIED');
+    const otherClass=await service.createClass(f.other.id,'Lớp khác');
+    await expect(service.assign(f.other.id,otherClass,f.paper.id,new Date(),new Date(Date.now()+60000))).rejects.toThrow('EXAM_ACCESS_DENIED');
+    await expect(service.start(f.outsider.id,f.assignmentId)).rejects.toThrow('ASSIGNMENT_ACCESS_DENIED');
+    await service.enroll(f.teacher.id,f.classId,f.outsider.id);
+    await expect(service.start(f.outsider.id,f.assignmentId)).rejects.toThrow('ASSIGNMENT_ACCESS_DENIED');
+    await service.removeMember(f.teacher.id,f.classId,f.student.id);
+    expect((await service.start(f.student.id,f.assignmentId)).questions).toHaveLength(1);
+    const next=await service.assign(f.teacher.id,f.classId,f.paper.id,new Date(Date.now()-1000),new Date(Date.now()+60000));
+    await expect(service.start(f.student.id,next)).rejects.toThrow('ASSIGNMENT_ACCESS_DENIED');
+    expect((await service.start(f.outsider.id,next)).questions).toHaveLength(1);
+  });
+  it('refuses an invalid source exam before storing an assignment',async()=>{
+    const f=await fixture();
+    await db.exam.update({where:{id:f.paper.id},data:{questionsJson:JSON.stringify([{...questions[0],correctAnswer:'D'}])}});
+    await expect(service.assign(f.teacher.id,f.classId,f.paper.id,new Date(),new Date(Date.now()+60000))).rejects.toThrow('INVALID_EXAM');
+  });
+  it('starts one durable attempt with an unchanged deadline across concurrent requests and never returns keys',async()=>{
+    const f=await fixture();
+    const [first,second]=await Promise.all([service.start(f.student.id,f.assignmentId),service.start(f.student.id,f.assignmentId)]);
+    expect(first.id).toBe(second.id);expect(first.deadline).toEqual(second.deadline);
+    expect(first.questions[0]).not.toHaveProperty('correctAnswer');expect(first.questions[0]).not.toHaveProperty('explanation');
+    expect(first.version).toMatch(/^[0-9a-f]{64}$/);
+    const restarted=new ClassroomQA();try{expect((await restarted.start(f.student.id,f.assignmentId)).id).toBe(first.id);}finally{await restarted.close();}
+  });
+  it('retains the assigned answer key when source exam changes; simultaneous retries store one result',async()=>{
+    const f=await fixture();
+    const attempt=await service.start(f.student.id,f.assignmentId);
+    await expect(db.$executeRaw`UPDATE qa_assignments SET title='changed' WHERE id=${f.assignmentId}`).rejects.toThrow();
+    await db.exam.update({where:{id:f.paper.id},data:{questionsJson:JSON.stringify([{...questions[0],correctAnswer:'B'}])}});
+    await expect(service.submit(f.outsider.id,attempt.id,{1:'A'})).rejects.toThrow('ASSIGNMENT_ACCESS_DENIED');
+    const [a,b]=await Promise.all([service.submit(f.student.id,attempt.id,{1:'A'}),service.submit(f.student.id,attempt.id,{1:'A'})]);
+    expect(a).toEqual({score:10,totalScore:10});expect(b).toEqual(a);
+    expect(await service.submit(f.student.id,attempt.id,{1:'B'})).toEqual(a);
+    expect((await service.start(f.student.id,f.assignmentId)).questions).toHaveLength(0);
+    const [row]=await db.$queryRaw<{count:bigint}[]>`SELECT count(*) FROM qa_assignment_attempts WHERE assignment_id=${f.assignmentId}`;
+    expect(row.count).toBe(1n);
+    await expect(db.exam.delete({where:{id:f.paper.id}})).rejects.toThrow();
+    await expect(db.user.delete({where:{id:f.student.id}})).rejects.toThrow();
+  });
+  it('rejects future or closed assignments and expired attempts without saving a grade',async()=>{
+    const future=await fixture(60000,120000);
+    await expect(service.start(future.student.id,future.assignmentId)).rejects.toThrow('ASSIGNMENT_CLOSED');
+    const closed=await fixture(-120000,-60000);
+    await expect(service.start(closed.student.id,closed.assignmentId)).rejects.toThrow('ASSIGNMENT_CLOSED');
+    const f=await fixture();const attempt=await service.start(f.student.id,f.assignmentId);
+    await db.$executeRaw`UPDATE qa_assignment_attempts SET started_at=now()-interval '2 minutes',deadline=now()-interval '1 minute' WHERE id=${attempt.id}`;
+    await expect(service.submit(f.student.id,attempt.id,{1:'A'})).rejects.toThrow('ASSIGNMENT_EXPIRED');
+    const [row]=await db.$queryRaw<{score:number|null}[]>`SELECT score FROM qa_assignment_attempts WHERE id=${attempt.id}`;
+    expect(row.score).toBeNull();
+  });
+});
