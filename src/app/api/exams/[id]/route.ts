@@ -95,7 +95,7 @@ export async function PUT(
 
     // Only author or admin can update the exam
     const isAuthorized = existing.authorId === currentUser.userId || isAdminOrOwner(currentUser);
-    if (existing.authorId && !isAuthorized) {
+    if (!isAuthorized) {
       return NextResponse.json(
         { success: false, error: 'Bạn không có quyền chỉnh sửa đề thi của người khác' },
         { status: 403 }
@@ -156,7 +156,7 @@ export async function DELETE(
 
     // Only author or admin can delete the exam
     const isAuthorized = existing.authorId === currentUser.userId || isAdminOrOwner(currentUser);
-    if (existing.authorId && !isAuthorized) {
+    if (!isAuthorized) {
       return NextResponse.json(
         { success: false, error: 'Bạn không có quyền xóa đề thi của người khác' },
         { status: 403 }
@@ -189,8 +189,8 @@ export async function POST(
       return NextResponse.json({ success: false, error: 'Không tìm thấy đề thi' }, { status: 404 });
     }
 
-    // Permission: must be author, admin, or exam is public
-    const isAuthorized = existing.authorId === currentUser.userId || isAdminOrOwner(currentUser) || (existing.isPublic !== false && !existing.settings?.password);
+    // Copying includes the answer key, so public visibility alone is not sufficient.
+    const isAuthorized = existing.authorId === currentUser.userId || isAdminOrOwner(currentUser);
     if (!isAuthorized) {
       return NextResponse.json(
         { success: false, error: 'Bạn không có quyền nhân bản đề thi này' },
@@ -225,7 +225,7 @@ export async function POST(
       isPublic: existing.isPublic !== undefined ? existing.isPublic : true,
     };
 
-    await examService.saveExam(clonedExam, {source:id});
+    await examService.saveExam(clonedExam, {source:id, durable:true});
     return NextResponse.json({ success: true, exam: clonedExam });
   } catch (error: any) {
     return NextResponse.json({ success: false, error: error.message }, { status: 500 });

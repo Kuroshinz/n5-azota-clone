@@ -88,7 +88,7 @@ export async function POST(request: NextRequest) {
       let existing = null;
       if (targetId) {
         existing = await examService.getExam(targetId);
-        if (existing && existing.authorId && existing.authorId !== authorId && !isAdminOrOwner(currentUser)) {
+        if (existing && existing.authorId !== authorId && !isAdminOrOwner(currentUser)) {
           return NextResponse.json(
             { success: false, error: 'Bạn không có quyền chỉnh sửa đề thi của người khác' },
             { status: 403 }
@@ -100,7 +100,7 @@ export async function POST(request: NextRequest) {
           !isDeepStrictEqual(targetExam.questions, JSON.parse(JSON.stringify(existing.questions)))) {
         return NextResponse.json({ success: false, error: 'Đề đã có bài nộp. Nhân bản đề để thay đổi câu hỏi mà không ảnh hưởng kết quả cũ.' }, { status: 409 });
       }
-      if (existing && existing.authorId && isAdminOrOwner(currentUser)) {
+      if (existing && isAdminOrOwner(currentUser)) {
         targetExam.authorId = existing.authorId;
       } else {
         targetExam.authorId = authorId;

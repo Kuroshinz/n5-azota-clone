@@ -72,21 +72,26 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ success: false, error: 'Mã đề thi không hợp lệ' }, { status: 400 });
     }
 
+    if (body.isPreview !== undefined && typeof body.isPreview !== 'boolean') {
+      return NextResponse.json({success:false,error:'Chế độ làm bài không hợp lệ.'},{status:400});
+    }
+    if (body.isPreview && !currentUser) {
+      return NextResponse.json({success:false,error:'Vui lòng đăng nhập để làm thử đề.'},{status:401});
+    }
     const paper = await examService.getExam(body.examId);
     if (!paper) return NextResponse.json({success:false},{status:404});
     const manager = currentUser && (paper.authorId === currentUser.userId || isAdminOrOwner(currentUser));
+    if (body.isPreview && !manager) {
+      return NextResponse.json({success:false,error:'Chỉ người tạo đề hoặc quản trị viên được làm thử.'},{status:403});
+    }
     if (!manager && (paper.isPublic === false || (paper.settings?.password && !await admits(paper.id,body.ticket)))) {
       return NextResponse.json({success:false,error:'Vui lòng xác thực lại quyền vào thi.'},{status:403});
     }
 
     // Handle Teacher Test Run / Preview mode (grade without persisting to database/leaderboard)
     if (body.isPreview) {
-      const exam = await examService.getExam(body.examId);
-      if (!exam) {
-        return NextResponse.json({ success: false, error: 'Đề thi không tồn tại' }, { status: 404 });
-      }
       const { calculateScore } = await import('@/storage/examStorage');
-      const { score, totalScore } = calculateScore(exam, body.answers || {});
+      const { score, totalScore } = calculateScore(paper, body.answers || {});
       const previewSub = {
         id: `preview-${Date.now()}`,
         examId: body.examId,
@@ -100,7 +105,7 @@ export async function POST(request: NextRequest) {
         proctoringReport: body.proctoringReport || { tabSwitchCount: 0, fullScreenExitCount: 0, violations: [] },
         isPreview: true,
       };
-      return NextResponse.json({ success: true, submission: previewSub });
+      return NextResponse.json({ success: true, submission: previewSub }, {headers:{'Cache-Control':'private, no-store'}});
     }
 
     // Accept submission from logged in user or guest student

@@ -187,6 +187,7 @@ function ExamSession() {
       }, 50);
     }
   };
+  const [previewResult, setPreviewResult] = useState<Submission | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState(false);
   const pendingAttempt = useRef<string | null>(null);
@@ -257,6 +258,10 @@ function ExamSession() {
       .then(data => {
         if (!active) return;
         if (data.success && data.exam) {
+          if (isPreview && !data.isAuthor) {
+            setAccessError('Chỉ người tạo đề hoặc quản trị viên được làm thử.');
+            return;
+          }
           setLocked(!!data.locked);
           setReadyId(examId);
           setExam(data.exam);
@@ -279,7 +284,7 @@ function ExamSession() {
           setDisplayQuestions(questionsToDisplay);
           const customTime = isRetryParam ? Math.max(5, questionsToDisplay.length * 3) : data.exam.durationMinutes;
           setTimeLeftSeconds(customTime * 60);
-          if (!data.locked) saveExam(data.exam);
+          if (!data.locked && !isPreview) saveExam(data.exam);
         } else {
           setAccessError(data.error || 'Không tải được đề thi.');
         }
@@ -289,7 +294,7 @@ function ExamSession() {
       });
 
     return () => { active = false; };
-  }, [examId]);
+  }, [examId, isPreview]);
 
   const persist = (pending = false) => {
     if (!storageKey.current || finished.current || !hasStarted) return;
@@ -359,7 +364,7 @@ function ExamSession() {
     // Validate access (password / time limits)
     if (readyId !== examId || checking) return;
     const check = validateExamAccess(exam.settings ? {...exam.settings,password:undefined} : undefined, '');
-    if (!check.allowed) {
+    if (!isPreview && !check.allowed) {
       if (check.reason === 'invalid_password') {
         setAccessError('Mật khẩu đề thi không đúng. Vui lòng kiểm tra lại!');
       } else if (check.reason === 'not_started') {
@@ -500,8 +505,13 @@ function ExamSession() {
       }
       finished.current = true;
       try { if (storageKey.current) sessionStorage.removeItem(storageKey.current); } catch {}
-      try { if (!isPreview) saveSubmission(submission); } catch { /* already confirmed by server */ }
-      router.push(`/exam/${exam.id}/result/${submission.id}${isPreview ? '?preview=true' : ''}`);
+      if (isPreview) {
+        setHasStarted(false);
+        setPreviewResult(submission);
+        return;
+      }
+      try { saveSubmission(submission); } catch { /* already confirmed by server */ }
+      router.push(`/exam/${exam.id}/result/${submission.id}`);
     } catch {
       setSubmitError(true);
     } finally {
@@ -524,6 +534,39 @@ function ExamSession() {
     );
   }
 
+  // A test run is never persisted, so show its result in this session instead of
+  // navigating to an official result URL that cannot exist.
+  if (previewResult) {
+    return (
+      <main className="mx-auto flex min-h-screen max-w-lg flex-col justify-center p-4 sm:p-6">
+        <section className="rounded-2xl border border-gray-200 bg-white p-6 text-center shadow-sm">
+          <CheckCircle2 className="mx-auto mb-3 h-12 w-12 text-emerald-600" />
+          <h1 className="text-xl font-bold text-gray-900">Kết quả làm thử</h1>
+          <p className="mt-2 break-words text-sm text-gray-500">{exam.title}</p>
+          <p className="my-6 text-4xl font-bold text-indigo-700 tabular-nums">{previewResult.score} / {previewResult.totalScore}</p>
+          <p className="mb-6 text-sm text-gray-600">Kết quả này không được ghi vào bảng điểm hoặc lịch sử học sinh.</p>
+          <div className="flex flex-col gap-3">
+            <button type="button" onClick={() => window.location.reload()} className="rounded-xl bg-indigo-600 px-4 py-3 text-sm font-semibold text-white">Làm thử lại</button>
+            <Link href="/teacher/exams" className="rounded-xl border border-gray-200 px-4 py-3 text-sm font-semibold text-gray-700">Về danh sách đề thi</Link>
+          </div>
+        </section>
+      </main>
+    );
+  }
+
+  if (isPreview && readyId !== examId && accessError) {
+    return (
+      <main className="mx-auto flex min-h-screen max-w-lg flex-col justify-center p-4">
+        <section className="rounded-2xl border border-gray-200 bg-white p-6 text-center shadow-sm">
+          <AlertCircle className="mx-auto mb-3 h-10 w-10 text-rose-500" />
+          <h1 className="text-xl font-bold text-gray-900">Không thể làm thử đề</h1>
+          <p role="alert" className="my-4 text-sm text-gray-600">{accessError}</p>
+          <Link href={`/exam/${examId}`} className="block rounded-xl bg-indigo-600 px-4 py-3 text-sm font-semibold text-white">Vào phòng thi thông thường</Link>
+        </section>
+      </main>
+    );
+  }
+
   // Pre-exam Start Screen (Lobby)
   if (!hasStarted) {
     const hasPassword = locked;
@@ -542,7 +585,7 @@ function ExamSession() {
           </p>
 
           {/* Teacher Preview Mode Banner if active */}
-          {isPreview && (
+          {isPreview && readyId === examId && (
             <div className="mb-6 rounded-2xl bg-amber-50 p-4 border border-amber-200 text-left flex items-start gap-3">
               <div className="p-2 rounded-xl bg-amber-100 text-amber-700 shrink-0">
                 <PlayCircle className="w-5 h-5" />
