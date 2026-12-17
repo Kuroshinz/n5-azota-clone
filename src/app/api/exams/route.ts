@@ -1,7 +1,8 @@
+import { isDeepStrictEqual } from 'node:util';
 import { NextRequest, NextResponse } from 'next/server';
 import { examService } from '@/server/examService';
 import { getAuthUser, isAdminOrOwner } from '@/server/authService';
-import { reviewExamQuestions } from '@/utils/examReview';
+import { validExamQuestionSet } from '@/utils/examReview';
 
 export async function GET(request: NextRequest) {
   try {
@@ -70,8 +71,7 @@ export async function POST(request: NextRequest) {
               typeof targetExam.title !== 'string' || !targetExam.title.trim() ||
               !Number.isInteger(targetExam.durationMinutes) ||
               targetExam.durationMinutes < 1 || targetExam.durationMinutes > 300 ||
-              !Array.isArray(targetExam.questions) || targetExam.questions.length === 0 ||
-              reviewExamQuestions(targetExam.questions).invalidCount > 0) {
+              !validExamQuestionSet(targetExam.questions)) {
             return NextResponse.json({ success: false, error: 'Kiểm tra tên đề, thời gian, điểm và đáp án trước khi xuất bản.' }, { status: 400 });
           }
         } catch {
@@ -91,6 +91,10 @@ export async function POST(request: NextRequest) {
         }
       }
 
+      if (existing && (existing.submissionCount ?? 0) > 0 &&
+          !isDeepStrictEqual(targetExam.questions, JSON.parse(JSON.stringify(existing.questions)))) {
+        return NextResponse.json({ success: false, error: 'Đề đã có bài nộp. Nhân bản đề để thay đổi câu hỏi mà không ảnh hưởng kết quả cũ.' }, { status: 409 });
+      }
       if (existing && existing.authorId && isAdminOrOwner(currentUser)) {
         targetExam.authorId = existing.authorId;
       } else {

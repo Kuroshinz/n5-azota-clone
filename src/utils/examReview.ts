@@ -47,3 +47,22 @@ export function reviewExamQuestions(questions: Question[]) {
     totalScore: questions.reduce((sum, question) => sum + (Number.isFinite(question.score) ? question.score : 0), 0),
   };
 }
+
+/** Validate untrusted question-set payloads before publishing or replacing saved questions. */
+export function validExamQuestionSet(value: unknown): value is Question[] {
+  if (!Array.isArray(value) || value.length === 0) return false;
+  const ids = new Set<number>();
+  try {
+    for (const q of value) {
+      if (!q || !Number.isSafeInteger(q.id) || q.id <= 0 || ids.has(q.id) ||
+          typeof q.content !== 'string' || !Array.isArray(q.options) ||
+          !['multiple_choice', 'true_false', 'short_answer'].includes(q.type ?? 'multiple_choice')) return false;
+      ids.add(q.id);
+      if (q.options.some((o: any) => !o || !['A','B','C','D'].includes(o.key) || typeof o.content !== 'string')) return false;
+      if (q.subItems !== undefined && (!Array.isArray(q.subItems) || q.subItems.some((o: any) =>
+        !o || !['a','b','c','d'].includes(o.key) || typeof o.content !== 'string'))) return false;
+      if (q.acceptedAnswers !== undefined && (!Array.isArray(q.acceptedAnswers) || q.acceptedAnswers.some((a: unknown) => typeof a !== 'string'))) return false;
+    }
+    return reviewExamQuestions(value).invalidCount === 0;
+  } catch { return false; }
+}

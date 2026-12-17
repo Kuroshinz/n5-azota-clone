@@ -9,7 +9,7 @@ import { Exam, Question, ExamSettings, DEFAULT_EXAM_SETTINGS } from '../../../..
 import { distributeExamScores, normalizeExamQuestions, normalizeQuestion } from '../../../../parser/examParser';
 import { ImportQuestionsModal } from '../../../../components/ImportQuestionsModal';
 import { hasFormulaOrCharacterIssue, fixExamQuestionsCharacters } from '../../../../parser/mathConverter';
-import { getExam, saveExam } from '../../../../storage/examStorage';
+import { validExamQuestionSet } from '../../../../utils/examReview';
 import { QuestionEditorCard } from '../../../../components/QuestionEditorCard';
 import { ExamSettingsModal } from '../../../../components/ExamSettingsModal';
 import { GdptMatrixModal } from '../../../../components/GdptMatrixModal';
@@ -73,6 +73,9 @@ export default function EditExamPage() {
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const [isMatrixOpen, setIsMatrixOpen] = useState(false);
   const [saveSuccess, setSaveSuccess] = useState(false);
+  const [saveError, setSaveError] = useState('');
+  const saving = React.useRef(false);
+  const [reload, setReload] = useState(0);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [isUnauthorized, setIsUnauthorized] = useState(false);
   const [copiedLink, setCopiedLink] = useState(false);
@@ -82,67 +85,40 @@ export default function EditExamPage() {
   const [dragOverIndex, setDragOverIndex] = useState<number | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
 
-  // Load exam
+  // Always load the authoritative version; never edit stale or sanitized cached questions.
   useEffect(() => {
-    if (!examId) return;
-
+    if (!examId || authLoading) return;
+    let cancelled = false;
     const loadData = async () => {
       setIsLoading(true);
       setIsUnauthorized(false);
       setErrorMessage(null);
-
-      // 1. Check local cache
-      const local = getExam(examId);
-      if (local) {
-        setExam(local);
-        setTitle(local.title);
-        setDurationMinutes(local.durationMinutes);
-        setQuestions(local.questions || []);
-        setSettings(local.settings || DEFAULT_EXAM_SETTINGS);
-        setIsPublic(local.isPublic !== false);
-      }
-
-      // 2. Fetch from database
+      setExam(null);
       try {
-        const token = typeof window !== 'undefined' ? (localStorage.getItem('azota_token') || localStorage.getItem('token')) : null;
-        const res = await fetch(`/api/exams/${examId}`, {
-          headers: token ? { 'Authorization': `Bearer ${token}` } : {},
-        });
-        if (res.status === 403) {
-          setIsUnauthorized(true);
-          setIsLoading(false);
-          return;
-        }
-
+        const res = await fetch(`/api/exams/${examId}`, { cache: 'no-store' });
+        if (cancelled) return;
+        if (res.status === 403 || res.status === 401) { setIsUnauthorized(true); return; }
+        if (res.status === 404) { setErrorMessage('Đề thi không tồn tại hoặc đã bị xóa.'); return; }
+        if (!res.ok) throw new Error();
         const data = await res.json();
-        if (data.success && data.exam) {
-          // Check ownership if user is loaded
-          const isPrivileged = Boolean(user && (user.role === 'ADMIN' || user.role === 'OWNER' || user.phone === '0999999999'));
-          if (user && !isPrivileged && data.exam.authorId && data.exam.authorId !== user.id) {
-            setIsUnauthorized(true);
-            setIsLoading(false);
-            return;
-          }
-
-          setExam(data.exam);
-          setTitle(data.exam.title);
-          setDurationMinutes(data.exam.durationMinutes);
-          setQuestions(data.exam.questions || []);
-          setSettings(data.exam.settings || DEFAULT_EXAM_SETTINGS);
-          setIsPublic(data.exam.isPublic !== false);
-          saveExam(data.exam);
-        } else if (!local) {
-          setErrorMessage('Không tìm thấy đề thi này');
-        }
-      } catch (e) {
-        console.warn('API error loading exam', e);
+        if (cancelled) return;
+        if (!data.success || !data.exam) throw new Error();
+        if (!data.isAuthor || !user) { setIsUnauthorized(true); return; }
+        setExam(data.exam);
+        setTitle(data.exam.title);
+        setDurationMinutes(data.exam.durationMinutes);
+        setQuestions(data.exam.questions || []);
+        setSettings(data.exam.settings || DEFAULT_EXAM_SETTINGS);
+        setIsPublic(data.exam.isPublic !== false);
+      } catch {
+        if (!cancelled) setErrorMessage('Chưa tải được đề từ máy chủ. Kiểm tra kết nối và thử lại.');
       } finally {
-        setIsLoading(false);
+        if (!cancelled) setIsLoading(false);
       }
     };
-
     loadData();
-  }, [examId, user]);
+    return () => { cancelled = true; };
+  }, [examId, authLoading, user, reload]);
 
   // Question editing handlers
   const handleQuestionChange = (index: number, updated: Question) => {
@@ -350,15 +326,17 @@ export default function EditExamPage() {
 
   // Save changes
   const handleSaveExam = async () => {
-    if (!title.trim()) {
-      alert('Vui lòng nhập tiêu đề đề thi');
+    if (saving.current || saveSuccess || !exam) return;
+    setSaveError('');
+    if (!title.trim() || !Number.isInteger(durationMinutes) || durationMinutes < 1 || durationMinutes > 300) {
+      setSaveError('Kiểm tra tiêu đề và thời gian làm bài (1–300 phút).');
       return;
     }
-    if (questions.length === 0) {
-      alert('Đề thi phải có ít nhất 1 câu hỏi');
+    if (JSON.stringify(questions) !== JSON.stringify(exam.questions) && !validExamQuestionSet(questions)) {
+      setSaveError('Kiểm tra nội dung, điểm và đáp án trước khi lưu.');
       return;
     }
-
+    saving.current = true;
     setIsSaving(true);
     setSaveSuccess(false);
 
@@ -393,8 +371,7 @@ export default function EditExamPage() {
       }
 
       const data = await res.json();
-      if (data.success) {
-        saveExam(data.exam);
+      if (res.ok && data.success === true && data.exam?.id === examId) {
         setSettings(data.exam.settings);
         setSaveSuccess(true);
         setTimeout(() => {
@@ -402,11 +379,12 @@ export default function EditExamPage() {
           if (user?.role === 'ADMIN' || user?.role === 'OWNER') { router.push('/admin'); } else { router.push('/teacher/exams'); }
         }, 1200);
       } else {
-        alert(data.error || 'Lỗi khi lưu đề thi');
+        setSaveError(data.error || 'Máy chủ chưa xác nhận lưu đề. Vui lòng thử lại.');
       }
     } catch (e) {
-      alert('Chưa thể lưu đề lên máy chủ. Vui lòng thử lại.');
+      setSaveError('Chưa thể lưu đề lên máy chủ. Vui lòng thử lại.');
     } finally {
+      saving.current = false;
       setIsSaving(false);
     }
   };
@@ -489,8 +467,9 @@ export default function EditExamPage() {
         <Navbar />
         <div className="mx-auto max-w-md my-16 text-center bg-white p-8 rounded-2xl border border-gray-200 shadow-sm">
           <AlertCircle className="h-10 w-10 text-rose-500 mx-auto mb-3" />
-          <h2 className="text-base font-bold text-gray-900 mb-2">Không tìm thấy đề thi</h2>
-          <p className="text-xs text-gray-500 mb-6">Đề thi này không tồn tại hoặc đã bị xóa khỏi hệ thống.</p>
+          <h2 className="text-base font-bold text-gray-900 mb-2">Chưa mở được đề thi</h2>
+          <p role="alert" className="text-xs text-gray-500 mb-6">{errorMessage || 'Không tải được đề thi.'}</p>
+          <button type="button" onClick={() => setReload(value => value + 1)} className="mr-2 rounded-xl border border-gray-200 px-4 py-2 text-xs font-bold">Thử lại</button>
           <Link
             href="/teacher/exams"
             className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-4 py-2 text-xs font-semibold text-white hover:bg-indigo-700 transition"
@@ -615,7 +594,7 @@ export default function EditExamPage() {
             {/* Save Button */}
             <button
               onClick={handleSaveExam}
-              disabled={isSaving}
+              disabled={isSaving || saveSuccess}
               className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-semibold text-white shadow-sm transition ${
                 saveSuccess
                   ? 'bg-emerald-600 hover:bg-emerald-700'
@@ -642,6 +621,8 @@ export default function EditExamPage() {
           </div>
         </div>
 
+        {saveError && <p role="alert" className="mb-4 rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm text-rose-800">{saveError}</p>}
+        {(exam.submissionCount ?? 0) > 0 && <p className="mb-4 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">Đề đã có bài nộp. Hãy nhân bản đề từ danh sách đề thi nếu cần sửa câu hỏi; chỉ lưu thông tin và cấu hình không đổi nội dung câu hỏi.</p>}
         {/* Basic Info & Sharing Card */}
         <div className="mb-6 rounded-2xl border border-gray-200 bg-white p-5 shadow-sm">
           <div className="grid grid-cols-1 md:grid-cols-12 gap-4 items-center">

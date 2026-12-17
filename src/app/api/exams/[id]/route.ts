@@ -1,3 +1,5 @@
+import { isDeepStrictEqual } from 'node:util';
+import { validExamQuestionSet } from '@/utils/examReview';
 import { admits } from '@/server/examPin';
 import { NextRequest, NextResponse } from 'next/server';
 import { examService } from '@/server/examService';
@@ -100,11 +102,31 @@ export async function PUT(
     }
 
     const body = await request.json();
+    if (!body || typeof body !== 'object' || Array.isArray(body)) {
+      return NextResponse.json({ success: false, error: 'Dữ liệu cập nhật không hợp lệ.' }, { status: 400 });
+    }
+    if (body.title !== undefined && (typeof body.title !== 'string' || !body.title.trim()) ||
+        body.durationMinutes !== undefined && (!Number.isInteger(body.durationMinutes) || body.durationMinutes < 1 || body.durationMinutes > 300) ||
+        body.isPublic !== undefined && typeof body.isPublic !== 'boolean' ||
+        body.settings !== undefined && (!body.settings || typeof body.settings !== 'object' || Array.isArray(body.settings))) {
+      return NextResponse.json({ success: false, error: 'Kiểm tra tên đề, thời gian và cấu hình.' }, { status: 400 });
+    }
+    const questionsChanged = body.questions !== undefined && !isDeepStrictEqual(body.questions, JSON.parse(JSON.stringify(existing.questions)));
+    if (questionsChanged && !validExamQuestionSet(body.questions)) {
+      return NextResponse.json({ success: false, error: 'Kiểm tra nội dung, mã câu hỏi, điểm và đáp án trước khi lưu.' }, { status: 400 });
+    }
+    if (questionsChanged && (existing.submissionCount ?? 0) > 0) {
+      return NextResponse.json({ success: false, error: 'Đề đã có bài nộp. Nhân bản đề để thay đổi câu hỏi mà không ảnh hưởng kết quả cũ.' }, { status: 409 });
+    }
+    const questions = questionsChanged ? body.questions : existing.questions;
     const updatedExam = {
       ...existing,
-      ...body,
-      id,
-      authorId: existing.authorId, // preserve author
+      title: body.title === undefined ? existing.title : body.title.trim(),
+      durationMinutes: body.durationMinutes ?? existing.durationMinutes,
+      isPublic: body.isPublic ?? existing.isPublic,
+      settings: body.settings ?? existing.settings,
+      questions,
+      totalQuestions: questions.length,
     };
     await examService.saveExam(updatedExam, {durable:true});
     return NextResponse.json({ success: true, exam: updatedExam });

@@ -191,7 +191,7 @@ export class ExamService {
       }
       return {
         ...local,
-        submissionCount: (local as any).submissionCount ?? getLocalSubmissions(local.id).length,
+        submissionCount: getLocalSubmissions(local.id).length,
       };
     }
     return null;
