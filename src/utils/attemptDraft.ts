@@ -2,6 +2,7 @@ import type { Question, StudentAnswerValue } from '../types/exam';
 
 export type AttemptDraft = {
   attemptId: string;
+  examVersion?: string;
   deadline: number;
   answers: Record<number, StudentAnswerValue>;
   flags: number[];
@@ -31,6 +32,7 @@ export function readAttempt(raw: string | null, questions: Question[], maxSecond
   try {
     const saved: AttemptDraft = JSON.parse(raw);
     if (!saved || typeof saved.attemptId !== 'string' || !/^[a-f0-9-]{36}$/i.test(saved.attemptId) ||
+        (saved.examVersion !== undefined && (typeof saved.examVersion !== 'string' || !/^[a-f0-9]{64}$/.test(saved.examVersion))) ||
         !Number.isFinite(saved.deadline) || saved.deadline < now - 86400000 ||
         !Array.isArray(saved.order) || saved.order.length !== questions.length ||
         !Array.isArray(saved.flags) || !saved.answers || typeof saved.answers !== 'object' ||

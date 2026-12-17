@@ -1,3 +1,4 @@
+import { ExamEditConflict } from '@/server/examVersion';
 import { examScheduleError } from '@/utils/examSettings';
 import { isDeepStrictEqual } from 'node:util';
 import { NextRequest, NextResponse } from 'next/server';
@@ -107,8 +108,9 @@ export async function POST(request: NextRequest) {
       }
       if (targetExam.isPublic === undefined) targetExam.isPublic = true;
       try {
-        await examService.saveExam(targetExam, { durable: publishing });
+        await examService.saveExam(targetExam, { durable: publishing, expected:existing ?? undefined, createOnly:!existing });
       } catch (error) {
+        if (error instanceof ExamEditConflict) return NextResponse.json({success:false,error:error.message},{status:409});
         if (!publishing) throw error;
         console.error('Unable to publish exam to PostgreSQL', { name: error instanceof Error ? error.name : 'UnknownError' });
         return NextResponse.json({

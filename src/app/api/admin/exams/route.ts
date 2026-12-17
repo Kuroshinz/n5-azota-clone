@@ -1,3 +1,4 @@
+import { ExamEditConflict } from '@/server/examVersion';
 import { examCode, normalizeExamCode } from '@/utils/examCode';
 import { deleteEmptyExams, ExamHasSubmissions, examDeletionBlocked } from '@/server/examDeletion';
 import { safeJSON, migratePin } from '@/server/examPin';
@@ -295,13 +296,14 @@ export async function PUT(req: NextRequest) {
       settings: settings !== undefined ? { ...existing.settings, ...settings } : existing.settings,
     };
 
-    await examService.saveExam(updated, {durable:true});
+    await examService.saveExam(updated, {durable:true,expected:existing});
     return NextResponse.json({
       success: true,
       message: 'Cập nhật thông tin đề thi thành công',
       exam: updated,
     });
   } catch (err: any) {
+    if (err instanceof ExamEditConflict) return NextResponse.json({success:false,error:err.message},{status:409});
     return unavailable();
   }
 }

@@ -140,6 +140,8 @@ function ExamSession() {
   const [readyId, setReadyId] = useState('');
   const [checking, setChecking] = useState(false);
   const ticket = useRef('');
+  const version = useRef('');
+  const [versionConflict, setVersionConflict] = useState(false);
   const [passwordInput, setPasswordInput] = useState('');
   const [accessError, setAccessError] = useState<string | null>(null);
   const { user } = useAuth();
@@ -250,9 +252,10 @@ function ExamSession() {
     setHasStarted(false);
     setPasswordInput('');
     ticket.current = '';
+    version.current = '';
     setAccessError(null);
     // 2. Fetch official exam from server database
-    fetch(`/api/exams/${examId}`)
+    fetch(`/api/exams/${examId}`, {cache:'no-store'})
       .then(res => res.json())
       .then(data => {
         if (!active) return;
@@ -261,6 +264,7 @@ function ExamSession() {
             setAccessError('Chỉ người tạo đề hoặc quản trị viên được làm thử.');
             return;
           }
+          version.current = typeof data.examVersion === 'string' ? data.examVersion : '';
           setLocked(!!data.locked);
           setReadyId(examId);
           setExam(data.exam);
@@ -299,7 +303,7 @@ function ExamSession() {
     if (!storageKey.current || finished.current || !hasStarted) return;
     try {
       sessionStorage.setItem(storageKey.current, JSON.stringify({
-        attemptId: pendingAttempt.current, deadline: deadline.current,
+        attemptId: pendingAttempt.current, examVersion:version.current || undefined, deadline: deadline.current,
         answers, flags: Array.from(flaggedIds), order: questionOrder(displayQuestions),
         current: currentQuestionIndex, mode: viewMode, submitted: pending
       }));
@@ -394,6 +398,7 @@ function ExamSession() {
         }).then(r=>r.json());
         if (!data.success || data.locked || !data.exam?.questions?.length) throw new Error();
         ticket.current = access.ticket;
+        version.current = typeof data.examVersion === 'string' ? data.examVersion : '';
         setExam(data.exam);
         questionsToDisplay = data.exam.questions;
           if (isRetryParam && typeof window !== 'undefined') {
@@ -421,6 +426,7 @@ function ExamSession() {
         setChecking(false);
       }
     }
+    if (!version.current) { setAccessError('Không xác định được phiên bản đề. Hãy tải lại trang.'); return; }
     const duration = (isRetryParam ? Math.max(5, questionsToDisplay.length * 3) : exam.durationMinutes) * 60;
     deadline.current = Date.now() + duration * 1000;
     pendingAttempt.current = crypto.randomUUID();
@@ -444,6 +450,13 @@ function ExamSession() {
       setViewMode(saved.mode);
       setCurrentQuestionIndex(saved.current);
       setRestored(true);
+      if (saved.examVersion && saved.examVersion !== version.current) {
+        // Never attach old answers to a new answer key, even if visible questions are unchanged.
+        version.current = saved.examVersion;
+        setVersionConflict(true);
+        timeoutSent.current = true;
+        setSubmitError(true);
+      }
       if (saved.submitted) {
         timeoutSent.current = true;
         setSubmitError(true);
@@ -466,7 +479,7 @@ function ExamSession() {
   };
 
   const handleSubmitExam = async (forced = false) => {
-    if (!exam || submitInFlight.current || finished.current) return;
+    if (!exam || versionConflict || submitInFlight.current || finished.current) return;
     setShowConfirmSubmit(false);
     persist(true);
     pendingAttempt.current ??= crypto.randomUUID();
@@ -489,6 +502,7 @@ function ExamSession() {
           examId: exam.id,
           ticket: ticket.current,
           attemptId: pendingAttempt.current,
+          examVersion:version.current,
           studentName: user?.fullName || studentName.trim() || 'Học sinh',
           studentPhone: user?.phone || studentPhone.trim() || null,
           answers,
@@ -499,6 +513,7 @@ function ExamSession() {
       const data = await response.json();
       const submission: Submission | undefined = data.submission;
       if (!response.ok || !data.success || !submission?.id) {
+        if (data.code === 'EXAM_VERSION_CHANGED') { setVersionConflict(true); timeoutSent.current = true; }
         setSubmitError(true);
         return;
       }
@@ -516,6 +531,14 @@ function ExamSession() {
       submitInFlight.current = false;
       setIsSubmitting(false);
     }
+  };
+
+  const downloadDraft = () => {
+    const blob = new Blob([JSON.stringify({examId:exam.id,examVersion:version.current,attemptId:pendingAttempt.current,answers},null,2)],{type:'application/json'});
+    const url = URL.createObjectURL(blob);
+    const anchor = document.createElement('a');
+    anchor.href = url; anchor.download = 'Zenox-bai-lam-chua-nop.json'; anchor.click();
+    setTimeout(() => URL.revokeObjectURL(url),1000);
   };
 
   const formatTimer = (seconds: number) => {
@@ -782,10 +805,12 @@ function ExamSession() {
     <div className="zenox-workspace min-h-screen pb-16">
       {submitError && (
         <div role="alert" className="fixed inset-x-3 top-3 z-[70] mx-auto flex max-w-xl flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950 shadow-md">
-          <p>Máy chủ chưa xác nhận nộp bài. Câu trả lời đang được giữ.</p>
-          <button type="button" onClick={() => handleSubmitExam(isAutoSubmitting)} className="zenox-primary rounded-lg px-3 py-2 font-semibold">
-            Thử nộp lại
-          </button>
+          <p>{versionConflict ? 'Phiên bản đề đã thay đổi. Bài chưa được nộp; hãy tải bản nháp và liên hệ giáo viên.' : 'Máy chủ chưa xác nhận nộp bài. Câu trả lời đang được giữ.'}</p>
+          {versionConflict ? (
+            <button type="button" onClick={downloadDraft} className="zenox-primary rounded-lg px-3 py-2 font-semibold">Tải bản nháp</button>
+          ) : (
+            <button type="button" onClick={() => handleSubmitExam(isAutoSubmitting)} className="zenox-primary rounded-lg px-3 py-2 font-semibold">Thử nộp lại</button>
+          )}
         </div>
       )}
       {/* Sticky Test Header */}

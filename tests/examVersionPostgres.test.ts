@@ -1,0 +1,59 @@
+import { describe, it, expect } from 'vitest';
+import { prisma } from '../src/server/prisma';
+import { examService } from '../src/server/examService';
+import { examVersion, ExamEditConflict, ExamVersionChanged } from '../src/server/examVersion';
+import { type Exam } from '../src/types/exam';
+
+const enabled = process.env.ZENOX_QA_LOCAL_DB === '1' &&
+  /^postgresql:\/\/[^/]+@127\.0\.0\.1:\d+\/zenox_qa_delete(?:\?|$)/.test(process.env.DATABASE_URL || '');
+const delay = (ms:number) => new Promise(resolve => setTimeout(resolve,ms));
+const create = async () => {
+  const exam:Exam = {id:crypto.randomUUID(),title:'Local version QA',durationMinutes:20,totalQuestions:1,createdAt:new Date().toISOString(),isPublic:true,questions:[{id:1,type:'multiple_choice',content:'QA?',rawText:'QA',score:10,options:[{key:'A',content:'Yes'},{key:'B',content:'No'}],correctAnswer:'A'}]};
+  await examService.saveExam(exam,{durable:true});
+  return exam;
+};
+const changed = (exam:Exam):Exam => ({...exam,questions:[{...exam.questions[0],correctAnswer:'B'}]});
+const params = (exam:Exam,attemptId=crypto.randomUUID()) => ({examId:exam.id,examVersion:examVersion(exam),attemptId,answers:{1:'A'},studentName:'QA',proctoringReport:{outScreenCount:0,fullscreenExitCount:0,totalOutDurationSeconds:0,events:[]}});
+
+describe.skipIf(!enabled)('PostgreSQL exam version concurrency (disposable localhost)',() => {
+  it('refuses a concurrent edit after an uncommitted submission is finalized',async()=>{
+    const exam=await create();
+    let entered!:()=>void,release!:()=>void;
+    const ready=new Promise<void>(r=>{entered=r});const hold=new Promise<void>(r=>{release=r});
+    const writer=prisma.$transaction(async tx=>{
+      await tx.submission.create({data:{id:crypto.randomUUID(),examId:exam.id,score:10,totalScore:10,answersJson:'{"1":"A"}',proctoringReportJson:'{}'}});
+      entered();await hold;
+    });
+    await ready;
+    const edit=examService.saveExam(changed(exam),{durable:true}).then(()=>null,e=>e);
+    await delay(150);release();await writer;
+    expect(await edit).toBeInstanceOf(ExamEditConflict);
+    expect((await examService.getExam(exam.id))?.questions[0].correctAnswer).toBe('A');
+    expect(await prisma.submission.count({where:{examId:exam.id}})).toBe(1);
+  });
+  it('waits for an editing transaction, rejects old-version grading and accepts the new version',async()=>{
+    const exam=await create();
+    let entered!:()=>void,release!:()=>void;
+    const ready=new Promise<void>(r=>{entered=r});const hold=new Promise<void>(r=>{release=r});
+    const editing=prisma.$transaction(async tx=>{
+      await tx.exam.update({where:{id:exam.id},data:{questionsJson:JSON.stringify(changed(exam).questions)}});
+      entered();await hold;
+    });
+    await ready;
+    const stale=examService.submitExam(params(exam),{durable:true}).then(()=>null,e=>e);
+    await delay(150);release();await editing;
+    expect(await stale).toBeInstanceOf(ExamVersionChanged);
+    expect(await prisma.submission.count({where:{examId:exam.id}})).toBe(0);
+    const result=await examService.submitExam({...params(changed(exam)),answers:{1:'B'}},{durable:true});
+    expect(result.score).toBe(10);
+  });
+  it('deduplicates simultaneous retries under the same attempt ID and retains original answers',async()=>{
+    const exam=await create();
+    const data=params(exam);
+    const [a,b]=await Promise.all([examService.submitExam(data,{durable:true}),examService.submitExam(data,{durable:true})]);
+    expect(a.id).toBe(b.id);expect(a.score).toBe(10);expect(b.score).toBe(10);
+    const retry=await examService.submitExam({...data,answers:{1:'B'}},{durable:true});
+    expect(retry.answers).toEqual({1:'A'});expect(retry.score).toBe(10);
+    expect(await prisma.submission.count({where:{examId:exam.id}})).toBe(1);
+  });
+});

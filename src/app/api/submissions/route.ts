@@ -1,3 +1,4 @@
+import { ExamVersionChanged, examVersion } from '@/server/examVersion';
 import { admits } from '@/server/examPin';
 import { NextRequest, NextResponse } from 'next/server';
 import { examService } from '@/server/examService';
@@ -65,8 +66,13 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({success:false,error:'Vui lòng xác thực lại quyền vào thi.'},{status:403});
     }
 
+    if (body.examVersion !== undefined && (typeof body.examVersion !== 'string' || !/^[a-f0-9]{64}$/.test(body.examVersion))) {
+      return NextResponse.json({success:false,error:'Phiên bản đề không hợp lệ.'},{status:400});
+    }
+    const version = body.examVersion ?? examVersion(paper);
     // Handle Teacher Test Run / Preview mode (grade without persisting to database/leaderboard)
     if (body.isPreview) {
+      if (version !== examVersion(paper)) throw new ExamVersionChanged();
       const { calculateScore } = await import('@/storage/examStorage');
       const { score, totalScore } = calculateScore(paper, body.answers || {});
       const previewSub = {
@@ -95,14 +101,16 @@ export async function POST(request: NextRequest) {
     const submission = await examService.submitExam({
       examId: body.examId,
       attemptId,
+      examVersion:version,
       userId,
       studentName,
       studentPhone,
       answers: body.answers,
       proctoringReport: body.proctoringReport,
     }, { durable: true });
-    return NextResponse.json({ success: true, submission: studentResult(submission, paper, currentUser) }, { headers: privateResultHeaders });
-  } catch {
+    return NextResponse.json({ success: true, submission: studentResult(submission, await examService.getExam(body.examId), currentUser) }, { headers: privateResultHeaders });
+  } catch (error) {
+    if (error instanceof ExamVersionChanged) return NextResponse.json({success:false,code:'EXAM_VERSION_CHANGED',error:error.message},{status:409,headers:privateResultHeaders});
     return NextResponse.json({
       success: false,
       error: 'Máy chủ chưa xác nhận nộp bài. Hãy thử lại.',

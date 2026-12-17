@@ -6,9 +6,12 @@ import { calculateScore, getExam as getLocalExam, saveExam as saveLocalExam, lis
 import { prisma, isDatabaseConfigured } from './prisma';
 import { deleteEmptyExams, ExamHasSubmissions } from './examDeletion';
 import { createHash, randomUUID } from 'node:crypto';
+import { Prisma } from '@prisma/client';
+import { ExamEditConflict, ExamVersionChanged, examEditBlocked, examVersion } from './examVersion';
 
 export interface SubmitExamParams {
   attemptId?: string;
+  examVersion?: string;
   examId: string;
   userId?: string | null;
   studentName?: string;
@@ -47,94 +50,62 @@ export class ExamService {
     return parsed;
   }
 
-  public async saveExam(exam: Exam, { durable = false, source = '' } = {}): Promise<Exam> {
-    if (!exam.settings) {
-      exam.settings = { ...DEFAULT_EXAM_SETTINGS };
-    }
+  public async saveExam(exam: Exam, { durable = false, source = '', expected, createOnly = false }: {
+    durable?: boolean; source?: string; expected?: Exam; createOnly?: boolean;
+  } = {}): Promise<Exam> {
+    if (!exam.settings) exam.settings = { ...DEFAULT_EXAM_SETTINGS };
     if (durable && !isDatabaseConfigured && process.env.NODE_ENV === 'production') {
       throw new Error('PostgreSQL is required to publish an exam');
     }
+
     const privateSettings = await protect(exam.id, exam.settings, source);
     exam.settings = visibleSettings(privateSettings) as ExamSettings;
-    if (!isDatabaseConfigured) saveLocalExam(exam);
-
-    if (isDatabaseConfigured) {
-      const questionsJson = JSON.stringify(exam.questions || []);
-      const settingsJson = JSON.stringify(privateSettings);
-
-      // Verify authorId exists in DB to prevent foreign key violation P2003
-      let safeAuthorId = durable ? exam.authorId ?? null : null;
-      if (!durable && exam.authorId) {
-        try {
-          const authorRecord = await prisma.user.findUnique({
-            where: { id: exam.authorId },
-            select: { id: true },
-          });
-          if (authorRecord) {
-            safeAuthorId = authorRecord.id;
-          }
-        } catch {
-          safeAuthorId = null;
-        }
+    const checkExisting = (current: Pick<Exam,'id'|'questions'|'authorId'> | null) => {
+      if (createOnly && current || expected && (!current || current.authorId !== expected.authorId || examVersion(current) !== examVersion(expected))) {
+        throw new ExamEditConflict();
       }
-
-      try {
-        await prisma.exam.upsert({
-          where: { id: exam.id },
-          create: {
-            id: exam.id,
-            title: exam.title,
-            durationMinutes: exam.durationMinutes || 45,
-            totalQuestions: exam.totalQuestions || exam.questions?.length || 0,
-            questionsJson,
-            settingsJson,
-            authorId: safeAuthorId,
-            isPublic: exam.isPublic !== undefined ? exam.isPublic : true,
-            createdAt: exam.createdAt ? new Date(exam.createdAt) : new Date(),
-          },
-          update: {
-            title: exam.title,
-            durationMinutes: exam.durationMinutes || 45,
-            totalQuestions: exam.totalQuestions || exam.questions?.length || 0,
-            questionsJson,
-            settingsJson,
-            authorId: safeAuthorId !== null ? safeAuthorId : undefined,
-            isPublic: exam.isPublic !== undefined ? exam.isPublic : undefined,
-          },
-        });
-      } catch (e: any) {
-        if (durable || privateSettings.pinDigest) throw e;
-        console.warn('Prisma upsert retry without authorId:', e.message);
-        // Fallback retry with authorId: null to guarantee exam is persisted in DB!
-        try {
-          await prisma.exam.upsert({
-            where: { id: exam.id },
-            create: {
-              id: exam.id,
-              title: exam.title,
-              durationMinutes: exam.durationMinutes || 45,
-              totalQuestions: exam.totalQuestions || exam.questions?.length || 0,
-              questionsJson,
-              settingsJson,
-              authorId: null,
-              isPublic: exam.isPublic !== undefined ? exam.isPublic : true,
-              createdAt: exam.createdAt ? new Date(exam.createdAt) : new Date(),
-            },
-            update: {
-              title: exam.title,
-              durationMinutes: exam.durationMinutes || 45,
-              totalQuestions: exam.totalQuestions || exam.questions?.length || 0,
-              questionsJson,
-              settingsJson,
-              isPublic: exam.isPublic !== undefined ? exam.isPublic : undefined,
-            },
-          });
-        } catch (retryErr: any) {
-          console.error('Prisma failed completely in saveExam:', retryErr.message);
-        }
+    };
+    if (!isDatabaseConfigured) {
+      const current = getLocalExam(exam.id) ?? null;
+      checkExisting(current);
+      if (current && examVersion(current) !== examVersion(exam) && getLocalSubmissions(exam.id).length) {
+        throw new ExamEditConflict(examEditBlocked);
       }
+      saveLocalExam(exam);
+      return exam;
     }
-    if (isDatabaseConfigured) saveLocalExam(exam);
+
+    let safeAuthorId = exam.authorId ?? null;
+    if (!durable && safeAuthorId) {
+      const authorRecord = await prisma.user.findUnique({where:{id:safeAuthorId},select:{id:true}});
+      if (!authorRecord) safeAuthorId = null;
+    }
+    const data = {
+      title: exam.title,
+      durationMinutes: exam.durationMinutes || 45,
+      totalQuestions: exam.questions?.length || 0,
+      questionsJson: JSON.stringify(exam.questions || []),
+      settingsJson: JSON.stringify(privateSettings),
+      isPublic: exam.isPublic !== undefined ? exam.isPublic : true,
+    };
+    await prisma.$transaction(async tx => {
+      // Serialize all question writes with grading and deletion. A separate
+      // count after taking the row lock sees committed concurrent submissions.
+      await tx.$queryRaw(Prisma.sql`SELECT id FROM exams WHERE id = ${exam.id} FOR UPDATE`);
+      const row = await tx.exam.findUnique({where:{id:exam.id}});
+      const current = row ? {id:row.id,questions:JSON.parse(row.questionsJson),authorId:row.authorId} : null;
+      checkExisting(current);
+      if (current && examVersion(current) !== examVersion(exam) && await tx.submission.count({where:{examId:exam.id}})) {
+        throw new ExamEditConflict(examEditBlocked);
+      }
+      if (row) {
+        await tx.exam.update({where:{id:exam.id},data:{...data,authorId:safeAuthorId ?? undefined}});
+      } else {
+        // An insert racing on a new ID must not silently overwrite its winner.
+        await tx.exam.create({data:{id:exam.id,...data,authorId:safeAuthorId,createdAt:exam.createdAt ? new Date(exam.createdAt) : new Date()}});
+      }
+    },{isolationLevel:Prisma.TransactionIsolationLevel.ReadCommitted});
+    saveLocalExam(exam);
     return exam;
   }
 
@@ -276,145 +247,55 @@ export class ExamService {
     if (durable && !isDatabaseConfigured && process.env.NODE_ENV === 'production') {
       throw new Error('PostgreSQL is required to submit an exam');
     }
-    const exam = await this.getExam(params.examId);
-    if (!exam) {
-      throw new Error(`Exam with id ${params.examId} not found`);
-    }
-
-    const { score, totalScore } = calculateScore(exam, params.answers);
-
     const submissionId = params.attemptId
       ? 'sub-' + createHash('sha256').update(JSON.stringify([params.examId, params.userId ?? null, params.attemptId])).digest('hex')
       : `sub-${randomUUID()}`;
-    if (!isDatabaseConfigured && params.attemptId) {
-      const existing = memorySubmissions.get(submissionId);
-      if (existing) return existing;
-    }
-    const answersJson = JSON.stringify(params.answers || {});
-    const proctoringReportJson = JSON.stringify(params.proctoringReport || DEFAULT_PROCTORING_REPORT);
-
-    const submissionObj: Submission = {
-      id: submissionId,
-      examId: params.examId,
-      userId: params.userId || null,
-      studentName: params.studentName || 'Học sinh',
-      studentPhone: params.studentPhone || null,
-      answers: params.answers,
-      score,
-      totalScore,
-      submittedAt: new Date().toISOString(),
-      proctoringReport: params.proctoringReport,
+    const grade = (exam: Pick<Exam,'id'|'questions'>): Submission => {
+      if (params.examVersion !== undefined && params.examVersion !== examVersion(exam)) throw new ExamVersionChanged();
+      const { score, totalScore } = calculateScore(exam as Exam, params.answers || {});
+      return {
+        id:submissionId, examId:params.examId, userId:params.userId ?? null,
+        studentName:params.studentName || 'Học sinh', studentPhone:params.studentPhone || null,
+        answers:params.answers || {}, score, totalScore, submittedAt:new Date().toISOString(),
+        proctoringReport:params.proctoringReport || DEFAULT_PROCTORING_REPORT,
+      };
     };
-
-    if (!durable || !isDatabaseConfigured) {
-      saveLocalSubmission(submissionObj);
-      memorySubmissions.set(submissionId, submissionObj);
+    if (!isDatabaseConfigured) {
+      const prior = params.attemptId ? memorySubmissions.get(submissionId) : undefined;
+      if (prior) return prior;
+      const exam = getLocalExam(params.examId);
+      if (!exam) throw new Error('Exam not found');
+      const submission = grade(exam);
+      saveLocalSubmission(submission);
+      memorySubmissions.set(submissionId,submission);
+      return submission;
     }
 
-    if (isDatabaseConfigured) {
-      // 1. Ensure exam exists in PostgreSQL so foreign key doesn't reject submission
-      if (!durable) try {
-        const dbExam = await prisma.exam.findUnique({
-          where: { id: params.examId },
-          select: { id: true },
-        });
-        if (!dbExam) {
-          const localE = getLocalExam(params.examId);
-          if (localE) {
-            await this.saveExam(localE);
-          }
-        }
-      } catch {}
-
-      // 2. Validate userId in PostgreSQL
-      let safeUserId = durable ? params.userId ?? null : null;
-      if (!durable && params.userId) {
-        try {
-          const userRec = await prisma.user.findUnique({
-            where: { id: params.userId },
-            select: { id: true },
-          });
-          if (userRec) {
-            safeUserId = userRec.id;
-          }
-        } catch {
-          safeUserId = null;
-        }
+    return prisma.$transaction(async tx => {
+      await tx.$queryRaw(Prisma.sql`SELECT id FROM exams WHERE id = ${params.examId} FOR UPDATE`);
+      // Keep retry idempotent even if a previous response was lost.
+      const include = {user:{select:{id:true,fullName:true,phone:true,email:true}}} as const;
+      const prior = params.attemptId ? await tx.submission.findUnique({where:{id:submissionId},include}) : null;
+      if (prior) {
+        return {id:prior.id,examId:prior.examId,userId:prior.userId,studentName:prior.studentName,
+          studentPhone:prior.studentPhone,score:prior.score,totalScore:prior.totalScore,
+          answers:JSON.parse(prior.answersJson),proctoringReport:JSON.parse(prior.proctoringReportJson),
+          submittedAt:prior.submittedAt.toISOString(),user:prior.user};
       }
-
-      try {
-        const record = await prisma.submission.create({
-          data: {
-            id: submissionId,
-            examId: params.examId,
-            userId: safeUserId,
-            studentName: params.studentName || 'Học sinh',
-            studentPhone: params.studentPhone || null,
-            score,
-            totalScore,
-            answersJson,
-            proctoringReportJson,
-          },
-          include: {
-            user: {
-              select: { id: true, fullName: true, phone: true, email: true },
-            },
-          },
-        });
-
-        return {
-          id: record.id,
-          examId: record.examId,
-          userId: record.userId,
-          studentName: record.studentName,
-          studentPhone: record.studentPhone,
-          answers: params.answers,
-          score: record.score,
-          totalScore: record.totalScore,
-          submittedAt: record.submittedAt.toISOString(),
-          proctoringReport: params.proctoringReport,
-          user: record.user,
-        };
-      } catch (e: any) {
-        if (params.attemptId && e.code === 'P2002') {
-          const existing = await this.getSubmission(submissionId);
-          if (existing) return existing;
-        }
-        if (durable) throw e;
-        console.warn('Prisma retry submission with safe fallback:', e.message);
-        try {
-          const record = await prisma.submission.create({
-            data: {
-              id: submissionId,
-              examId: params.examId,
-              userId: null,
-              studentName: params.studentName || 'Học sinh',
-              studentPhone: params.studentPhone || null,
-              score,
-              totalScore,
-              answersJson,
-              proctoringReportJson,
-            },
-          });
-          return {
-            id: record.id,
-            examId: record.examId,
-            userId: record.userId,
-            studentName: record.studentName,
-            studentPhone: record.studentPhone,
-            answers: params.answers,
-            score: record.score,
-            totalScore: record.totalScore,
-            submittedAt: record.submittedAt.toISOString(),
-            proctoringReport: params.proctoringReport,
-          };
-        } catch (subErr: any) {
-          console.error('Prisma failed completely in submitExam:', subErr.message);
-        }
-      }
-    }
-
-    return submissionObj;
+      const row = await tx.exam.findUnique({where:{id:params.examId}});
+      if (!row) throw new Error('Exam not found');
+      const submission = grade({id:row.id,questions:JSON.parse(row.questionsJson)});
+      let safeUserId = params.userId ?? null;
+      if (!durable && safeUserId && !await tx.user.findUnique({where:{id:safeUserId},select:{id:true}})) safeUserId = null;
+      const record = await tx.submission.create({
+        data:{id:submission.id,examId:submission.examId,userId:safeUserId,
+          studentName:submission.studentName,studentPhone:submission.studentPhone,
+          score:submission.score,totalScore:submission.totalScore,
+          answersJson:JSON.stringify(submission.answers),proctoringReportJson:JSON.stringify(submission.proctoringReport)},
+        include,
+      });
+      return {...submission,userId:record.userId,submittedAt:record.submittedAt.toISOString(),user:record.user};
+    },{isolationLevel:Prisma.TransactionIsolationLevel.ReadCommitted});
   }
 
   public async getSubmission(id: string): Promise<Submission | null> {

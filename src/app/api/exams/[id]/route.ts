@@ -1,3 +1,4 @@
+import { ExamEditConflict, examVersion } from '@/server/examVersion';
 import { examScheduleError } from '@/utils/examSettings';
 import { isDeepStrictEqual } from 'node:util';
 import { validExamQuestionSet } from '@/utils/examReview';
@@ -69,10 +70,10 @@ export async function GET(
         questions: sanitizedQuestions,
       };
 
-      return NextResponse.json({ success: true, exam: sanitizedExam, isAuthor: false });
+      return NextResponse.json({ success: true, exam: sanitizedExam, examVersion:examVersion(exam), isAuthor: false }, {headers:{'Cache-Control':'private, no-store'}});
     }
 
-    return NextResponse.json({ success: true, exam, isAuthor: true });
+    return NextResponse.json({ success: true, exam, examVersion:examVersion(exam), isAuthor: true }, {headers:{'Cache-Control':'private, no-store'}});
   } catch (error: any) {
     return NextResponse.json({ success: false, error: error.message }, { status: 500 });
   }
@@ -132,10 +133,11 @@ export async function PUT(
       questions,
       totalQuestions: questions.length,
     };
-    await examService.saveExam(updatedExam, {durable:true});
+    await examService.saveExam(updatedExam, {durable:true,expected:existing});
     return NextResponse.json({ success: true, exam: updatedExam });
   } catch (error: any) {
-    return NextResponse.json({ success: false, error: error.message }, { status: 500 });
+    if (error instanceof ExamEditConflict) return NextResponse.json({success:false,error:error.message},{status:409});
+    return NextResponse.json({ success: false, error: 'Máy chủ chưa xác nhận lưu đề.' }, { status: 503 });
   }
 }
 
