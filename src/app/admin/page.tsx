@@ -33,7 +33,6 @@ import {
   ChevronRight,
   TrendingUp,
   Download,
-  UploadCloud,
   Eye,
   Server,
   Activity,
@@ -149,12 +148,6 @@ export default function AdminDashboardPage() {
   // Bulk selection states
   const [selectedUserIds, setSelectedUserIds] = useState<Set<string>>(new Set());
   const [selectedExamIds, setSelectedExamIds] = useState<Set<string>>(new Set());
-
-  // Restore Backup Modal State
-  const [restoreModalOpen, setRestoreModalOpen] = useState(false);
-  const [backupFileContent, setBackupFileContent] = useState<any | null>(null);
-  const [backupPreviewStats, setBackupPreviewStats] = useState<{ exams: number; users: number; submissions: number } | null>(null);
-  const [isRestoring, setIsRestoring] = useState(false);
 
   const [targetExamForAnalytics, setTargetExamForAnalytics] = useState<any>(null);
   const [analyticsData, setAnalyticsData] = useState<any>(null);
@@ -811,62 +804,6 @@ export default function AdminDashboardPage() {
     }
   };
 
-  // Backup File Picker Handler
-  const handleBackupFileSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-
-    const reader = new FileReader();
-    reader.onload = (event) => {
-      try {
-        const json = JSON.parse(event.target?.result as string);
-        const data = json.backup || json;
-        const exams = Array.isArray(data.exams) ? data.exams : [];
-        const users = Array.isArray(data.users) ? data.users : [];
-        const submissions = Array.isArray(data.submissions) ? data.submissions : [];
-
-        setBackupFileContent(data);
-        setBackupPreviewStats({
-          exams: exams.length,
-          users: users.length,
-          submissions: submissions.length,
-        });
-      } catch {
-        showToast('File backup không đúng định dạng JSON hợp lệ', 'error');
-        setBackupFileContent(null);
-        setBackupPreviewStats(null);
-      }
-    };
-    reader.readAsText(file);
-  };
-
-  // Confirm Restore Handler
-  const handleConfirmRestore = async () => {
-    if (!backupFileContent) return;
-    setIsRestoring(true);
-    try {
-      const res = await fetch('/api/admin/system', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action: 'restore', backup: backupFileContent }),
-      });
-      const data = await res.json();
-      if (data.success) {
-        showToast(data.message || 'Khôi phục hệ thống thành công!', 'success');
-        setRestoreModalOpen(false);
-        setBackupFileContent(null);
-        setBackupPreviewStats(null);
-        loadSystemInfo();
-      } else {
-        showToast(data.error || 'Khôi phục thất bại', 'error');
-      }
-    } catch {
-      showToast('Lỗi máy chủ khi khôi phục dữ liệu', 'error');
-    } finally {
-      setIsRestoring(false);
-    }
-  };
-
   // Export Submissions to CSV (UTF-8 BOM)
   const handleExportSubmissionsCSV = () => {
     if (submissionsList.length === 0) {
@@ -898,26 +835,26 @@ export default function AdminDashboardPage() {
     showToast('Đã xuất bảng điểm toàn hệ thống ra file Excel (CSV)');
   };
 
-  // Export Complete System Backup (JSON)
+  // Export a read-only data snapshot (not a restorable backup)
   const handleDownloadBackup = async () => {
     try {
-      const res = await fetch('/api/admin/system', { method: 'POST' });
+      const res = await fetch('/api/admin/system', {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'export'})});
       const data = await res.json();
-      if (data.success) {
+      if (res.ok && data.success && data.restorable === false && data.backup) {
         const jsonStr = JSON.stringify(data, null, 2);
         const blob = new Blob([jsonStr], { type: 'application/json' });
         const url = URL.createObjectURL(blob);
         const link = document.createElement('a');
         link.href = url;
-        link.download = `Zenox_Exam_System_Backup_${new Date().toISOString().slice(0, 10)}.json`;
+        link.download = `Zenox_Exam_Data_Export_${new Date().toISOString().slice(0, 10)}.json`;
         link.click();
         URL.revokeObjectURL(url);
-        showToast('Đã tải xuống bản sao lưu toàn bộ hệ thống (JSON)');
+        showToast(data.source === 'local-demo' ? 'Đã tải dữ liệu giả lập (JSON)' : 'Đã tải tệp xuất dữ liệu (JSON)');
       } else {
-        showToast('Sao lưu thất bại', 'error');
+        showToast(data.error || 'Xuất dữ liệu thất bại', 'error');
       }
     } catch {
-      showToast('Lỗi kết nối khi sao lưu', 'error');
+      showToast('Lỗi kết nối khi xuất dữ liệu', 'error');
     }
   };
 
@@ -2309,10 +2246,10 @@ export default function AdminDashboardPage() {
             <div className="rounded-2xl border border-gray-200 bg-white p-6 shadow-sm space-y-4">
               <h3 className="text-base font-bold text-gray-900 flex items-center gap-2">
                 <HardDrive className="w-5 h-5 text-purple-600" />
-                <span>Sao lưu & Công cụ Bảo trì Hệ thống</span>
+                <span>Xuất dữ liệu & Bảo trì Hệ thống</span>
               </h3>
               <p className="text-xs text-gray-500">
-                Xuất bản sao lưu toàn bộ dữ liệu (Người dùng, Đề thi, Bài nộp) dưới dạng định dạng chuẩn JSON để lưu trữ ngoại tuyến hoặc khôi phục.
+                Xuất người dùng, đề thi và bài nộp dưới dạng JSON để lưu trữ và đối chiếu. Tệp có dữ liệu cá nhân và đáp án; hãy lưu ở nơi an toàn. Tệp không chứa bí mật đăng nhập và không phải bản sao lưu có thể khôi phục.
               </p>
 
               <div className="flex flex-wrap items-center gap-3 pt-2">
@@ -2321,16 +2258,10 @@ export default function AdminDashboardPage() {
                   className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-purple-600 hover:bg-purple-700 text-white font-bold text-xs shadow-md shadow-purple-200 transition cursor-pointer"
                 >
                   <Download className="w-4 h-4" />
-                  <span>Tải bản sao lưu (JSON)</span>
+                  <span>Xuất dữ liệu (JSON)</span>
                 </button>
 
-                <button
-                  onClick={() => setRestoreModalOpen(true)}
-                  className="flex items-center gap-2 px-4 py-2.5 rounded-xl border border-purple-300 bg-purple-50 hover:bg-purple-100 text-purple-700 font-bold text-xs shadow-xs transition cursor-pointer"
-                >
-                  <UploadCloud className="w-4 h-4 text-purple-600" />
-                  <span>Khôi phục dữ liệu từ bản sao lưu (JSON)</span>
-                </button>
+
 
                 <button
                   onClick={handleClearCache}
@@ -2349,6 +2280,7 @@ export default function AdminDashboardPage() {
                   <span>Kiểm tra bài nộp</span>
                 </button>
               </div>
+              <p className="text-xs text-amber-800">Tạm khóa khôi phục JSON để tránh ghi đè hoặc khôi phục thiếu dữ liệu.</p>
               <p className="text-xs text-gray-600">Bài nộp điểm 0 vẫn là dữ liệu thật. Chỉ xóa từng bài sau khi kiểm tra; hệ thống không tự động dọn bài theo điểm hoặc tên.</p>
             </div>
             {/* Live System Activity Feed / Audit Trail */}
@@ -3186,104 +3118,6 @@ export default function AdminDashboardPage() {
           </div>
         </div>
       )}
-
-      {/* ========================================================== */}
-      {/* MODAL 8: RESTORE BACKUP MODAL */}
-      {/* ========================================================== */}
-      {restoreModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-xs p-4 animate-in fade-in">
-          <div className="w-full max-w-lg max-h-[92vh] overflow-y-auto rounded-2xl bg-white p-4 sm:p-6 shadow-2xl border border-gray-200">
-            <div className="flex items-center justify-between border-b border-gray-100 pb-3 mb-4">
-              <h3 className="text-base font-bold text-gray-900 flex items-center gap-2">
-                <UploadCloud className="w-5 h-5 text-purple-600" />
-                Khôi phục dữ liệu từ bản sao lưu (JSON)
-              </h3>
-              <button
-                onClick={() => {
-                  setRestoreModalOpen(false);
-                  setBackupFileContent(null);
-                  setBackupPreviewStats(null);
-                }}
-                className="text-gray-400 hover:text-gray-600 p-1 rounded-lg"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-
-            <div className="space-y-4">
-              <p className="text-xs text-gray-600 leading-relaxed">
-                Tải lên tệp JSON sao lưu đã xuất từ hệ thống Zenox Exam. Dữ liệu các đề thi, tài khoản người dùng và bài làm sẽ được khôi phục nguyên vẹn.
-              </p>
-
-              <div className="border-2 border-dashed border-purple-200 bg-purple-50/40 rounded-2xl p-6 text-center hover:bg-purple-50 transition cursor-pointer">
-                <input
-                  type="file"
-                  accept=".json,application/json"
-                  onChange={handleBackupFileSelect}
-                  className="hidden"
-                  id="backup-file-input"
-                />
-                <label htmlFor="backup-file-input" className="cursor-pointer block">
-                  <UploadCloud className="w-10 h-10 text-purple-500 mx-auto mb-2" />
-                  <span className="text-xs font-bold text-purple-900 block">
-                    Click để chọn tệp sao lưu (.json)
-                  </span>
-                  <span className="text-[11px] text-purple-600 mt-1 block">
-                    Hỗ trợ tệp export JSON của Zenox Exam
-                  </span>
-                </label>
-              </div>
-
-              {backupPreviewStats && (
-                <div className="rounded-xl bg-slate-50 border border-slate-200 p-3.5 space-y-2 text-xs">
-                  <div className="font-bold text-slate-800 flex items-center gap-1.5">
-                    <CheckCircle2 className="w-4 h-4 text-emerald-600" />
-                    <span>Tệp sao lưu hợp lệ! Nội dung sẵn sàng khôi phục:</span>
-                  </div>
-                  <div className="grid grid-cols-3 gap-2 pt-1 text-center font-bold">
-                    <div className="bg-white p-2 rounded-lg border border-slate-200">
-                      <span className="text-slate-400 text-[10px] block uppercase">Đề thi</span>
-                      <span className="text-indigo-600 text-sm">{backupPreviewStats.exams}</span>
-                    </div>
-                    <div className="bg-white p-2 rounded-lg border border-slate-200">
-                      <span className="text-slate-400 text-[10px] block uppercase">Tài khoản</span>
-                      <span className="text-purple-600 text-sm">{backupPreviewStats.users}</span>
-                    </div>
-                    <div className="bg-white p-2 rounded-lg border border-slate-200">
-                      <span className="text-slate-400 text-[10px] block uppercase">Bài làm</span>
-                      <span className="text-emerald-600 text-sm">{backupPreviewStats.submissions}</span>
-                    </div>
-                  </div>
-                </div>
-              )}
-
-              <div className="flex items-center justify-end gap-2 pt-3 border-t border-gray-100">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setRestoreModalOpen(false);
-                    setBackupFileContent(null);
-                    setBackupPreviewStats(null);
-                  }}
-                  className="px-4 py-2 rounded-xl text-xs font-semibold text-gray-600 hover:bg-gray-100 transition"
-                >
-                  Hủy
-                </button>
-                <button
-                  type="button"
-                  disabled={!backupFileContent || isRestoring}
-                  onClick={handleConfirmRestore}
-                  className="flex items-center gap-1.5 px-5 py-2.5 rounded-xl bg-purple-600 hover:bg-purple-700 text-white font-bold text-xs shadow-md shadow-purple-200 transition disabled:opacity-50 cursor-pointer"
-                >
-                  <CheckCircle2 className="w-4 h-4" />
-                  <span>{isRestoring ? 'Đang khôi phục...' : 'Bắt đầu khôi phục dữ liệu'}</span>
-                </button>
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
-
 
       {/* ========================================================== */}
       {/* MODAL 9: GLOBAL OMNIBAR SEARCH MODAL (Ctrl + K)           */}

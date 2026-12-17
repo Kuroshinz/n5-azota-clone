@@ -45,7 +45,7 @@ describe('Forgot Password Flow & OWNER Sovereign Role Enforcement', () => {
   });
 
   describe('Part 2: OWNER Sovereign Authority Protection', () => {
-    it('should forbid normal ADMIN from executing system restore, while allowing OWNER', async () => {
+    it('denies ADMIN system maintenance and permits OWNER data export', async () => {
       const normalAdminToken = authService.createToken({
         userId: 'normal-admin-id',
         role: 'ADMIN',
@@ -72,14 +72,14 @@ describe('Forgot Password Flow & OWNER Sovereign Role Enforcement', () => {
       const dataDenied = await resDenied.json();
       expect(dataDenied.error).toContain('Chủ sở hữu (OWNER)');
 
-      // 2. OWNER calls system restore -> 200 OK
+      // 2. OWNER can export data (restore is temporarily disabled for everyone)
       const reqAllowed = new NextRequest('http://localhost:3000/api/admin/system', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
           Authorization: `Bearer ${ownerToken}`,
         },
-        body: JSON.stringify({ action: 'restore', exams: [] }),
+        body: JSON.stringify({ action: 'export' }),
       });
       const resAllowed = await systemHandler(reqAllowed);
       expect(resAllowed.status).toBe(200);
@@ -176,14 +176,14 @@ describe('Forgot Password Flow & OWNER Sovereign Role Enforcement', () => {
       const decoded = authService.verifyToken(token);
       expect(decoded?.role).toBe('OWNER');
 
-      // 4. Co-owner can access sovereign endpoints (e.g., system restore)
+      // 4. Co-owner can access sovereign endpoints (e.g., data export)
       const reqRestore = new NextRequest('http://localhost:3000/api/admin/system', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
           Authorization: `Bearer ${token}`,
         },
-        body: JSON.stringify({ action: 'restore', exams: [] }),
+        body: JSON.stringify({ action: 'export' }),
       });
       const resRestore = await systemHandler(reqRestore);
       expect(resRestore.status).toBe(200);

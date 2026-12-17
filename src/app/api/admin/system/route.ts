@@ -1,13 +1,11 @@
 import { safeJSON, visibleSettings } from '@/server/examPin';
-import { randomBytes } from 'node:crypto';
+import { Prisma } from '@prisma/client';
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma, isDatabaseConfigured } from '@/server/prisma';
 import { getAuthUser, getLocalUsers , isAdminOrOwner , isOwner } from '@/server/authService';
 import {
   listExams as listLocalExams,
-  getSubmissions as getLocalSubmissions,
-  saveExam as saveLocalExam,
-  saveSubmission as saveLocalSubmission
+  getSubmissions as getLocalSubmissions
 } from '@/storage/examStorage';
 
 export async function GET(req: NextRequest) {
@@ -133,67 +131,21 @@ export async function POST(req: NextRequest) {
       }, { status: 403 });
     }
 
-    const body = await req.json().catch(() => ({}));
+    const raw = await req.text();
+    let body: any = {};
+    if (raw.trim()) {
+      try { body = JSON.parse(raw); }
+      catch { return NextResponse.json({success:false,error:'Dữ liệu yêu cầu không hợp lệ.'},{status:400}); }
+      if (!body || typeof body !== 'object' || Array.isArray(body)) return NextResponse.json({success:false,error:'Dữ liệu yêu cầu không hợp lệ.'},{status:400});
+    }
 
-    // 1. Action: Restore System from Backup JSON
+    // The legacy JSON export was not a restorable backup: credentials and PINs
+    // are deliberately omitted, submission restore wrote only to memory, and
+    // existing rows could be overwritten. Refuse old clients until a verified
+    // isolated restore workflow is available.
     if (body.action === 'restore') {
-      const backupData = body.backup || body;
-      const { exams = [], users = [], submissions = [] } = backupData;
-
-      let restoredExams = 0;
-      let restoredUsers = 0;
-      let restoredSubs = 0;
-
-      const { examService } = await import('@/server/examService');
-      const { authService } = await import('@/server/authService');
-
-      // Restore exams
-      for (const ex of exams) {
-        if (ex.id && ex.title) {
-          try {
-            await examService.saveExam(ex);
-            restoredExams++;
-          } catch (e) {
-            console.warn('Failed to restore exam:', ex.id, e);
-          }
-        }
-      }
-
-      // Restore users
-      for (const u of users) {
-        if (u.fullName && (u.phone || u.email)) {
-          try {
-            await authService.adminCreateUser({
-              fullName: u.fullName,
-              phone: u.phone || ('09' + Math.floor(10000000 + Math.random() * 90000000)),
-              email: u.email || undefined,
-              password: randomBytes(32).toString('hex'),
-              role: u.role || 'USER',
-            }).catch(() => {});
-            restoredUsers++;
-          } catch {}
-        }
-      }
-
-      // Restore submissions
-      for (const s of submissions) {
-        if (s.examId && s.studentName) {
-          try {
-            saveLocalSubmission(s);
-            restoredSubs++;
-          } catch {}
-        }
-      }
-
-      return NextResponse.json({
-        success: true,
-        message: `Khôi phục thành công ${restoredExams} đề thi, ${restoredUsers} tài khoản và ${restoredSubs} bài nộp!`,
-        restored: {
-          exams: restoredExams,
-          users: restoredUsers,
-          submissions: restoredSubs,
-        }
-      });
+      return NextResponse.json({success:false,error:'Tạm khóa khôi phục JSON để bảo vệ dữ liệu hiện có. Tệp xuất dữ liệu không phải bản sao lưu có thể khôi phục.'},
+        {status:409,headers:{'Cache-Control':'private, no-store'}});
     }
 
     // Historic test runs were never marked reliably. A student's name or score
@@ -215,42 +167,44 @@ export async function POST(req: NextRequest) {
       });
     }
 
-    // 4. Default: Download Backup JSON
-    let users: any[] = [];
-    let exams: any[] = [];
-    let submissions: any[] = [];
-
+    // Legacy callers used an empty body; new callers explicitly request export.
+    if (body.action !== undefined && body.action !== 'export') {
+      return NextResponse.json({success:false,error:'Thao tác không hợp lệ.'},{status:400});
+    }
+    if (!isDatabaseConfigured && process.env.NODE_ENV === 'production') throw new Error('Database unavailable');
+    let users: any[];
+    let exams: any[];
+    let submissions: any[];
     if (isDatabaseConfigured) {
-      try {
-        [users, exams, submissions] = await Promise.all([
-          prisma.user.findMany({ select: { id: true, fullName: true, phone: true, email: true, role: true, createdAt: true } }),
-          prisma.exam.findMany(),
-          prisma.submission.findMany(),
-        ]);
-      } catch {
-        users = getLocalUsers();
-        exams = listLocalExams();
-        submissions = getLocalSubmissions();
-      }
+      // Read one consistent PostgreSQL snapshot rather than mixing records
+      // from queries that may have observed different concurrent edits.
+      [users, exams, submissions] = await prisma.$transaction(async tx => Promise.all([
+        tx.user.findMany({select:{id:true,fullName:true,phone:true,email:true,role:true,createdAt:true}}),
+        tx.exam.findMany(),
+        tx.submission.findMany(),
+      ]), {isolationLevel:Prisma.TransactionIsolationLevel.RepeatableRead});
     } else {
       users = getLocalUsers();
       exams = listLocalExams();
       submissions = getLocalSubmissions();
     }
-
     return NextResponse.json({
-      success: true,
-      exportedAt: new Date().toISOString(),
-      backup: {
+      success:true,
+      format:'zenox-data-export-v1',
+      source:isDatabaseConfigured ? 'postgresql' : 'local-demo',
+      restorable:false,
+      exportedAt:new Date().toISOString(),
+      backup:{
         users,
-        exams: exams.map(({settingsJson,settings,...ex}) => ({
-          ...ex, ...(settingsJson ? {settingsJson:safeJSON(settingsJson)} : {}),
-          ...(settings ? {settings:visibleSettings(settings)} : {})
+        exams:exams.map(({settingsJson,settings,...ex})=>({
+          ...ex,...(settingsJson ? {settingsJson:safeJSON(settingsJson)} : {}),
+          ...(settings ? {settings:visibleSettings(settings)} : {}),
         })),
         submissions,
-      }
-    });
-  } catch (err: any) {
-    return NextResponse.json({ success: false, error: err.message }, { status: 500 });
+      },
+    },{headers:{'Cache-Control':'private, no-store'}});
+  } catch {
+    return NextResponse.json({success:false,error:'Chưa xác nhận được dữ liệu từ PostgreSQL. Không tạo tệp xuất không đầy đủ.'},
+      {status:503,headers:{'Cache-Control':'private, no-store'}});
   }
 }
