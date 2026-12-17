@@ -1,3 +1,4 @@
+import { authErrorResponse } from '@/server/authErrors';
 import { NextRequest, NextResponse } from 'next/server';
 import { authService, isSovereignOwnerPhone } from '@/server/authService';
 import { passwordIsSupported } from '@/server/recoveryCodes';
@@ -41,6 +42,8 @@ export async function POST(req: NextRequest) {
 
     return response;
   } catch (err: any) {
+    const authFailure = authErrorResponse(err);
+    if (authFailure) return authFailure;
     return NextResponse.json({ success: false, error: err.message || 'Lỗi đăng ký' }, { status: 400 });
   }
 }

@@ -1,3 +1,4 @@
+import { authErrorResponse } from '@/server/authErrors';
 import { ExamScheduleConflict } from '@/server/examAttempt';
 import { ExamVersionChanged, examVersion } from '@/server/examVersion';
 import { admits, ExamAccessChanged } from '@/server/examPin';
@@ -8,7 +9,7 @@ import { getAuthUser, isAdminOrOwner } from '@/server/authService';
 
 export async function GET(request: NextRequest) {
   try {
-    const currentUser = getAuthUser(request);
+    const currentUser = await getAuthUser(request);
     if (!currentUser) {
       return NextResponse.json({ success: false, error: 'Vui lòng đăng nhập' }, { status: 401 });
     }
@@ -38,6 +39,8 @@ export async function GET(request: NextRequest) {
     });
     return NextResponse.json({ success: true, submissions }, { headers: privateResultHeaders });
   } catch (error: any) {
+    const authFailure = authErrorResponse(error);
+    if (authFailure) return authFailure;
     return NextResponse.json({ success: false, error: error.message }, { status: 500 });
   }
 }
@@ -45,7 +48,7 @@ export async function GET(request: NextRequest) {
 export async function POST(request: NextRequest) {
   const receivedAt=Date.now();
   try {
-    const currentUser = getAuthUser(request);
+    const currentUser = await getAuthUser(request, { rejectInvalid: true });
     const body = await request.json();
 
     if (!body.examId) {
@@ -113,6 +116,8 @@ export async function POST(request: NextRequest) {
     }, { durable: true, receivedAt, access:{manager:Boolean(currentUser&&isAdminOrOwner(currentUser)),ticket:body.ticket} });
     return NextResponse.json({ success: true, submission: studentResult(submission, await examService.getExam(body.examId), currentUser) }, { headers: privateResultHeaders });
   } catch (error) {
+    const authFailure = authErrorResponse(error);
+    if (authFailure) return authFailure;
     if(error instanceof ExamAccessChanged)return NextResponse.json({success:false,code:error.code,error:error.message},{status:403,headers:privateResultHeaders});
     if(error instanceof ExamScheduleConflict)return NextResponse.json({success:false,code:error.code,error:error.message},{status:409,headers:privateResultHeaders});
     if (error instanceof ExamVersionChanged) return NextResponse.json({success:false,code:'EXAM_VERSION_CHANGED',error:error.message},{status:409,headers:privateResultHeaders});

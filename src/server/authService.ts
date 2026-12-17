@@ -2,6 +2,7 @@ import { createHmac, randomBytes } from 'node:crypto';
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import { prisma, isDatabaseConfigured } from './prisma';
+import { AuthPersistenceError, InvalidAuthSession } from './authErrors';
 
 const JWT_SECRET = process.env.JWT_SECRET || (process.env.DATABASE_URL
   ? createHmac('sha256',process.env.DATABASE_URL).update('zenox-session-v2').digest('hex')
@@ -262,9 +263,12 @@ export class AuthService {
         ) {
           throw err;
         }
+        if (err?.code === 'P2002') throw new Error('Số điện thoại hoặc Email đã được đăng ký');
+        throw new AuthPersistenceError();
       }
     }
 
+    if (process.env.NODE_ENV === 'production') throw new AuthPersistenceError();
     // In-memory fallback
     for (const u of memoryUsers.values()) {
       if (u.phone === cleanPhone) {
@@ -355,10 +359,12 @@ export class AuthService {
         if (err.message === 'Mật khẩu không chính xác') {
           throw err;
         }
+        throw new AuthPersistenceError();
       }
+      throw new Error('Thông tin đăng nhập không hợp lệ');
     }
 
-    if (isDatabaseConfigured && process.env.NODE_ENV === 'production') throw new Error('Thông tin đăng nhập không hợp lệ');
+    if (process.env.NODE_ENV === 'production') throw new AuthPersistenceError();
     // 2. Check in-memory store
     for (const memUser of memoryUsers.values()) {
       if (memUser.phone === cleanId || (memUser.email && memUser.email.toLowerCase() === cleanId.toLowerCase())) {
@@ -420,14 +426,16 @@ export class AuthService {
           fullName: updated.fullName,
           phone: updated.phone,
           email: updated.email,
-          role: updated.role,
+          role: resolveEffectiveRole(updated.phone, updated.role),
           createdAt: updated.createdAt,
         };
       } catch (e: any) {
-        console.warn('Prisma updateProfile failed, falling back to memory store:', e.message);
+        if (e?.code === 'P2002') throw new Error('Email đã được đăng ký');
+        throw new AuthPersistenceError();
       }
     }
 
+    if (process.env.NODE_ENV === 'production') throw new AuthPersistenceError();
     // 3. In-memory update
     const memUser = memoryUsers.get(userId);
     if (!memUser) {
@@ -473,8 +481,11 @@ export class AuthService {
         }
       } catch (e: any) {
         if (e.message === 'Mật khẩu hiện tại không chính xác') throw e;
+        throw new AuthPersistenceError();
       }
+      throw new InvalidAuthSession();
     }
+    if (process.env.NODE_ENV === 'production') throw new AuthPersistenceError();
 
     // 3. In-memory User Password change
     const memUser = memoryUsers.get(userId);
@@ -506,9 +517,11 @@ export class AuthService {
             createdAt: user.createdAt
           };
         }
-      } catch {}
+      } catch { throw new AuthPersistenceError(); }
+      return null;
     }
 
+    if (process.env.NODE_ENV === 'production') throw new AuthPersistenceError();
     const mem = memoryUsers.get(id);
     if (mem) {
       return {
@@ -573,8 +586,11 @@ export class AuthService {
         };
       } catch (e: any) {
         if (e.message.includes('tồn tại') || e.message.includes('bảo lưu')) throw e;
+        if (e?.code === 'P2002') throw new Error('Số điện thoại hoặc Email đã tồn tại trên hệ thống');
+        throw new AuthPersistenceError();
       }
     }
+    if (process.env.NODE_ENV === 'production') throw new AuthPersistenceError();
 
     // Fallback in-memory
     for (const u of memoryUsers.values()) {
@@ -713,8 +729,9 @@ export class AuthService {
           data: { passwordHash: hash }
         });
         return true;
-      } catch {}
+      } catch { throw new AuthPersistenceError(); }
     }
+    if (process.env.NODE_ENV === 'production') throw new AuthPersistenceError();
 
     const memUser = memoryUsers.get(userId);
     if (!memUser) throw new Error('Người dùng không tồn tại');
@@ -733,7 +750,7 @@ export class AuthService {
     const cleanEmail = data.email !== undefined ? (data.email.trim() ? data.email.trim().toLowerCase() : null) : undefined;
     const cleanRole = data.role !== undefined ? normalizeRoleInput(data.role) : undefined;
 
-    if (userId === SUPER_ADMIN_CONFIG.id) {
+    if (!isDatabaseConfigured && process.env.NODE_ENV !== 'production' && userId === SUPER_ADMIN_CONFIG.id) {
       if (cleanName) SUPER_ADMIN_CONFIG.fullName = cleanName;
       if (cleanEmail !== undefined) SUPER_ADMIN_CONFIG.email = cleanEmail;
       return {
@@ -765,8 +782,9 @@ export class AuthService {
           role: resolveEffectiveRole(updated.phone, updated.role),
           createdAt: updated.createdAt,
         };
-      } catch {}
+      } catch { throw new AuthPersistenceError(); }
     }
+    if (process.env.NODE_ENV === 'production') throw new AuthPersistenceError();
 
     const memUser = memoryUsers.get(userId);
     if (!memUser) throw new Error('Người dùng không tồn tại');
@@ -788,7 +806,7 @@ export class AuthService {
 
 export const authService = new AuthService();
 
-export function getAuthUser(req: any): UserTokenPayload | null {
+export async function getAuthUser(req: any, options: { rejectInvalid?: boolean } = {}): Promise<UserTokenPayload | null> {
   let token: string | null = null;
   if (req?.cookies && typeof req.cookies.get === 'function') {
     token = req.cookies.get('azota_token')?.value || null;
@@ -806,7 +824,32 @@ export function getAuthUser(req: any): UserTokenPayload | null {
     }
   }
   if (!token) return null;
-  return authService.verifyToken(token);
+  const invalid = () => {
+    if (options.rejectInvalid) throw new InvalidAuthSession();
+    return null;
+  };
+  const claims = authService.verifyToken(token);
+  if (!claims || typeof claims.userId !== 'string' || !claims.userId) return invalid();
+  if (isDatabaseConfigured) {
+    let account;
+    try {
+      account = await prisma.user.findUnique({
+        where: { id: claims.userId },
+        select: { id: true, phone: true, role: true, fullName: true },
+      });
+    } catch {
+      throw new AuthPersistenceError();
+    }
+    if (!account) return invalid();
+    return { userId: account.id, phone: account.phone, fullName: account.fullName,
+      role: resolveEffectiveRole(account.phone, account.role) };
+  }
+  if (process.env.NODE_ENV === 'production') throw new AuthPersistenceError();
+  // Isolated development/test mode retains synthetic fixture tokens.
+  const local = memoryUsers.get(claims.userId);
+  if (local) return { userId: local.id, phone: local.phone, fullName: local.fullName,
+    role: resolveEffectiveRole(local.phone, local.role) };
+  return claims;
 }
 
 export function clearMemoryUsers() { memoryUsers.clear(); }

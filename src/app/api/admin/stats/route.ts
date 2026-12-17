@@ -1,24 +1,25 @@
+import { authErrorResponse } from '@/server/authErrors';
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma, isDatabaseConfigured } from '@/server/prisma';
 import { getAuthUser, isAdminOrOwner } from '@/server/authService';
 
 export async function GET(req: NextRequest) {
-  if (!isAdminOrOwner(getAuthUser(req))) {
-    return NextResponse.json(
-      { success: false, error: 'Bạn không có quyền truy cập trang quản trị' },
-      { status: 403 }
-    );
-  }
-
-  if (!isDatabaseConfigured) {
-    return NextResponse.json({
-      success: false,
-      code: 'DATABASE_NOT_CONFIGURED',
-      error: 'Bản triển khai chưa có cấu hình kết nối PostgreSQL.',
-    }, { status: 503 });
-  }
-
   try {
+    if (!isAdminOrOwner(await getAuthUser(req))) {
+      return NextResponse.json(
+        { success: false, error: 'Bạn không có quyền truy cập trang quản trị' },
+        { status: 403 }
+      );
+    }
+
+    if (!isDatabaseConfigured) {
+      return NextResponse.json({
+        success: false,
+        code: 'DATABASE_NOT_CONFIGURED',
+        error: 'Bản triển khai chưa có cấu hình kết nối PostgreSQL.',
+      }, { status: 503 });
+    }
+
     const [totalUsers, totalExams, totalSubmissions, users, exams, submissions, reports] =
       await Promise.all([
         prisma.user.count(),
@@ -72,6 +73,8 @@ export async function GET(req: NextRequest) {
       recent: { users, exams, submissions },
     });
   } catch (error) {
+    const authFailure = authErrorResponse(error);
+    if (authFailure) return authFailure;
     console.error('Admin statistics database query failed', {
       name: error instanceof Error ? error.name : 'UnknownError',
       code: error && typeof error === 'object' && 'code' in error ? error.code : undefined,

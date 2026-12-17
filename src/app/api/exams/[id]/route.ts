@@ -1,3 +1,4 @@
+import { authErrorResponse } from '@/server/authErrors';
 import { scheduleBlock } from '@/server/examAttempt';
 import { ExamEditConflict, examVersion, validEditRevision, checkEditRevision } from '@/server/examVersion';
 import { examScheduleError } from '@/utils/examSettings';
@@ -23,7 +24,7 @@ export async function GET(
       return NextResponse.json({ success: false, error: 'Exam not found' }, { status: 404 });
     }
 
-    const currentUser = getAuthUser(request);
+    const currentUser = await getAuthUser(request);
     const isAuthorOrAdmin = Boolean(currentUser && (currentUser.userId === exam.authorId || isAdminOrOwner(currentUser)));
 
     // If exam is private and caller is not the author or admin
@@ -82,6 +83,8 @@ export async function GET(
 
     return NextResponse.json({ success: true, exam, examVersion:examVersion(exam), serverNow, isAuthor: true }, {headers:{'Cache-Control':'private, no-store'}});
   } catch (error: any) {
+    const authFailure = authErrorResponse(error);
+    if (authFailure) return authFailure;
     return NextResponse.json({ success: false, error: error.message }, { status: 500 });
   }
 }
@@ -92,7 +95,7 @@ export async function PUT(
 ) {
   try {
     const { id } = params;
-    const currentUser = getAuthUser(request);
+    const currentUser = await getAuthUser(request);
     if (!currentUser) {
       return NextResponse.json({ success: false, error: 'Vui lòng đăng nhập' }, { status: 401 });
     }
@@ -145,6 +148,8 @@ export async function PUT(
     await examService.saveExam(updatedExam, {durable:true,expected:existing});
     return NextResponse.json({ success: true, exam: updatedExam });
   } catch (error: any) {
+    const authFailure = authErrorResponse(error);
+    if (authFailure) return authFailure;
     if (error instanceof ExamEditConflict) return NextResponse.json({success:false,code:'EXAM_EDIT_CONFLICT',error:error.message},{status:409});
     return NextResponse.json({ success: false, error: 'Máy chủ chưa xác nhận lưu đề.' }, { status: 503 });
   }
@@ -156,7 +161,7 @@ export async function DELETE(
 ) {
   try {
     const { id } = params;
-    const currentUser = getAuthUser(request);
+    const currentUser = await getAuthUser(request);
     if (!currentUser) {
       return NextResponse.json({ success: false, error: 'Vui lòng đăng nhập' }, { status: 401 });
     }
@@ -181,6 +186,8 @@ export async function DELETE(
     }
     return NextResponse.json({ success: true, message: 'Đã xóa đề thi thành công' });
   } catch (error: any) {
+    const authFailure = authErrorResponse(error);
+    if (authFailure) return authFailure;
     if (error instanceof ExamHasSubmissions) return NextResponse.json({success:false,error:examDeletionBlocked}, {status:409});
     return NextResponse.json({ success: false, error: 'Máy chủ chưa xác nhận xóa đề.' }, { status: 503 });
   }
@@ -192,7 +199,7 @@ export async function POST(
 ) {
   try {
     const { id } = params;
-    const currentUser = getAuthUser(request);
+    const currentUser = await getAuthUser(request);
     if (!currentUser) {
       return NextResponse.json({ success: false, error: 'Vui lòng đăng nhập để thực hiện' }, { status: 401 });
     }
@@ -241,6 +248,8 @@ export async function POST(
     await examService.saveExam(clonedExam, {source:id, durable:true});
     return NextResponse.json({ success: true, exam: clonedExam });
   } catch (error: any) {
+    const authFailure = authErrorResponse(error);
+    if (authFailure) return authFailure;
     return NextResponse.json({ success: false, error: error.message }, { status: 500 });
   }
 }

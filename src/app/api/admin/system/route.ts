@@ -1,3 +1,4 @@
+import { authErrorResponse } from '@/server/authErrors';
 import { safeJSON, visibleSettings } from '@/server/examPin';
 import { Prisma } from '@prisma/client';
 import { NextRequest, NextResponse } from 'next/server';
@@ -13,7 +14,7 @@ const healthUnavailable=()=>NextResponse.json({success:false,error:'Chưa xác n
 
 export async function GET(req: NextRequest) {
   try {
-    const auth = getAuthUser(req);
+    const auth = await getAuthUser(req);
     if (!isAdminOrOwner(auth)) {
       return NextResponse.json({ success: false, error: 'Bạn không có quyền truy cập' }, { status: 403 });
     }
@@ -103,14 +104,16 @@ export async function GET(req: NextRequest) {
       },
       activityLogs: activities.slice(0, 15),
     },{headers:privateHeaders});
-  } catch {
+  } catch (error) {
+    const authFailure = authErrorResponse(error);
+    if (authFailure) return authFailure;
     return healthUnavailable();
   }
 }
 
 export async function POST(req: NextRequest) {
   try {
-    const auth = getAuthUser(req);
+    const auth = await getAuthUser(req);
     if (!isAdminOrOwner(auth)) {
       return NextResponse.json({ success: false, error: 'Bạn không có quyền truy cập' }, { status: 403 });
     }
@@ -191,7 +194,9 @@ export async function POST(req: NextRequest) {
         submissions,
       },
     },{headers:{'Cache-Control':'private, no-store'}});
-  } catch {
+  } catch (error) {
+    const authFailure = authErrorResponse(error);
+    if (authFailure) return authFailure;
     return NextResponse.json({success:false,error:'Chưa xác nhận được dữ liệu từ PostgreSQL. Không tạo tệp xuất không đầy đủ.'},
       {status:503,headers:{'Cache-Control':'private, no-store'}});
   }

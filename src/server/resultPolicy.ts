@@ -1,7 +1,7 @@
 import type { Exam, ExamSettings, Submission } from '@/types/exam';
 import { getAuthUser, isAdminOrOwner } from './authService';
 
-type Viewer = ReturnType<typeof getAuthUser>;
+type Viewer = Awaited<ReturnType<typeof getAuthUser>>;
 export const privateResultHeaders = { 'Cache-Control': 'private, no-store' };
 
 export function managesExam(exam: Exam | null, viewer: Viewer): boolean {

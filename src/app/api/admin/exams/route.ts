@@ -1,3 +1,4 @@
+import { authErrorResponse } from '@/server/authErrors';
 import { ExamEditConflict, validEditRevision, checkEditRevision } from '@/server/examVersion';
 import { examCode, normalizeExamCode } from '@/utils/examCode';
 import { deleteEmptyExams, ExamHasSubmissions, examDeletionBlocked } from '@/server/examDeletion';
@@ -17,7 +18,7 @@ function unavailable() {
  */
 export async function GET(req: NextRequest) {
   try {
-    const auth = getAuthUser(req);
+    const auth = await getAuthUser(req);
     if (!isAdminOrOwner(auth)) {
       return NextResponse.json(
         { success: false, error: 'Bạn không có quyền truy cập' },
@@ -184,6 +185,8 @@ export async function GET(req: NextRequest) {
       return NextResponse.json({ success: true, exams:exams.filter(e=>!code || examCode(e.id)===code).map(e => ({...e,settingsJson:safeJSON(e.settingsJson)})) });
     } catch { return unavailable(); }
   } catch (err: any) {
+    const authFailure = authErrorResponse(err);
+    if (authFailure) return authFailure;
     return unavailable();
   }
 }
@@ -194,7 +197,7 @@ export async function GET(req: NextRequest) {
  */
 export async function POST(req: NextRequest) {
   try {
-    const auth = getAuthUser(req);
+    const auth = await getAuthUser(req);
     if (!isAdminOrOwner(auth)) {
       return NextResponse.json(
         { success: false, error: 'Bạn không có quyền thực hiện' },
@@ -254,6 +257,8 @@ export async function POST(req: NextRequest) {
 
     return NextResponse.json({ success: false, error: 'Hành động không hợp lệ' }, { status: 400 });
   } catch (err: any) {
+    const authFailure = authErrorResponse(err);
+    if (authFailure) return authFailure;
     if (err instanceof ExamHasSubmissions) return NextResponse.json({success:false,error:examDeletionBlocked}, {status:409});
     return unavailable();
   }
@@ -265,7 +270,7 @@ export async function POST(req: NextRequest) {
  */
 export async function PUT(req: NextRequest) {
   try {
-    const auth = getAuthUser(req);
+    const auth = await getAuthUser(req);
     if (!isAdminOrOwner(auth)) {
       return NextResponse.json(
         { success: false, error: 'Bạn không có quyền thực hiện' },
@@ -305,6 +310,8 @@ export async function PUT(req: NextRequest) {
       exam: updated,
     });
   } catch (err: any) {
+    const authFailure = authErrorResponse(err);
+    if (authFailure) return authFailure;
     if (err instanceof ExamEditConflict) return NextResponse.json({success:false,code:'EXAM_EDIT_CONFLICT',error:err.message},{status:409});
     return unavailable();
   }
@@ -316,7 +323,7 @@ export async function PUT(req: NextRequest) {
  */
 export async function PATCH(req: NextRequest) {
   try {
-    const auth = getAuthUser(req);
+    const auth = await getAuthUser(req);
     if (!isAdminOrOwner(auth)) {
       return NextResponse.json(
         { success: false, error: 'Bạn không có quyền thực hiện' },
@@ -347,6 +354,8 @@ export async function PATCH(req: NextRequest) {
       return NextResponse.json({ success: true, exam: updated });
     } catch { return unavailable(); }
   } catch (err: any) {
+    const authFailure = authErrorResponse(err);
+    if (authFailure) return authFailure;
     return unavailable();
   }
 }
@@ -357,7 +366,7 @@ export async function PATCH(req: NextRequest) {
  */
 export async function DELETE(req: NextRequest) {
   try {
-    const auth = getAuthUser(req);
+    const auth = await getAuthUser(req);
     if (!isAdminOrOwner(auth)) {
       return NextResponse.json(
         { success: false, error: 'Bạn không có quyền thực hiện' },
@@ -382,6 +391,8 @@ export async function DELETE(req: NextRequest) {
     if (!count) return NextResponse.json({success:false,error:'Không tìm thấy đề thi'}, {status:404});
     return NextResponse.json({ success: true, message: 'Đã xóa đề thi thành công' });
   } catch (err: any) {
+    const authFailure = authErrorResponse(err);
+    if (authFailure) return authFailure;
     if (err instanceof ExamHasSubmissions) return NextResponse.json({success:false,error:examDeletionBlocked}, {status:409});
     return unavailable();
   }

@@ -1,3 +1,4 @@
+import { authErrorResponse } from '@/server/authErrors';
 import { ExamEditConflict, validEditRevision } from '@/server/examVersion';
 import { examScheduleError } from '@/utils/examSettings';
 import { isDeepStrictEqual } from 'node:util';
@@ -8,7 +9,7 @@ import { validExamQuestionSet } from '@/utils/examReview';
 
 export async function GET(request: NextRequest) {
   try {
-    const currentUser = getAuthUser(request);
+    const currentUser = await getAuthUser(request);
     const { searchParams } = new URL(request.url);
     const isPublicQuery = searchParams.get('public') === 'true';
 
@@ -35,13 +36,15 @@ export async function GET(request: NextRequest) {
     }));
     return NextResponse.json({ success: true, exams: publicExams });
   } catch (error: any) {
+    const authFailure = authErrorResponse(error);
+    if (authFailure) return authFailure;
     return NextResponse.json({ success: false, error: error.message }, { status: 500 });
   }
 }
 
 export async function POST(request: NextRequest) {
   try {
-    const currentUser = getAuthUser(request);
+    const currentUser = await getAuthUser(request);
     if (!currentUser) {
       return NextResponse.json(
         { success: false, error: 'Vui lòng đăng nhập để tạo đề thi' },
@@ -127,6 +130,8 @@ export async function POST(request: NextRequest) {
 
     return NextResponse.json({ success: false, error: 'Thiếu rawText hoặc exam payload' }, { status: 400 });
   } catch (error: any) {
+    const authFailure = authErrorResponse(error);
+    if (authFailure) return authFailure;
     return NextResponse.json({ success: false, error: error.message }, { status: 500 });
   }
 }

@@ -1,3 +1,4 @@
+import { authErrorResponse } from '@/server/authErrors';
 import { NextRequest, NextResponse } from 'next/server';
 import { getAuthUser, isAdminOrOwner } from '@/server/authService';
 import { examService } from '@/server/examService';
@@ -12,13 +13,15 @@ export async function POST(req:NextRequest,{params}:{params:{id:string}}) {
     if(!body||typeof body.attemptId!=='string'||! /^[a-f0-9-]{36}$/i.test(body.attemptId)||typeof body.examVersion!=='string'||! /^[a-f0-9]{64}$/.test(body.examVersion))return reply({success:false,error:'Lượt thi không hợp lệ.'},400);
     const exam=await examService.getExam(params.id);
     if(!exam)return reply({success:false,error:'Không tìm thấy đề thi.'},404);
-    const viewer=getAuthUser(req);
+    const viewer=await getAuthUser(req, { rejectInvalid: true });
     const manager=viewer&&(viewer.userId===exam.authorId||isAdminOrOwner(viewer));
     if(!manager&&(exam.isPublic===false||(exam.settings?.password&&!await admits(exam.id,body.ticket))))return reply({success:false,error:'Vui lòng xác thực lại quyền vào thi.'},403);
     if(body.examVersion!==examVersion(exam))return reply({success:false,code:'EXAM_VERSION_CHANGED',error:'Phiên bản đề đã thay đổi. Hãy tải lại trước khi làm bài.'},409);
     const lease=issueAttempt({examId:exam.id,attemptId:body.attemptId,userId:viewer?.userId??null,examVersion:body.examVersion},exam.settings,exam.durationMinutes);
     return reply({success:true,...lease});
   } catch(error) {
+    const authFailure = authErrorResponse(error);
+    if (authFailure) return authFailure;
     if(error instanceof ExamScheduleConflict)return reply({success:false,code:error.code,error:error.message},409);
     return reply({success:false,error:'Máy chủ chưa xác nhận bắt đầu bài thi.'},503);
   }

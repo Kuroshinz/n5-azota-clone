@@ -1,10 +1,11 @@
+import { authErrorResponse } from '@/server/authErrors';
 import { NextRequest, NextResponse } from 'next/server';
 import { authService, getAuthUser } from '@/server/authService';
 import { passwordIsSupported } from '@/server/recoveryCodes';
 
 export async function POST(req: NextRequest) {
   try {
-    const payload = getAuthUser(req);
+    const payload = await getAuthUser(req);
     if (!payload) {
       return NextResponse.json(
         { success: false, error: 'Vui lòng đăng nhập để thực hiện thao tác này' },
@@ -36,6 +37,8 @@ export async function POST(req: NextRequest) {
       message: 'Đổi mật khẩu thành công. Vui lòng ghi nhớ mật khẩu mới của bạn.'
     });
   } catch (err: any) {
+    const authFailure = authErrorResponse(err);
+    if (authFailure) return authFailure;
     return NextResponse.json(
       { success: false, error: err.message || 'Đổi mật khẩu thất bại' },
       { status: 400 }

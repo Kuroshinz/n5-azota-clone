@@ -1,3 +1,4 @@
+import { authErrorResponse } from '@/server/authErrors';
 import { NextRequest, NextResponse } from 'next/server';
 import { examService } from '@/server/examService';
 import { getAuthUser } from '@/server/authService';
@@ -10,7 +11,7 @@ export async function GET(request: NextRequest, { params }: { params: { id: stri
     const submission = await examService.getSubmission(params.id);
     if (!submission) return reply({ success: false, error: 'Không tìm thấy bài nộp' }, 404);
     const exam = await examService.getExam(submission.examId);
-    const viewer = getAuthUser(request);
+    const viewer = await getAuthUser(request);
     const manager = managesExam(exam, viewer);
     // Account submissions are private. Guest results retain their existing unlisted link.
     if (!manager && submission.userId && submission.userId !== viewer?.userId) {
@@ -26,7 +27,9 @@ export async function GET(request: NextRequest, { params }: { params: { id: stri
       isAnswersHidden: showPolicy !== 'score_and_answers',
       isAuthor: manager,
     });
-  } catch {
+  } catch (error) {
+    const authFailure = authErrorResponse(error);
+    if (authFailure) return authFailure;
     return reply({ success: false, error: 'Không thể tải kết quả bài thi.' }, 503);
   }
 }

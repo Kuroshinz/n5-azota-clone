@@ -556,7 +556,7 @@ function ExamSession() {
       const submission: Submission | undefined = data.submission;
       if (!response.ok || !data.success || !submission?.id) {
         if (data.code === 'EXAM_VERSION_CHANGED') { setVersionConflict(true); timeoutSent.current = true; }
-        if(['EXAM_NOT_STARTED','EXAM_ENDED','EXAM_ATTEMPT_EXPIRED','EXAM_ATTEMPT_INVALID','EXAM_ACCESS_CHANGED'].includes(data.code)){setDeadlineConflict(data.error||'Đã hết thời gian làm bài.');timeoutSent.current=true;}
+        if(['EXAM_NOT_STARTED','EXAM_ENDED','EXAM_ATTEMPT_EXPIRED','EXAM_ATTEMPT_INVALID','EXAM_ACCESS_CHANGED','AUTH_SESSION_INVALID'].includes(data.code)){setDeadlineConflict(data.error||'Đã hết thời gian làm bài.');timeoutSent.current=true;}
         setSubmitError(true);
         return;
       }

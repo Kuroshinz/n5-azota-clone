@@ -1,3 +1,4 @@
+import { authErrorResponse } from '@/server/authErrors';
 import { submissionCode } from '@/utils/submissionCode';
 import { visibleSettings } from '@/server/examPin';
 import { NextRequest, NextResponse } from 'next/server';
@@ -15,7 +16,7 @@ function unavailable() {
  */
 export async function GET(req: NextRequest) {
   try {
-    const auth = getAuthUser(req);
+    const auth = await getAuthUser(req);
     if (!isAdminOrOwner(auth)) {
       return NextResponse.json(
         { success: false, error: 'Bạn không có quyền truy cập' },
@@ -127,6 +128,8 @@ export async function GET(req: NextRequest) {
       return NextResponse.json({ success: true, submissions:code ? submissions.filter(s=>submissionCode(s.id)===code) : submissions });
     } catch { return unavailable(); }
   } catch (err: any) {
+    const authFailure = authErrorResponse(err);
+    if (authFailure) return authFailure;
     return unavailable();
   }
 }
@@ -137,7 +140,7 @@ export async function GET(req: NextRequest) {
  */
 export async function DELETE(req: NextRequest) {
   try {
-    const auth = getAuthUser(req);
+    const auth = await getAuthUser(req);
     if (!isAdminOrOwner(auth)) {
       return NextResponse.json(
         { success: false, error: 'Bạn không có quyền thực hiện' },
@@ -165,6 +168,8 @@ export async function DELETE(req: NextRequest) {
       return NextResponse.json({ success: true, message: 'Đã xóa bài nộp thành công' });
     } catch { return unavailable(); }
   } catch (err: any) {
+    const authFailure = authErrorResponse(err);
+    if (authFailure) return authFailure;
     return unavailable();
   }
 }

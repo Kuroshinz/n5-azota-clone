@@ -1,3 +1,4 @@
+import { authErrorResponse } from '@/server/authErrors';
 import { NextRequest, NextResponse } from 'next/server';
 import { getAuthUser } from '@/server/authService';
 import { managesExam, resultPolicy, privateResultHeaders } from '@/server/resultPolicy';
@@ -20,7 +21,7 @@ export async function GET(
       return NextResponse.json({ success: false, error: 'Đề thi không tồn tại' }, { status: 404 });
     }
 
-    const viewer = getAuthUser(req);
+    const viewer = await getAuthUser(req);
     const manager = managesExam(exam, viewer);
     const examSummary = { id: exam.id, title: exam.title, durationMinutes: exam.durationMinutes, totalQuestions: exam.totalQuestions };
     if (!manager && (exam.isPublic === false || exam.settings?.password)) {
@@ -62,6 +63,8 @@ export async function GET(
       leaderboard,
     }, { headers: privateResultHeaders });
   } catch (err: any) {
+    const authFailure = authErrorResponse(err);
+    if (authFailure) return authFailure;
     return NextResponse.json({ success: false, error: err.message }, { status: 500 });
   }
 }
