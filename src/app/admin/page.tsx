@@ -155,7 +155,6 @@ export default function AdminDashboardPage() {
   const [backupFileContent, setBackupFileContent] = useState<any | null>(null);
   const [backupPreviewStats, setBackupPreviewStats] = useState<{ exams: number; users: number; submissions: number } | null>(null);
   const [isRestoring, setIsRestoring] = useState(false);
-  const [isCleaning, setIsCleaning] = useState(false);
 
   const [targetExamForAnalytics, setTargetExamForAnalytics] = useState<any>(null);
   const [analyticsData, setAnalyticsData] = useState<any>(null);
@@ -795,29 +794,6 @@ export default function AdminDashboardPage() {
   };
 
   // System Maintenance Actions
-  const handleCleanupTestSubmissions = async () => {
-    if (!confirm('Bạn có chắc chắn muốn dọn dẹp các bài làm thử nghiệm hoặc có điểm số bằng 0?')) return;
-    setIsCleaning(true);
-    try {
-      const res = await fetch('/api/admin/system', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action: 'cleanup_test' }),
-      });
-      const data = await res.json();
-      if (data.success) {
-        showToast(data.message || 'Dọn dẹp thành công');
-        loadSystemInfo();
-      } else {
-        showToast(data.error || 'Dọn dẹp thất bại', 'error');
-      }
-    } catch {
-      showToast('Lỗi kết nối máy chủ', 'error');
-    } finally {
-      setIsCleaning(false);
-    }
-  };
-
   const handleClearCache = async () => {
     try {
       const res = await fetch('/api/admin/system', {
@@ -2366,15 +2342,14 @@ export default function AdminDashboardPage() {
                 </button>
 
                 <button
-                  onClick={handleCleanupTestSubmissions}
-                  disabled={isCleaning}
-                  className="flex items-center gap-1.5 px-3 py-2.5 rounded-xl border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 font-bold text-xs transition cursor-pointer"
-                  title="Xóa các bài nộp kiểm thử điểm 0"
+                  onClick={() => setActiveTab('submissions')}
+                  className="flex items-center gap-1.5 px-3 py-2.5 rounded-xl border border-gray-200 bg-white hover:bg-gray-50 text-gray-700 font-bold text-xs transition cursor-pointer"
                 >
-                  <Trash2 className="w-3.5 h-3.5 text-rose-600" />
-                  <span>{isCleaning ? 'Đang dọn dẹp...' : 'Dọn dẹp bài nộp rác'}</span>
+                  <FileText className="w-3.5 h-3.5 text-gray-500" />
+                  <span>Kiểm tra bài nộp</span>
                 </button>
               </div>
+              <p className="text-xs text-gray-600">Bài nộp điểm 0 vẫn là dữ liệu thật. Chỉ xóa từng bài sau khi kiểm tra; hệ thống không tự động dọn bài theo điểm hoặc tên.</p>
             </div>
             {/* Live System Activity Feed / Audit Trail */}
             <div className="rounded-2xl border border-gray-200 bg-white p-6 shadow-sm space-y-4">

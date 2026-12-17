@@ -196,35 +196,14 @@ export async function POST(req: NextRequest) {
       });
     }
 
-    // 2. Action: Clean Up Test Submissions
+    // Historic test runs were never marked reliably. A student's name or score
+    // cannot distinguish a real submission from a test. Fail closed, including
+    // requests made by older cached admin clients.
     if (body.action === 'cleanup_test') {
-      let deletedCount = 0;
-      if (isDatabaseConfigured) {
-        try {
-          const res = await prisma.submission.deleteMany({
-            where: {
-              OR: [
-                { studentName: { contains: 'test' } },
-                { studentName: { contains: 'Test' } },
-                { score: 0 },
-              ]
-            }
-          });
-          deletedCount = res.count;
-        } catch {
-          deletedCount = 0;
-        }
-      } else {
-        const allSubs = getLocalSubmissions();
-        const kept = allSubs.filter(s => !s.studentName.toLowerCase().includes('test') && s.score > 0);
-        deletedCount = allSubs.length - kept.length;
-      }
-
       return NextResponse.json({
-        success: true,
-        message: `Đã dọn dẹp ${deletedCount} bài làm thử nghiệm khỏi hệ thống!`,
-        deletedCount,
-      });
+        success: false,
+        error: 'Đã tắt dọn dẹp tự động để bảo vệ bài nộp thật. Hãy kiểm tra và chọn từng bài nộp cần xóa trong mục Bài nộp.',
+      }, { status: 409 });
     }
 
     // 3. Action: Clear Cache
