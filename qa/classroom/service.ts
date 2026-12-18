@@ -94,7 +94,7 @@ export class ClassroomQA {
         id:q.id,type:q.type,content:q.content,score:q.score,options:q.options.map(({key,content})=>({key,content})),
         subItems:q.subItems?.map(({key,content})=>({key,content})),
       }));
-      return {id:attempt.id,deadline:attempt.deadline,version:assignment.version,submitted:!!attempt.submitted_at,questions};
+      return {id:attempt.id,deadline:attempt.deadline,serverNow:now.getTime(),version:assignment.version,submitted:!!attempt.submitted_at,questions};
     });
   }
   async submit(studentId:string,attemptId:string,answers:Record<number,StudentAnswerValue>){

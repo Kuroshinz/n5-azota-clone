@@ -1,6 +1,7 @@
 // Local disposable PostgreSQL only. No real classes or identities.
 const { chromium }=require(process.env.PLAYWRIGHT_MODULE||'playwright');
 const assert=require('node:assert/strict');
+const fs=require('node:fs/promises');
 const base='http://127.0.0.1:'+Number(process.env.QA_PORT||3107);
 const route='/api/qa/classroom';
 (async()=>{
@@ -45,10 +46,17 @@ const route='/api/qa/classroom';
    assert.equal(first.questions[0].correctAnswer,undefined);
    await s.getByRole('radio',{name:'A. Chọn A'}).check();
    await s.reload();await s.getByRole('button',{name:'Tiếp tục làm bài'}).waitFor();
+   const download=s.waitForEvent('download');
+   await s.getByRole('button',{name:'Tải bản nháp đã lưu'}).click();
+   const draft=JSON.parse(await fs.readFile(await (await download).path(),'utf8'));
+   assert.equal(draft.attemptId,first.id);assert.deepEqual(draft.answers,{1:'A'});
+   // Client wall clock is deliberately wrong; the server's deadline remains authoritative.
+   await s.evaluate(()=>{const previous=Date.now.bind(Date);Date.now=()=>previous()+3600000;});
    pending=wait(s,'start');await s.getByRole('button',{name:'Tiếp tục làm bài'}).click();
    r=await pending;const resumed=(await r.json()).attempt;
    assert.equal(resumed.id,first.id);assert.equal(resumed.deadline,first.deadline);
    await s.getByRole('radio',{name:'A. Chọn A'}).waitFor();assert.ok(await s.getByRole('radio',{name:'A. Chọn A'}).isChecked());
+   await s.getByRole('button',{name:'Nộp bài giao'}).waitFor();assert.ok(await s.getByRole('button',{name:'Nộp bài giao'}).isEnabled());
    // Membership is a frozen roster for prior assignments.
    pending=wait(t,'remove_member');await t.getByRole('button',{name:'Bỏ khỏi lớp'}).click();
    r=await pending;assert.equal(r.status(),200,await r.text());await t.getByText('Đã bỏ khỏi lớp; bài đã giao trước đó vẫn được giữ.',{exact:true}).waitFor();

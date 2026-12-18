@@ -58,6 +58,8 @@ describe.skipIf(!enabled)('Classroom API permissions (disposable localhost only)
     expect((await post(outsider.token,{action:'start',assignmentId})).status).toBe(403);
     const start=await post(student.token,{action:'start',assignmentId});expect(start.status).toBe(200);
     const {attempt}=await start.json();
+    expect(Number.isFinite(attempt.serverNow)).toBe(true);
+    expect(Math.abs(attempt.serverNow-Date.now())).toBeLessThan(10000);
     expect(attempt.questions[0]).not.toHaveProperty('correctAnswer');expect(attempt.questions[0]).not.toHaveProperty('explanation');
     await db.exam.update({where:{id:exam.id},data:{questionsJson:JSON.stringify([{...question,correctAnswer:'B'}])}});
     const resumed=await (await post(student.token,{action:'start',assignmentId})).json();

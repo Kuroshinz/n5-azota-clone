@@ -1,5 +1,5 @@
 'use client';
-import { useEffect,useState } from 'react';
+import { useEffect,useRef,useState } from 'react';
 import { Navbar } from '@/components/Navbar';
 import { fromLocalDateTime,toLocalDateTime } from '@/utils/examSettings';
 import type { StudentAnswerValue } from '@/types/exam';
@@ -10,7 +10,7 @@ type ExamRow={id:string;title:string};
 type Assignment={id:string;class_id:string;class_name:string;title:string;opens_at:string;closes_at:string;duration_minutes:number;attempt_id?:string|null;submitted_at?:string|null;score?:number|null;total_score?:number|null;assigned_count?:number;submitted_count?:number};
 type Workspace={actorId:string;classes:ClassRow[];members:Member[];exams:ExamRow[];owned:Assignment[];assigned:Assignment[]};
 type Question={id:number;type?:string;content:string;score:number;options:{key:string;content:string}[];subItems?:{key:'a'|'b'|'c'|'d';content:string}[]};
-type Attempt={id:string;deadline:string;version:string;submitted:boolean;questions:Question[]};
+type Attempt={id:string;deadline:string;serverNow:number;version:string;submitted:boolean;questions:Question[]};
 type Answers=Record<number,StudentAnswerValue>;
 const field='w-full min-w-0 rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm';
 const button='rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 px-4 py-2 text-sm font-semibold text-white';
@@ -27,6 +27,7 @@ export default function ClassroomWorkspace(){
   const [attempt,setAttempt]=useState<Attempt|null>(null),[answers,setAnswers]=useState<Answers>({});
   const [remaining,setRemaining]=useState(0),[result,setResult]=useState<{score:number;totalScore:number}|null>(null);
   const [draftFailed,setDraftFailed]=useState(false);
+  const receivedAt=useRef(0);
 
   async function refresh(){
     const r=await fetch(api,{cache:'no-store'});const body=await r.json();
@@ -41,7 +42,7 @@ export default function ClassroomWorkspace(){
   },[]);
   useEffect(()=>{
     if(!attempt)return;
-    const tick=()=>setRemaining(Math.max(0,Math.ceil((Date.parse(attempt.deadline)-Date.now())/1000)));
+    const tick=()=>setRemaining(Math.max(0,Math.ceil((Date.parse(attempt.deadline)-attempt.serverNow-(performance.now()-receivedAt.current))/1000)));
     tick();const timer=setInterval(tick,1000);return()=>clearInterval(timer);
   },[attempt]);
 
@@ -63,7 +64,7 @@ export default function ClassroomWorkspace(){
   function begin(assignmentId:string){
     setResult(null);
     void action({action:'start',assignmentId},body=>{
-      const current:Attempt=body.attempt;setAttempt(current);setDraftFailed(false);
+      const current:Attempt=body.attempt;receivedAt.current=performance.now();setAttempt(current);setDraftFailed(false);
       try{
         const saved=JSON.parse(localStorage.getItem(draftKey(data!.actorId,current.id))||'null');
         setAnswers(saved?.version===current.version&&saved.answers&&typeof saved.answers==='object'?saved.answers:{});
@@ -78,10 +79,20 @@ export default function ClassroomWorkspace(){
       await refresh();
     });
   }
+  function exportDraft(attemptId:string,version:string,savedAnswers:Answers){
+    const url=URL.createObjectURL(new Blob([JSON.stringify({attemptId,version,answers:savedAnswers},null,2)],{type:'application/json'}));
+    const link=document.createElement('a');link.href=url;link.download='zenox-draft-'+attemptId+'.json';link.click();URL.revokeObjectURL(url);
+  }
   function download(){
-    if(!attempt||!data)return;
-    const url=URL.createObjectURL(new Blob([JSON.stringify({attemptId:attempt.id,version:attempt.version,answers},null,2)],{type:'application/json'}));
-    const link=document.createElement('a');link.href=url;link.download='zenox-draft-'+attempt.id+'.json';link.click();URL.revokeObjectURL(url);
+    if(attempt&&data)exportDraft(attempt.id,attempt.version,answers);
+  }
+  function downloadSaved(attemptId:string){
+    if(!data)return;
+    try{
+      const saved=JSON.parse(localStorage.getItem(draftKey(data.actorId,attemptId))||'null');
+      if(!saved||typeof saved.version!=='string'||!saved.answers||typeof saved.answers!=='object'||Array.isArray(saved.answers))throw new Error();
+      exportDraft(attemptId,saved.version,saved.answers);
+    }catch{setError('Chưa tìm thấy bản nháp đã lưu cho lượt thi này trên thiết bị.');}
   }
   return <div className="zenox-workspace min-w-0 min-h-screen pb-24">
     <Navbar/>
@@ -124,7 +135,10 @@ export default function ClassroomWorkspace(){
               <h3 className="font-semibold break-words">{a.title}</h3><p className="text-sm break-words">{a.class_name}</p>
               <p className="text-xs text-slate-600">Mở: {display(a.opens_at)} · Hạn: {display(a.closes_at)} · {a.duration_minutes} phút</p>
               {a.submitted_at?<p className="text-sm text-emerald-700 font-semibold">Đã nộp: {a.score}/{a.total_score} điểm</p>:
-               <button disabled={busy} className={button} onClick={()=>begin(a.id)}>{a.attempt_id?'Tiếp tục làm bài':'Bắt đầu bài giao'}</button>}
+               <div className="flex flex-wrap gap-2">
+                 <button disabled={busy} className={button} onClick={()=>begin(a.id)}>{a.attempt_id?'Tiếp tục làm bài':'Bắt đầu bài giao'}</button>
+                 {a.attempt_id&&<button className="rounded-xl border px-3 py-2 text-sm" onClick={()=>downloadSaved(a.attempt_id!)}>Tải bản nháp đã lưu</button>}
+               </div>}
             </article>)}
           </div>
         </section>
