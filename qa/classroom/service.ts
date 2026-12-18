@@ -31,13 +31,13 @@ export class ClassroomQA {
         (SELECT count(*)::int FROM qa_assignment_attempts t WHERE t.assignment_id=a.id AND t.submitted_at IS NOT NULL) AS submitted_count
         FROM qa_assignments a JOIN qa_classrooms c ON c.id=a.classroom_id LEFT JOIN qa_assignment_cancellations cancel ON cancel.assignment_id=a.id WHERE c.owner_id=${actorId} ORDER BY a.opens_at DESC`,
       this.db.$queryRaw`SELECT a.id,a.classroom_id AS class_id,c.name AS class_name,a.title,a.opens_at,a.closes_at,a.duration_minutes,cancel.cancelled_at,
-        t.id AS attempt_id,t.submitted_at,COALESCE(ext.deadline,t.deadline) AS attempt_deadline,ext.minutes AS extended_minutes,
+        t.id AS attempt_id,t.submitted_at,COALESCE(ext.deadline,t.deadline) AS attempt_deadline,ext.minutes AS extended_minutes,makeup.opens_at AS makeup_opens_at,makeup.closes_at AS makeup_closes_at,
         CASE WHEN t.submitted_at IS NOT NULL THEN 'submitted'
           WHEN cancel.cancelled_at IS NOT NULL THEN 'cancelled'
           WHEN t.id IS NOT NULL AND now()>COALESCE(ext.deadline,t.deadline) THEN 'expired'
           WHEN t.id IS NOT NULL THEN 'in_progress'
-          WHEN now()<a.opens_at THEN 'not_open'
-          WHEN now()>=a.closes_at THEN 'closed'
+          WHEN now()<COALESCE(makeup.opens_at,a.opens_at) THEN 'not_open'
+          WHEN now()>=COALESCE(makeup.closes_at,a.closes_at) THEN 'closed'
           ELSE 'available' END AS status,
         CASE WHEN a.result_policy='hidden' THEN NULL ELSE t.score END AS score,
         CASE WHEN a.result_policy='hidden' THEN NULL ELSE t.total_score END AS total_score
@@ -45,6 +45,7 @@ export class ClassroomQA {
         JOIN qa_classrooms c ON c.id=a.classroom_id
         LEFT JOIN qa_assignment_attempts t ON t.assignment_id=a.id AND t.user_id=r.user_id
         LEFT JOIN qa_attempt_extensions ext ON ext.attempt_id=t.id
+        LEFT JOIN qa_makeup_grants makeup ON makeup.assignment_id=r.assignment_id AND makeup.user_id=r.user_id
         LEFT JOIN qa_assignment_cancellations cancel ON cancel.assignment_id=a.id
         WHERE r.user_id=${actorId} ORDER BY a.opens_at DESC`,
     ]);
@@ -53,12 +54,14 @@ export class ClassroomQA {
   async gradebook(ownerId:string,assignmentId:string){
     const found=await this.db.$queryRaw<{id:string}[]>`SELECT a.id FROM qa_assignments a JOIN qa_classrooms c ON c.id=a.classroom_id WHERE a.id=${assignmentId} AND c.owner_id=${ownerId}`;
     if(!found.length)throw new Error('CLASS_ACCESS_DENIED');
-    return this.db.$queryRaw`SELECT r.user_id,u."fullName" AS full_name,t.id AS attempt_id,t.started_at,COALESCE(ext.deadline,t.deadline) AS deadline,t.submitted_at,t.score,t.total_score,ext.minutes AS extended_minutes,
+    return this.db.$queryRaw`SELECT r.user_id,u."fullName" AS full_name,t.id AS attempt_id,t.started_at,COALESCE(ext.deadline,t.deadline) AS deadline,t.submitted_at,t.score,t.total_score,ext.minutes AS extended_minutes,makeup.closes_at AS makeup_closes_at,
+      (t.id IS NULL AND makeup.assignment_id IS NULL AND cancel.assignment_id IS NULL AND now()>=a.closes_at AND now()<=a.closes_at+interval '7 days') AS can_makeup,
       (t.id IS NOT NULL AND t.submitted_at IS NULL AND ext.attempt_id IS NULL AND cancel.assignment_id IS NULL AND now()<=a.closes_at+interval '7 days') AS can_extend
       FROM qa_assignment_roster r JOIN qa_assignments a ON a.id=r.assignment_id
       JOIN qa_classrooms c ON c.id=a.classroom_id JOIN users u ON u.id=r.user_id
       LEFT JOIN qa_assignment_attempts t ON t.assignment_id=r.assignment_id AND t.user_id=r.user_id
       LEFT JOIN qa_attempt_extensions ext ON ext.attempt_id=t.id
+      LEFT JOIN qa_makeup_grants makeup ON makeup.assignment_id=r.assignment_id AND makeup.user_id=r.user_id
       LEFT JOIN qa_assignment_cancellations cancel ON cancel.assignment_id=a.id
       WHERE r.assignment_id=${assignmentId} AND c.owner_id=${ownerId} ORDER BY u."fullName",u.id`;
   }
@@ -115,6 +118,28 @@ export class ClassroomQA {
         VALUES (${assignmentId},${ownerId}) ON CONFLICT (assignment_id) DO NOTHING`;
     });
   }
+  async grantMakeup(ownerId:string,assignmentId:string,studentId:string,minutes:number){
+    if(!Number.isInteger(minutes)||minutes<5||minutes>120)throw new Error('INVALID_EXTENSION');
+    return this.db.$transaction(async tx=>{
+      const [assignment]=await tx.$queryRaw<Assignment[]>`SELECT a.* FROM qa_assignments a JOIN qa_classrooms c ON c.id=a.classroom_id
+        WHERE a.id=${assignmentId} AND c.owner_id=${ownerId} FOR UPDATE OF a`;
+      if(!assignment)throw new Error('CLASS_ACCESS_DENIED');
+      const [member]=await tx.$queryRaw<{user_id:string}[]>`SELECT user_id FROM qa_assignment_roster WHERE assignment_id=${assignmentId} AND user_id=${studentId}`;
+      if(!member)throw new Error('ASSIGNMENT_ACCESS_DENIED');
+      const [existing]=await tx.$queryRaw<{minutes:number;closes_at:Date}[]>`SELECT minutes,closes_at FROM qa_makeup_grants WHERE assignment_id=${assignmentId} AND user_id=${studentId}`;
+      if(existing){if(existing.minutes!==minutes)throw new Error('MAKEUP_ALREADY_GRANTED');return existing.closes_at;}
+      const [cancelled]=await tx.$queryRaw<{assignment_id:string}[]>`SELECT assignment_id FROM qa_assignment_cancellations WHERE assignment_id=${assignmentId}`;
+      if(cancelled)throw new Error('ASSIGNMENT_CANCELLED');
+      const [attempt]=await tx.$queryRaw<{id:string}[]>`SELECT id FROM qa_assignment_attempts WHERE assignment_id=${assignmentId} AND user_id=${studentId}`;
+      if(attempt)throw new Error('MAKEUP_ATTEMPT_EXISTS');
+      const [{now}]=await tx.$queryRaw<{now:Date}[]>`SELECT clock_timestamp() AS now`;
+      if(now<assignment.closes_at||now.getTime()>assignment.closes_at.getTime()+7*86400000)throw new Error('MAKEUP_WINDOW_INVALID');
+      const close=new Date(now.getTime()+minutes*60000);
+      await tx.$executeRaw`INSERT INTO qa_makeup_grants(assignment_id,user_id,actor_id,minutes,opens_at,closes_at)
+        VALUES(${assignmentId},${studentId},${ownerId},${minutes},${now},${close})`;
+      return close;
+    });
+  }
   async extend(ownerId:string,assignmentId:string,attemptId:string,minutes:number){
     if(!Number.isInteger(minutes)||minutes<5||minutes>120)throw new Error('INVALID_EXTENSION');
     return this.db.$transaction(async tx=>{
@@ -145,9 +170,11 @@ export class ClassroomQA {
       const [cancelled]=await tx.$queryRaw<{assignment_id:string}[]>`SELECT assignment_id FROM qa_assignment_cancellations WHERE assignment_id=${assignmentId}`;
       if(cancelled)throw new Error('ASSIGNMENT_CANCELLED');
       const id=randomUUID();
+      const [{now:openedAt}]=await tx.$queryRaw<{now:Date}[]>`SELECT clock_timestamp() AS now`;
       await tx.$executeRaw`INSERT INTO qa_assignment_attempts (id,assignment_id,user_id,started_at,deadline)
-        SELECT ${id},id,${studentId},now(),LEAST(closes_at,now()+duration_minutes * interval '1 minute')
-        FROM qa_assignments WHERE id=${assignmentId} AND now()>=opens_at AND now()<closes_at
+        SELECT ${id},a.id,${studentId},${openedAt},LEAST(COALESCE(m.closes_at,a.closes_at),${openedAt}::timestamptz+a.duration_minutes * interval '1 minute')
+        FROM qa_assignments a LEFT JOIN qa_makeup_grants m ON m.assignment_id=a.id AND m.user_id=${studentId}
+        WHERE a.id=${assignmentId} AND ${openedAt}::timestamptz>=COALESCE(m.opens_at,a.opens_at) AND ${openedAt}::timestamptz<COALESCE(m.closes_at,a.closes_at)
         ON CONFLICT (assignment_id,user_id) DO NOTHING`;
       const [attempt]=await tx.$queryRaw<Attempt[]>`SELECT * FROM qa_assignment_attempts WHERE assignment_id=${assignmentId} AND user_id=${studentId}`;
       if(!attempt)throw new Error('ASSIGNMENT_CLOSED');

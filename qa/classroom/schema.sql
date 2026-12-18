@@ -49,6 +49,17 @@ CREATE TABLE qa_assignment_attempts (
   CHECK ((submitted_at IS NULL AND answers IS NULL AND score IS NULL AND total_score IS NULL) OR
          (submitted_at IS NOT NULL AND answers IS NOT NULL AND score IS NOT NULL AND total_score IS NOT NULL))
 );
+-- Makeup window for a rostered student who has never started this assignment.
+CREATE TABLE qa_makeup_grants (
+  assignment_id text NOT NULL,
+  user_id text NOT NULL,
+  actor_id text NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
+  minutes integer NOT NULL CHECK (minutes BETWEEN 5 AND 120),
+  opens_at timestamptz NOT NULL,
+  closes_at timestamptz NOT NULL CHECK (closes_at > opens_at),
+  PRIMARY KEY (assignment_id,user_id),
+  FOREIGN KEY (assignment_id,user_id) REFERENCES qa_assignment_roster(assignment_id,user_id) ON DELETE RESTRICT
+);
 -- One explicit teacher-granted extension per existing attempt, append-only.
 CREATE TABLE qa_attempt_extensions (
   attempt_id text PRIMARY KEY REFERENCES qa_assignment_attempts(id) ON DELETE RESTRICT,
@@ -71,4 +82,6 @@ CREATE TRIGGER qa_assignment_immutable BEFORE UPDATE OR DELETE ON qa_assignments
 CREATE TRIGGER qa_cancellation_immutable BEFORE UPDATE OR DELETE ON qa_assignment_cancellations
   FOR EACH ROW EXECUTE FUNCTION qa_reject_assignment_mutation();
 CREATE TRIGGER qa_extension_immutable BEFORE UPDATE OR DELETE ON qa_attempt_extensions
+  FOR EACH ROW EXECUTE FUNCTION qa_reject_assignment_mutation();
+CREATE TRIGGER qa_makeup_immutable BEFORE UPDATE OR DELETE ON qa_makeup_grants
   FOR EACH ROW EXECUTE FUNCTION qa_reject_assignment_mutation();

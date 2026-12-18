@@ -1,0 +1,9 @@
+# P0 — Đọc đề thi và danh sách đề phải được DB xác nhận
+Base main `37225f4`, PR #1 import draft, #2 merged. Không schema, secret hoặc DB production.
+
+- Khi DB lỗi, detail/list không fallback dữ liệu memory cũ hoặc trả danh sách rỗng giả; production thiếu DB không xác nhận đề. Detail JSON câu hỏi hỏng trả 503 thay vì đề sai rỗng. 404 chỉ sau DB xác nhận miss. API đọc đề lỗi trả 503 no-store, không lộ lỗi DB. Đọc trước publish lỗi không ghi đè/ghi dữ liệu tạm.
+- Public catalog có query riêng `isPublic:true` và select summary (không lấy câu hỏi, đáp án, settings hoặc người tạo); teacher vẫn scope authorId và có dữ liệu quản lý đầy đủ. Response list no-store. Mã đề khi production thiếu DB báo lỗi kết nối.
+- Home phân biệt không tải được đề với danh sách đã xác nhận rỗng, số lượng không hiện 0 giả, có thử lại. Hủy request cũ khi auth thay đổi; UI teacher/detail đã có retry, hồi quy. Không đổi cơ chế grading, permission hay cấu hình đề.
+- RED 3 test DB scope/no-store, outage, JSON hỏng; GREEN 3/3. Test publish thiếu DB điều chỉnh đúng nghiệp vụ: đọc production từ chối, sau bỏ giả lập production vẫn xác minh không sinh đề tạm. Full Vitest 252 pass/13 opt-in skipped; 13/13 opt-in PostgreSQL version/lock/xóa/auth; TypeScript, production build pass.
+- Chromium production build localhost 1280×800 và 390×844: 8/8 lượt, 4 kịch bản × 2, public summary/owner scope thực tế, private 403, home/teacher list/detail 503 giả lập -> retry, submission result/history/gradebook retry, version conflict giữ draft, quyền bị thu hồi và mở lại; không tràn ngang ở trang kiểm thử. DB lỗi mô phỏng mock và browser interception, không tác động DB production.
+- Còn lại: lỗi JSON trong danh sách teacher vẫn giữ hành vi hiển thị mềm cho dữ liệu legacy; detail không chấp nhận đề lỗi. Tiếp theo: kiểm tra validation payload nộp bài, các chính sách thi nhiều thiết bị/draft và classroom QA độc lập.

@@ -3,11 +3,12 @@ import { ExamEditConflict, validEditRevision } from '@/server/examVersion';
 import { examScheduleError } from '@/utils/examSettings';
 import { isDeepStrictEqual } from 'node:util';
 import { NextRequest, NextResponse } from 'next/server';
-import { examService } from '@/server/examService';
+import { examService,ExamReadUnavailable } from '@/server/examService';
 import { getAuthUser, isAdminOrOwner } from '@/server/authService';
 import { validExamQuestionSet } from '@/utils/examReview';
 
 export async function GET(request: NextRequest) {
+  const reply=(data:object,status=200)=>NextResponse.json(data,{status,headers:{'Cache-Control':'private, no-store'}});
   try {
     const currentUser = await getAuthUser(request);
     const { searchParams } = new URL(request.url);
@@ -17,28 +18,19 @@ export async function GET(request: NextRequest) {
     if (currentUser && !isPublicQuery) {
       if (searchParams.get('all') === 'true' && isAdminOrOwner(currentUser)) {
         const exams = await examService.listExams();
-        return NextResponse.json({ success: true, exams });
+        return reply({ success: true, exams });
       }
       const exams = await examService.listExams(currentUser.userId);
-      return NextResponse.json({ success: true, exams });
+      return reply({ success: true, exams });
     }
 
-    // 2. Unauthenticated visitors, guests, and public browsing: return public exams & demo templates
-    const allExams = await examService.listExams();
-    const publicExams = allExams.filter(exam => exam.isPublic !== false).map(exam => ({
-      id: exam.id,
-      title: exam.title,
-      durationMinutes: exam.durationMinutes,
-      totalQuestions: exam.totalQuestions,
-      isPublic: exam.isPublic,
-      createdAt: exam.createdAt,
-      submissionCount: exam.submissionCount,
-    }));
-    return NextResponse.json({ success: true, exams: publicExams });
+    // Public catalog never retrieves private papers or raw answer keys.
+    const publicExams = await examService.listPublicExams();
+    return reply({ success: true, exams: publicExams });
   } catch (error: any) {
     const authFailure = authErrorResponse(error);
     if (authFailure) return authFailure;
-    return NextResponse.json({ success: false, error: error.message }, { status: 500 });
+    return reply({ success: false, error: 'Chưa thể xác nhận danh sách đề thi. Hãy thử lại.' }, 503);
   }
 }
 
@@ -132,6 +124,7 @@ export async function POST(request: NextRequest) {
   } catch (error: any) {
     const authFailure = authErrorResponse(error);
     if (authFailure) return authFailure;
+    if(error instanceof ExamReadUnavailable)return NextResponse.json({success:false,error:error.message},{status:503,headers:{'Cache-Control':'private, no-store'}});
     return NextResponse.json({ success: false, error: error.message }, { status: 500 });
   }
 }

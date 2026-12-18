@@ -186,4 +186,42 @@ describe.skipIf(!enabled)('Classroom API permissions (disposable localhost only)
     expect((await post(teacher.token,{...extend,assignmentId:oldAssignment})).status).toBe(403);
   });
 
+  it('grants one makeup window to a rostered student without a prior attempt after original close',async()=>{
+    const [teacher,student,other,outsider]=await Promise.all([account(),account(),account(),account()]);
+    const question={id:1,type:'multiple_choice',rawText:'QA',content:'QA ?',score:10,options:[{key:'A',content:'A'},{key:'B',content:'B'}],correctAnswer:'A'};
+    const exam=await db.exam.create({data:{id:crypto.randomUUID(),title:'Makeup QA',authorId:teacher.user.id,questionsJson:JSON.stringify([question]),totalQuestions:1,durationMinutes:10}});
+    const {id:classId}=await (await post(teacher.token,{action:'create_class',name:'QA makeup'})).json();
+    for(const actor of [student,other])await post(teacher.token,{action:'enroll',classId,phone:actor.user.phone});
+    const {id:assignmentId}=await (await post(teacher.token,{action:'assign',classId,examId:exam.id,opensAt:new Date(Date.now()-120000).toISOString(),closesAt:new Date(Date.now()-60000).toISOString()})).json();
+    const grant={action:'grant_makeup',assignmentId,studentId:student.user.id,minutes:15};
+    expect((await post(student.token,{action:'start',assignmentId})).status).toBe(409);
+    expect((await post(outsider.token,grant)).status).toBe(403);
+    expect((await post(teacher.token,{...grant,studentId:outsider.user.id})).status).toBe(403);
+    expect((await post(teacher.token,{...grant,minutes:121})).status).toBe(400);
+    const results=await Promise.all([post(teacher.token,grant),post(teacher.token,grant)]);
+    for(const r of results)expect(r.status).toBe(200);
+    const [a,b]=await Promise.all(results.map(r=>r.json()));expect(a.closesAt).toBe(b.closesAt);
+    expect((await post(teacher.token,{...grant,minutes:30})).status).toBe(409);
+    const rows=(await (await get(student.token)).json()).assigned;
+    expect(rows[0]).toMatchObject({status:'available',makeup_closes_at:a.closesAt});
+    expect((await post(other.token,{action:'start',assignmentId})).status).toBe(409);
+    const {attempt}=await (await post(student.token,{action:'start',assignmentId})).json();
+    expect(Date.parse(attempt.deadline)).toBeLessThan(Date.parse(a.closesAt));
+    expect((await (await post(student.token,{action:'start',assignmentId})).json()).attempt.id).toBe(attempt.id);
+    const submitted=await post(student.token,{action:'submit',attemptId:attempt.id,answers:{1:'A'}});expect(submitted.status).toBe(200);
+    expect((await submitted.json()).result).toEqual({score:10,totalScore:10});
+    const report=await (await post(teacher.token,{action:'gradebook',assignmentId})).json();
+    expect(report.rows.find((r:any)=>r.user_id===student.user.id)).toMatchObject({makeup_closes_at:a.closesAt,score:10,can_makeup:false});
+    expect(report.rows.find((r:any)=>r.user_id===other.user.id)).toMatchObject({makeup_closes_at:null,can_makeup:true});
+    await post(teacher.token,{action:'cancel_assignment',assignmentId});
+    expect((await post(teacher.token,{...grant,studentId:other.user.id})).status).toBe(409);
+    const [count]=await db.$queryRaw<{count:bigint}[]>`SELECT count(*) FROM qa_makeup_grants WHERE assignment_id=${assignmentId}`;
+    expect(count.count).toBe(1n);
+    const {id:stillOpen}=await (await post(teacher.token,{action:'assign',classId,examId:exam.id,opensAt:new Date(Date.now()-60000).toISOString(),closesAt:new Date(Date.now()+600000).toISOString()})).json();
+    const premature=await post(teacher.token,{...grant,assignmentId:stillOpen});expect(premature.status).toBe(409);expect((await premature.json()).code).toBe('MAKEUP_WINDOW_INVALID');
+    const {id:past}=await (await post(teacher.token,{action:'assign',classId,examId:exam.id,opensAt:new Date(Date.now()-120000).toISOString(),closesAt:new Date(Date.now()-60000).toISOString()})).json();
+    await db.$executeRaw`INSERT INTO qa_assignment_attempts (id,assignment_id,user_id,started_at,deadline) VALUES (${crypto.randomUUID()},${past},${student.user.id},now()-interval '2 minutes',now()-interval '1 minute')`;
+    const existing=await post(teacher.token,{...grant,assignmentId:past});expect(existing.status).toBe(409);expect((await existing.json()).code).toBe('MAKEUP_ATTEMPT_EXISTS');
+  });
+
 });

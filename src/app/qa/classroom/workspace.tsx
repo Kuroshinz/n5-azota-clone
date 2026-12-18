@@ -7,11 +7,11 @@ import type { StudentAnswerValue } from '@/types/exam';
 type ClassRow={id:string;name:string};
 type Member={class_id:string;user_id:string;full_name:string;phone:string};
 type ExamRow={id:string;title:string};
-type Assignment={id:string;class_id:string;class_name:string;title:string;opens_at:string;closes_at:string;duration_minutes:number;cancelled_at:string|null;status?:'submitted'|'cancelled'|'expired'|'in_progress'|'not_open'|'closed'|'available';attempt_deadline?:string|null;extended_minutes?:number|null;attempt_id?:string|null;submitted_at?:string|null;score?:number|null;total_score?:number|null;assigned_count?:number;submitted_count?:number};
+type Assignment={id:string;class_id:string;class_name:string;title:string;opens_at:string;closes_at:string;duration_minutes:number;cancelled_at:string|null;status?:'submitted'|'cancelled'|'expired'|'in_progress'|'not_open'|'closed'|'available';attempt_deadline?:string|null;extended_minutes?:number|null;makeup_closes_at?:string|null;attempt_id?:string|null;submitted_at?:string|null;score?:number|null;total_score?:number|null;assigned_count?:number;submitted_count?:number};
 type Workspace={actorId:string;classes:ClassRow[];members:Member[];exams:ExamRow[];owned:Assignment[];assigned:Assignment[]};
 type Question={id:number;type?:string;content:string;score:number;options:{key:string;content:string}[];subItems?:{key:'a'|'b'|'c'|'d';content:string}[]};
 type Attempt={id:string;deadline:string;serverNow:number;version:string;submitted:boolean;questions:Question[]};
-type GradeRow={user_id:string;attempt_id:string|null;extended_minutes:number|null;can_extend:boolean;full_name:string;started_at:string|null;deadline:string|null;submitted_at:string|null;score:number|null;total_score:number|null};
+type GradeRow={user_id:string;attempt_id:string|null;extended_minutes:number|null;can_extend:boolean;can_makeup:boolean;makeup_closes_at:string|null;full_name:string;started_at:string|null;deadline:string|null;submitted_at:string|null;score:number|null;total_score:number|null};
 type Answers=Record<number,StudentAnswerValue>;
 const field='w-full min-w-0 rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm';
 const button='rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 px-4 py-2 text-sm font-semibold text-white';
@@ -30,6 +30,7 @@ export default function ClassroomWorkspace(){
   const [gradebook,setGradebook]=useState<{id:string;rows:GradeRow[]}|null>(null);
   const [draftFailed,setDraftFailed]=useState(false);
   const [extensionMinutes,setExtensionMinutes]=useState(15);
+  const [makeupMinutes,setMakeupMinutes]=useState(30);
   const receivedAt=useRef(0);
   const activeAssignment=data?.assigned.find(a=>a.attempt_id===attempt?.id);
   const activeStatus=activeAssignment?.status;
@@ -153,6 +154,7 @@ export default function ClassroomWorkspace(){
               {a.cancelled_at&&<p className="text-sm font-semibold text-rose-700">Bài giao đã hủy</p>}
               {a.status==='not_open'&&<p className="text-sm font-semibold text-slate-600">Chưa đến giờ mở bài</p>}
               {a.status==='closed'&&<p className="text-sm font-semibold text-rose-700">Đã hết hạn giao đề</p>}
+              {a.makeup_closes_at&&<p className="text-xs font-semibold text-indigo-700">Cửa sổ làm bù đến {display(a.makeup_closes_at)}</p>}
               {!!a.extended_minutes&&<p className="text-xs font-semibold text-indigo-700">Đã gia hạn {a.extended_minutes} phút cho lượt này</p>}
               {a.status==='expired'&&<p className="text-sm font-semibold text-rose-700">Lượt thi đã hết hạn</p>}
               {a.status==='in_progress'&&a.attempt_deadline&&<p className="text-xs text-indigo-700">Hạn lượt đang làm: {display(a.attempt_deadline)}</p>}
@@ -203,9 +205,18 @@ export default function ClassroomWorkspace(){
             {gradebook?.id===a.id&&<div className="mt-2 rounded-xl border p-3 space-y-2"><div className="flex justify-between items-center"><h3 className="font-semibold">Sổ điểm bài giao</h3><button className="underline" onClick={()=>setGradebook(null)}>Đóng</button></div>
               {!gradebook.rows.length&&<p>Chưa có học sinh được giao.</p>}
               {gradebook.rows.some(row=>row.can_extend)&&!a.cancelled_at&&<label className="block text-sm">Số phút gia hạn (mỗi lượt một lần)<select aria-label="Số phút gia hạn" className={field} value={extensionMinutes} onChange={e=>setExtensionMinutes(Number(e.target.value))}>{[5,10,15,30,60,120].map(m=><option key={m} value={m}>{m} phút</option>)}</select></label>}
+              {gradebook.rows.some(row=>row.can_makeup)&&!a.cancelled_at&&<label className="block text-sm">Thời lượng cửa sổ làm bù<select className={field} aria-label="Số phút mở làm bù" value={makeupMinutes} onChange={e=>setMakeupMinutes(Number(e.target.value))}>{[5,10,15,30,60,120].map(m=><option key={m} value={m}>{m} phút</option>)}</select></label>}
               <ul className="divide-y">{gradebook.rows.map(row=><li className="py-2 space-y-1" key={row.user_id}>
                 <div className="flex flex-wrap justify-between gap-2"><span className="break-words min-w-0">{row.full_name}</span><span>{row.submitted_at?row.score+'/'+row.total_score+' điểm':row.started_at?'Chưa nộp':'Chưa bắt đầu'}</span></div>
+                {row.makeup_closes_at&&<p className="text-xs text-indigo-700">Cửa sổ làm bù đến {display(row.makeup_closes_at)}</p>}
                 {row.deadline&&<p className="text-xs text-slate-600">Hạn lượt: {display(row.deadline)}{row.extended_minutes?' · Đã gia hạn '+row.extended_minutes+' phút':''}</p>}
+                {row.can_makeup&&!a.cancelled_at&&<button disabled={busy} className="rounded-lg border px-3 py-2 font-semibold text-indigo-700" onClick={()=>{
+                  if(window.confirm('Mở cửa sổ làm bù '+makeupMinutes+' phút cho '+row.full_name+' từ giờ máy chủ? Chỉ một lượt, vẫn giới hạn thời gian theo đề.'))
+                    void action({action:'grant_makeup',assignmentId:a.id,studentId:row.user_id,minutes:makeupMinutes},body=>{
+                      setGradebook(previous=>previous?.id===a.id?{...previous,rows:previous.rows.map(item=>item.user_id===row.user_id?{...item,makeup_closes_at:body.closesAt,can_makeup:false}:item)}:previous);
+                      setNotice('Đã mở cửa sổ làm bù cho học sinh.');
+                    });
+                }}>Mở làm bù</button>}
                 {row.can_extend&&!a.cancelled_at&&row.attempt_id&&<button disabled={busy} className="rounded-lg border px-3 py-2 font-semibold text-indigo-700" onClick={()=>{
                   if(window.confirm('Gia hạn '+extensionMinutes+' phút cho '+row.full_name+'? Lượt hết hạn sẽ được mở lại từ giờ máy chủ. Mỗi lượt chỉ được gia hạn một lần.'))
                     void action({action:'extend_attempt',assignmentId:a.id,attemptId:row.attempt_id,minutes:extensionMinutes},body=>{

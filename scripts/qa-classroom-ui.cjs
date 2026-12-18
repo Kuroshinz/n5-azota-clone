@@ -155,10 +155,33 @@ const route='/api/qa/classroom';
    // This paper uses hidden policy. Teacher sees actual grade, student still cannot see the score.
    await t.getByRole('button',{name:'Xem sổ điểm'}).first().click();
    await t.getByText('10/10 điểm',{exact:true}).waitFor();
+   // A missed assignment with no attempt gets one personal makeup window, from the immutable original paper.
+   const makeupExam=id+'-makeup';
+   r=await teacher.request.post(base+'/api/exams',{data:{publish:true,exam:{id:makeupExam,title:makeupExam,durationMinutes:10,totalQuestions:1,questions:[{...question,correctAnswer:'B'}],isPublic:true,createdAt:new Date().toISOString()}}});
+   assert.equal(r.status(),200,await r.text());
+   r=await teacher.request.post(base+route,{data:{action:'assign',classId,examId:makeupExam,opensAt:new Date(Date.now()-120000).toISOString(),closesAt:new Date(Date.now()-60000).toISOString()}});
+   assert.equal(r.status(),200,await r.text());const missedAssignment=(await r.json()).id;
+   await s.reload();const missed=s.locator('article').filter({has:s.getByText(makeupExam,{exact:true})});
+   await missed.getByText('Đã hết hạn giao đề',{exact:true}).waitFor();
+   assert.ok(await missed.getByRole('button',{name:'Bắt đầu bài giao'}).isDisabled());
+   await t.reload();const teacherMissed=t.locator('li').filter({has:t.getByText(makeupExam,{exact:true})}).filter({has:t.getByRole('button',{name:'Xem sổ điểm'})});
+   await teacherMissed.getByRole('button',{name:'Xem sổ điểm'}).click();
+   await teacherMissed.getByLabel('Số phút mở làm bù').selectOption('30');
+   t.once('dialog',d=>d.accept());pending=wait(t,'grant_makeup');await teacherMissed.getByRole('button',{name:'Mở làm bù'}).click();
+   r=await pending;assert.equal(r.request().postDataJSON().assignmentId,missedAssignment);assert.equal(r.status(),200,await r.text());const makeupClose=(await r.json()).closesAt;
+   await t.getByText('Đã mở cửa sổ làm bù cho học sinh.',{exact:true}).waitFor();
+   await s.getByRole('button',{name:'Làm mới danh sách'}).click();
+   await missed.getByText('Cửa sổ làm bù đến',{exact:false}).waitFor();
+   pending=wait(s,'start');await missed.getByRole('button',{name:'Bắt đầu bài giao'}).click();
+   r=await pending;assert.equal(r.status(),200,await r.text());const makeupAttempt=(await r.json()).attempt;
+   assert.ok(Date.parse(makeupAttempt.deadline)<Date.parse(makeupClose));
+   await s.getByRole('radio',{name:'B. Chọn B'}).check();pending=wait(s,'submit');await s.getByRole('button',{name:'Nộp bài giao'}).click();
+   r=await pending;assert.equal(r.status(),200,await r.text());assert.deepEqual((await r.json()).result,{score:10,totalScore:10});
+   await missed.getByText('Đã nộp: 10/10 điểm',{exact:true}).waitFor();
    for(const page of [t,s,o]){
     const dims=await page.evaluate(()=>[document.documentElement.scrollWidth,innerWidth]);assert.ok(dims[0]<=dims[1]+1,'Class page overflow '+dims);
    }
-   console.log('PASS',viewport,'teacher class enrollment/assignment, outsider denied, durable attempt/draft reload, frozen roster and key, score retained, hidden result policy, owner-only gradebook, cancellation, expired status, draft retention and individual extension');
+   console.log('PASS',viewport,'teacher class enrollment/assignment, outsider denied, durable attempt/draft reload, frozen roster and key, score retained, hidden result policy, owner-only gradebook, cancellation, expired status, draft retention and individual extension and one makeup window');
    await Promise.all(contexts.map(c=>c.close()));
   }
  }finally{await browser.close();}
