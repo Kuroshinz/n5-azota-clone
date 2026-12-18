@@ -63,6 +63,9 @@ export async function POST(req:NextRequest){
         if(!id(body.classId)||!id(body.examId)||typeof body.opensAt!=='string'||typeof body.closesAt!=='string'||
           !body.opensAt||!body.closesAt||examScheduleError({startTime:body.opensAt,endTime:body.closesAt}))return bad();
         return reply({success:true,id:await service.assign(actorId,body.classId,body.examId,new Date(body.opensAt),new Date(body.closesAt))});
+      case 'gradebook':
+        if(!id(body.assignmentId))return bad();
+        return reply({success:true,rows:await service.gradebook(actorId,body.assignmentId)});
       case 'start':
         if(!id(body.assignmentId))return bad();
         return reply({success:true,attempt:await service.start(actorId,body.assignmentId)});

@@ -17,6 +17,7 @@ CREATE TABLE qa_assignments (
   exam_id text NOT NULL REFERENCES exams(id) ON DELETE RESTRICT,
   title text NOT NULL,
   questions jsonb NOT NULL CHECK (jsonb_typeof(questions) = 'array'),
+  result_policy text NOT NULL CHECK (result_policy IN ('hidden','score_only','score_and_answers')),
   version text NOT NULL CHECK (version ~ '^[a-f0-9]{64}$'),
   duration_minutes integer NOT NULL CHECK (duration_minutes BETWEEN 1 AND 300),
   opens_at timestamptz NOT NULL,

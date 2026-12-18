@@ -14,7 +14,7 @@ export function localClassroomDb() {
   return new PrismaClient({datasourceUrl:url});
 }
 
-type Assignment={id:string; exam_id:string; title:string; version:string; questions:Question[];duration_minutes:number;opens_at:Date;closes_at:Date};
+type Assignment={id:string; exam_id:string; title:string; version:string; questions:Question[];result_policy:string;duration_minutes:number;opens_at:Date;closes_at:Date};
 type Attempt={id:string;assignment_id:string;user_id:string;started_at:Date;deadline:Date;submitted_at:Date|null;score:number|null;total_score:number|null};
 export class ClassroomQA {
   private readonly db=localClassroomDb();
@@ -31,13 +31,24 @@ export class ClassroomQA {
         (SELECT count(*)::int FROM qa_assignment_attempts t WHERE t.assignment_id=a.id AND t.submitted_at IS NOT NULL) AS submitted_count
         FROM qa_assignments a JOIN qa_classrooms c ON c.id=a.classroom_id WHERE c.owner_id=${actorId} ORDER BY a.opens_at DESC`,
       this.db.$queryRaw`SELECT a.id,a.classroom_id AS class_id,c.name AS class_name,a.title,a.opens_at,a.closes_at,a.duration_minutes,
-        t.id AS attempt_id,t.submitted_at,t.score,t.total_score
+        t.id AS attempt_id,t.submitted_at,
+        CASE WHEN a.result_policy='hidden' THEN NULL ELSE t.score END AS score,
+        CASE WHEN a.result_policy='hidden' THEN NULL ELSE t.total_score END AS total_score
         FROM qa_assignment_roster r JOIN qa_assignments a ON a.id=r.assignment_id
         JOIN qa_classrooms c ON c.id=a.classroom_id
         LEFT JOIN qa_assignment_attempts t ON t.assignment_id=a.id AND t.user_id=r.user_id
         WHERE r.user_id=${actorId} ORDER BY a.opens_at DESC`,
     ]);
     return {classes,members,exams,owned,assigned};
+  }
+  async gradebook(ownerId:string,assignmentId:string){
+    const found=await this.db.$queryRaw<{id:string}[]>`SELECT a.id FROM qa_assignments a JOIN qa_classrooms c ON c.id=a.classroom_id WHERE a.id=${assignmentId} AND c.owner_id=${ownerId}`;
+    if(!found.length)throw new Error('CLASS_ACCESS_DENIED');
+    return this.db.$queryRaw`SELECT r.user_id,u."fullName" AS full_name,t.started_at,t.deadline,t.submitted_at,t.score,t.total_score
+      FROM qa_assignment_roster r JOIN qa_assignments a ON a.id=r.assignment_id
+      JOIN qa_classrooms c ON c.id=a.classroom_id JOIN users u ON u.id=r.user_id
+      LEFT JOIN qa_assignment_attempts t ON t.assignment_id=r.assignment_id AND t.user_id=r.user_id
+      WHERE r.assignment_id=${assignmentId} AND c.owner_id=${ownerId} ORDER BY u."fullName",u.id`;
   }
   async enrollByPhone(ownerId:string,classId:string,phone:string){
     const count=await this.db.$executeRaw`INSERT INTO qa_class_members (classroom_id,user_id)
@@ -64,13 +75,18 @@ export class ClassroomQA {
     return this.db.$transaction(async tx=>{
       const classes=await tx.$queryRaw<{id:string}[]>`SELECT id FROM qa_classrooms WHERE id=${classId} AND owner_id=${ownerId} FOR UPDATE`;
       if(!classes.length)throw new Error('CLASS_ACCESS_DENIED');
-      const rows=await tx.$queryRaw<{id:string;title:string;durationMinutes:number;questionsJson:string}[]>`SELECT id,title,"durationMinutes","questionsJson" FROM exams WHERE id=${examId} AND "authorId"=${ownerId} FOR SHARE`;
+      const rows=await tx.$queryRaw<{id:string;title:string;durationMinutes:number;questionsJson:string;settingsJson:string}[]>`SELECT id,title,"durationMinutes","questionsJson","settingsJson" FROM exams WHERE id=${examId} AND "authorId"=${ownerId} FOR SHARE`;
       const paper=rows[0];if(!paper)throw new Error('EXAM_ACCESS_DENIED');
       const questions:unknown=JSON.parse(paper.questionsJson);
       if(!validExamQuestionSet(questions))throw new Error('INVALID_EXAM');
+      let policy='hidden';
+      try{
+        const configured=JSON.parse(paper.settingsJson)?.showResultAfterSubmit;
+        policy=configured===undefined?'score_and_answers':configured==='score_only'||configured==='score_and_answers'?configured:'hidden';
+      }catch{/* Invalid settings fail closed. */}
       const version=examVersion({id:paper.id,questions}),id=randomUUID();
-      await tx.$executeRaw`INSERT INTO qa_assignments (id,classroom_id,exam_id,title,version,questions,duration_minutes,opens_at,closes_at)
-        VALUES (${id},${classId},${paper.id},${paper.title},${version},${JSON.stringify(questions)}::jsonb,${paper.durationMinutes},${opens},${closes})`;
+      await tx.$executeRaw`INSERT INTO qa_assignments (id,classroom_id,exam_id,title,version,questions,result_policy,duration_minutes,opens_at,closes_at)
+        VALUES (${id},${classId},${paper.id},${paper.title},${version},${JSON.stringify(questions)}::jsonb,${policy},${paper.durationMinutes},${opens},${closes})`;
       await tx.$executeRaw`INSERT INTO qa_assignment_roster (assignment_id,user_id)
         SELECT ${id},user_id FROM qa_class_members WHERE classroom_id=${classId} AND active=true`;
       return id;
@@ -101,14 +117,15 @@ export class ClassroomQA {
     return this.db.$transaction(async tx=>{
       const [attempt]=await tx.$queryRaw<Attempt[]>`SELECT * FROM qa_assignment_attempts WHERE id=${attemptId} AND user_id=${studentId} FOR UPDATE`;
       if(!attempt)throw new Error('ASSIGNMENT_ACCESS_DENIED');
-      if(attempt.submitted_at)return {score:attempt.score,totalScore:attempt.total_score};
+      const [assignment]=await tx.$queryRaw<Assignment[]>`SELECT * FROM qa_assignments WHERE id=${attempt.assignment_id}`;
+      const visible=(score:number|null,totalScore:number|null)=>assignment.result_policy==='hidden'?{score:null,totalScore:null}:{score,totalScore};
+      if(attempt.submitted_at)return visible(attempt.score,attempt.total_score);
       const [{now}]=await tx.$queryRaw<{now:Date}[]>`SELECT clock_timestamp() AS now`;
       if(now>attempt.deadline)throw new Error('ASSIGNMENT_EXPIRED');
-      const [assignment]=await tx.$queryRaw<Assignment[]>`SELECT * FROM qa_assignments WHERE id=${attempt.assignment_id}`;
       const exam:Exam={id:assignment.exam_id,title:assignment.title,durationMinutes:assignment.duration_minutes,totalQuestions:assignment.questions.length,questions:assignment.questions,createdAt:assignment.opens_at.toISOString()};
       const {score,totalScore}=calculateScore(exam,answers);
       await tx.$executeRaw`UPDATE qa_assignment_attempts SET submitted_at=${now},answers=${JSON.stringify(answers)}::jsonb,score=${score},total_score=${totalScore} WHERE id=${attempt.id}`;
-      return {score,totalScore};
+      return visible(score,totalScore);
     });
   }
 }

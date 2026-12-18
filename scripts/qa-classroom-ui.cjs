@@ -67,10 +67,31 @@ const route='/api/qa/classroom';
    await s.getByText('Đã nộp bài: 10/10 điểm',{exact:true}).waitFor();
    await s.reload();await s.getByText('Đã nộp: 10/10 điểm',{exact:true}).waitFor();
    await t.reload();await t.getByText('1/1 đã nộp',{exact:false}).waitFor();
+   await t.getByRole('button',{name:'Xem sổ điểm'}).click();
+   await t.getByText('Sổ điểm bài giao',{exact:true}).waitFor();
+   await t.getByText('10/10 điểm',{exact:true}).waitFor();
+   await t.getByRole('button',{name:'Đóng',exact:true}).click();
+   r=await teacher.request.post(base+route,{data:{action:'enroll',classId,phone}});assert.equal(r.status(),200);
+   const edited=(await (await teacher.request.get(base+'/api/exams/'+id)).json()).exam;
+   r=await teacher.request.put(base+'/api/exams/'+id,{data:{settings:{...edited.settings,showResultAfterSubmit:'hidden'},editRevision:edited.editRevision}});assert.equal(r.status(),200,await r.text());
+   r=await teacher.request.post(base+route,{data:{action:'assign',classId,examId:id,opensAt:new Date(Date.now()-60000).toISOString(),closesAt:new Date(Date.now()+600000).toISOString()}});
+   assert.equal(r.status(),200,await r.text());const hiddenAssignment=(await r.json()).id;
+   await s.reload();await s.getByRole('button',{name:'Bắt đầu bài giao'}).click();
+   await s.getByRole('radio',{name:'B. Chọn B'}).check();
+   pending=wait(s,'submit');await s.getByRole('button',{name:'Nộp bài giao'}).click();
+   r=await pending;assert.equal(r.status(),200,await r.text());assert.deepEqual((await r.json()).result,{score:null,totalScore:null});
+   await s.getByText('Đã nộp bài. Điểm chưa được công bố.',{exact:true}).waitFor();
+   await s.reload();await s.getByText('Đã nộp. Điểm chưa được công bố.',{exact:true}).waitFor();
+   r=await student.request.post(base+route,{data:{action:'gradebook',assignmentId:hiddenAssignment}});assert.equal(r.status(),403);
+   r=await outsider.request.post(base+route,{data:{action:'gradebook',assignmentId:hiddenAssignment}});assert.equal(r.status(),403);
+   await t.reload();
+   // Newest assignment appears first; its hidden score is visible only to the owner.
+   await t.getByRole('button',{name:'Xem sổ điểm'}).first().click();
+   await t.getByText('Sổ điểm bài giao',{exact:true}).waitFor();await t.getByText('10/10 điểm',{exact:true}).waitFor();
    for(const page of [t,s,o]){
     const dims=await page.evaluate(()=>[document.documentElement.scrollWidth,innerWidth]);assert.ok(dims[0]<=dims[1]+1,'Class page overflow '+dims);
    }
-   console.log('PASS',viewport,'teacher class enrollment/assignment, outsider denied, durable attempt/draft reload, frozen roster and key, score retained');
+   console.log('PASS',viewport,'teacher class enrollment/assignment, outsider denied, durable attempt/draft reload, frozen roster and key, score retained, hidden result policy, owner-only gradebook');
    await Promise.all(contexts.map(c=>c.close()));
   }
  }finally{await browser.close();}

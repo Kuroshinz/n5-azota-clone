@@ -11,6 +11,7 @@ type Assignment={id:string;class_id:string;class_name:string;title:string;opens_
 type Workspace={actorId:string;classes:ClassRow[];members:Member[];exams:ExamRow[];owned:Assignment[];assigned:Assignment[]};
 type Question={id:number;type?:string;content:string;score:number;options:{key:string;content:string}[];subItems?:{key:'a'|'b'|'c'|'d';content:string}[]};
 type Attempt={id:string;deadline:string;serverNow:number;version:string;submitted:boolean;questions:Question[]};
+type GradeRow={user_id:string;full_name:string;started_at:string|null;deadline:string|null;submitted_at:string|null;score:number|null;total_score:number|null};
 type Answers=Record<number,StudentAnswerValue>;
 const field='w-full min-w-0 rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm';
 const button='rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 px-4 py-2 text-sm font-semibold text-white';
@@ -25,7 +26,8 @@ export default function ClassroomWorkspace(){
   const [opens,setOpens]=useState(''),[closes,setCloses]=useState('');
   const [busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState('');
   const [attempt,setAttempt]=useState<Attempt|null>(null),[answers,setAnswers]=useState<Answers>({});
-  const [remaining,setRemaining]=useState(0),[result,setResult]=useState<{score:number;totalScore:number}|null>(null);
+  const [remaining,setRemaining]=useState(0),[result,setResult]=useState<{score:number|null;totalScore:number|null}|null>(null);
+  const [gradebook,setGradebook]=useState<{id:string;rows:GradeRow[]}|null>(null);
   const [draftFailed,setDraftFailed]=useState(false);
   const receivedAt=useRef(0);
 
@@ -126,7 +128,7 @@ export default function ClassroomWorkspace(){
             <button className="rounded-xl border px-4 py-2 text-sm" onClick={()=>setAttempt(null)}>Về danh sách</button>
           </div>
         </section>}
-        {result&&<p role="status" className="rounded-xl border border-emerald-200 bg-emerald-50 p-3 font-bold">Đã nộp bài: {result.score}/{result.totalScore} điểm</p>}
+        {result&&<p role="status" className="rounded-xl border border-emerald-200 bg-emerald-50 p-3 font-bold">{result.score===null?'Đã nộp bài. Điểm chưa được công bố.':'Đã nộp bài: '+result.score+'/'+result.totalScore+' điểm'}</p>}
         <section className={panel}>
           <h2 className="font-bold text-lg">Bài được giao cho tôi</h2>
           {!data.assigned.length&&<p className="text-sm text-slate-500">Chưa có bài được giao.</p>}
@@ -134,7 +136,7 @@ export default function ClassroomWorkspace(){
             {data.assigned.map(a=><article className="min-w-0 rounded-xl border p-3 space-y-2" key={a.id}>
               <h3 className="font-semibold break-words">{a.title}</h3><p className="text-sm break-words">{a.class_name}</p>
               <p className="text-xs text-slate-600">Mở: {display(a.opens_at)} · Hạn: {display(a.closes_at)} · {a.duration_minutes} phút</p>
-              {a.submitted_at?<p className="text-sm text-emerald-700 font-semibold">Đã nộp: {a.score}/{a.total_score} điểm</p>:
+              {a.submitted_at?<p className="text-sm text-emerald-700 font-semibold">{a.score===null?'Đã nộp. Điểm chưa được công bố.':'Đã nộp: '+a.score+'/'+a.total_score+' điểm'}</p>:
                <div className="flex flex-wrap gap-2">
                  <button disabled={busy} className={button} onClick={()=>begin(a.id)}>{a.attempt_id?'Tiếp tục làm bài':'Bắt đầu bài giao'}</button>
                  {a.attempt_id&&<button className="rounded-xl border px-3 py-2 text-sm" onClick={()=>downloadSaved(a.attempt_id!)}>Tải bản nháp đã lưu</button>}
@@ -169,7 +171,13 @@ export default function ClassroomWorkspace(){
             </div>
             <button disabled={busy||!examId} className={button}>Giao đề</button>
           </form>
-          <ul className="divide-y text-sm">{data.owned.filter(a=>a.class_id===selected).map(a=><li key={a.id} className="py-3"><p className="font-bold break-words">{a.title}</p><p className="text-slate-600">{a.submitted_count}/{a.assigned_count} đã nộp · Hạn {display(a.closes_at)}</p></li>)}</ul>
+          <ul className="divide-y text-sm">{data.owned.filter(a=>a.class_id===selected).map(a=><li key={a.id} className="py-3"><p className="font-bold break-words">{a.title}</p><p className="text-slate-600">{a.submitted_count}/{a.assigned_count} đã nộp · Hạn {display(a.closes_at)}</p>
+            <button disabled={busy} className="rounded-lg border px-3 py-2 mt-2" onClick={()=>void action({action:'gradebook',assignmentId:a.id},body=>setGradebook({id:a.id,rows:body.rows}))}>Xem sổ điểm</button>
+            {gradebook?.id===a.id&&<div className="mt-2 rounded-xl border p-3 space-y-2"><div className="flex justify-between items-center"><h3 className="font-semibold">Sổ điểm bài giao</h3><button className="underline" onClick={()=>setGradebook(null)}>Đóng</button></div>
+              {!gradebook.rows.length&&<p>Chưa có học sinh được giao.</p>}
+              <ul className="divide-y">{gradebook.rows.map(row=><li className="flex flex-wrap justify-between gap-2 py-2" key={row.user_id}><span className="break-words min-w-0">{row.full_name}</span><span>{row.submitted_at?row.score+'/'+row.total_score+' điểm':row.started_at?'Chưa nộp':'Chưa bắt đầu'}</span></li>)}</ul>
+            </div>}
+            </li>)}</ul>
         </section>}
       </>}
     </main>

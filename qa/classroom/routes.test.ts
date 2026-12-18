@@ -74,4 +74,25 @@ describe.skipIf(!enabled)('Classroom API permissions (disposable localhost only)
     expect(own.submitted_count).toBe(1);expect(own.assigned_count).toBe(1);
     expect((await (await get(student.token)).json()).assigned[0].score).toBe(10);
   });
+  it('freezes hidden score policy and exposes grades only to the assignment owner',async()=>{
+    const [teacher,student,outsider]=await Promise.all([account(),account(),account()]);
+    const question={id:1,type:'multiple_choice',rawText:'QA',content:'QA ?',score:10,options:[{key:'A',content:'A'},{key:'B',content:'B'}],correctAnswer:'A'};
+    const exam=await db.exam.create({data:{id:crypto.randomUUID(),title:'Hidden QA paper',authorId:teacher.user.id,questionsJson:JSON.stringify([question]),settingsJson:JSON.stringify({showResultAfterSubmit:'hidden'}),totalQuestions:1,durationMinutes:10}});
+    const {id:classId}=await (await post(teacher.token,{action:'create_class',name:'QA hidden'})).json();
+    await post(teacher.token,{action:'enroll',classId,phone:student.user.phone});
+    const {id:assignmentId}=await (await post(teacher.token,{action:'assign',classId,examId:exam.id,opensAt:new Date(Date.now()-60000).toISOString(),closesAt:new Date(Date.now()+600000).toISOString()})).json();
+    const {attempt}=await (await post(student.token,{action:'start',assignmentId})).json();
+    await db.exam.update({where:{id:exam.id},data:{settingsJson:JSON.stringify({showResultAfterSubmit:'score_and_answers'})}});
+    const first=await (await post(student.token,{action:'submit',attemptId:attempt.id,answers:{1:'A'}})).json();
+    expect(first.result).toEqual({score:null,totalScore:null});
+    const retry=await (await post(student.token,{action:'submit',attemptId:attempt.id,answers:{1:'B'}})).json();
+    expect(retry.result).toEqual(first.result);
+    const assigned=(await (await get(student.token)).json()).assigned[0];
+    expect(assigned.score).toBeNull();expect(assigned.total_score).toBeNull();expect(assigned.submitted_at).not.toBeNull();
+    for(const actor of [student,outsider])expect((await post(actor.token,{action:'gradebook',assignmentId})).status).toBe(403);
+    const report=await (await post(teacher.token,{action:'gradebook',assignmentId})).json();
+    expect(report.rows).toEqual([expect.objectContaining({user_id:student.user.id,score:10,total_score:10})]);
+    expect(report.rows[0]).not.toHaveProperty('answers');
+  });
+
 });
