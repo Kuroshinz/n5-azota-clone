@@ -31,7 +31,14 @@ export class ClassroomQA {
         (SELECT count(*)::int FROM qa_assignment_attempts t WHERE t.assignment_id=a.id AND t.submitted_at IS NOT NULL) AS submitted_count
         FROM qa_assignments a JOIN qa_classrooms c ON c.id=a.classroom_id LEFT JOIN qa_assignment_cancellations cancel ON cancel.assignment_id=a.id WHERE c.owner_id=${actorId} ORDER BY a.opens_at DESC`,
       this.db.$queryRaw`SELECT a.id,a.classroom_id AS class_id,c.name AS class_name,a.title,a.opens_at,a.closes_at,a.duration_minutes,cancel.cancelled_at,
-        t.id AS attempt_id,t.submitted_at,
+        t.id AS attempt_id,t.submitted_at,t.deadline AS attempt_deadline,
+        CASE WHEN t.submitted_at IS NOT NULL THEN 'submitted'
+          WHEN cancel.cancelled_at IS NOT NULL THEN 'cancelled'
+          WHEN t.id IS NOT NULL AND now()>t.deadline THEN 'expired'
+          WHEN t.id IS NOT NULL THEN 'in_progress'
+          WHEN now()<a.opens_at THEN 'not_open'
+          WHEN now()>=a.closes_at THEN 'closed'
+          ELSE 'available' END AS status,
         CASE WHEN a.result_policy='hidden' THEN NULL ELSE t.score END AS score,
         CASE WHEN a.result_policy='hidden' THEN NULL ELSE t.total_score END AS total_score
         FROM qa_assignment_roster r JOIN qa_assignments a ON a.id=r.assignment_id

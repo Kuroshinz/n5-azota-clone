@@ -120,4 +120,27 @@ describe.skipIf(!enabled)('Classroom API permissions (disposable localhost only)
     expect(report.rows.find((r:any)=>r.user_id===second.user.id).score).toBeNull();
   });
 
+  it('shows authoritative assignment status and retains the attempt reference after deadline',async()=>{
+    const [teacher,student]=await Promise.all([account(),account()]);
+    const question={id:1,type:'multiple_choice',rawText:'QA',content:'QA ?',score:10,options:[{key:'A',content:'A'},{key:'B',content:'B'}],correctAnswer:'A'};
+    const exam=await db.exam.create({data:{id:crypto.randomUUID(),title:'Expiry QA',authorId:teacher.user.id,questionsJson:JSON.stringify([question]),totalQuestions:1,durationMinutes:10}});
+    const {id:classId}=await (await post(teacher.token,{action:'create_class',name:'QA expiry'})).json();
+    await post(teacher.token,{action:'enroll',classId,phone:student.user.phone});
+    async function assign(open:number,close:number){
+      const {id}=await (await post(teacher.token,{action:'assign',classId,examId:exam.id,opensAt:new Date(Date.now()+open).toISOString(),closesAt:new Date(Date.now()+close).toISOString()})).json();return id;
+    }
+    const future=await assign(60000,120000),closed=await assign(-120000,-60000),active=await assign(-60000,600000);
+    const getRows=async()=>((await (await get(student.token)).json()).assigned as any[]);
+    let rows=await getRows();
+    expect(rows.find(r=>r.id===future).status).toBe('not_open');
+    expect(rows.find(r=>r.id===closed).status).toBe('closed');
+    expect(rows.find(r=>r.id===active).status).toBe('available');
+    const {attempt}=await (await post(student.token,{action:'start',assignmentId:active})).json();
+    rows=await getRows();expect(rows.find(r=>r.id===active).status).toBe('in_progress');
+    await db.$executeRaw`UPDATE qa_assignment_attempts SET started_at=now()-interval '2 minutes',deadline=now()-interval '1 minute' WHERE id=${attempt.id}`;
+    rows=await getRows();const expired=rows.find(r=>r.id===active);
+    expect(expired.status).toBe('expired');expect(expired.attempt_id).toBe(attempt.id);
+    expect((await post(student.token,{action:'start',assignmentId:active})).status).toBe(409);
+  });
+
 });

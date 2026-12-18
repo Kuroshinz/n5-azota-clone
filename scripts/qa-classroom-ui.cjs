@@ -112,10 +112,31 @@ const route='/api/qa/classroom';
    // Prior hidden and visible assignments remain submitted after cancellation of a distinct assignment.
    await s.getByText('Đã nộp. Điểm chưa được công bố.',{exact:true}).waitFor();
    await s.getByText('Đã nộp: 10/10 điểm',{exact:true}).waitFor();
+   // Expire another attempt using a disposable DB fixture, not the client clock.
+   assert.equal(process.env.ZENOX_QA_LOCAL_DB,'1');
+   assert.equal(process.env.DATABASE_URL,process.env.ZENOX_CLASSROOM_QA_URL);
+   assert.match(process.env.DATABASE_URL,/^postgresql:\/\/[^/]+@127\.0\.0\.1:\d+\/zenox_qa_classroom$/);
+   r=await teacher.request.post(base+route,{data:{action:'assign',classId,examId:id,opensAt:new Date(Date.now()-60000).toISOString(),closesAt:new Date(Date.now()+600000).toISOString()}});
+   assert.equal(r.status(),200,await r.text());const expiryAssignment=(await r.json()).id;
+   await s.reload();pending=wait(s,'start');
+   await s.getByRole('button',{name:'Bắt đầu bài giao'}).click();
+   r=await pending;const expiring=(await r.json()).attempt;
+   await s.getByRole('radio',{name:'B. Chọn B'}).check();
+   const {PrismaClient}=require('@prisma/client');const db=new PrismaClient({datasourceUrl:process.env.DATABASE_URL});
+   try{await db.$executeRaw`UPDATE qa_assignment_attempts SET started_at=now()-interval '2 minutes',deadline=now()-interval '1 minute' WHERE id=${expiring.id}`;}finally{await db.$disconnect();}
+   pending=wait(s,'submit');await s.getByRole('button',{name:'Nộp bài giao'}).click();
+   r=await pending;assert.equal(r.status(),409);assert.equal((await r.json()).code,'ASSIGNMENT_EXPIRED');
+   await s.getByText('Lượt thi đã hết hạn. Bạn vẫn có thể tải bản nháp.',{exact:true}).waitFor();
+   await s.reload();await s.getByText('Lượt thi đã hết hạn',{exact:true}).waitFor();
+   const expiredCard=s.locator('article').filter({has:s.getByText('Lượt thi đã hết hạn',{exact:true})});
+   assert.ok(await expiredCard.getByRole('button',{name:'Tiếp tục làm bài'}).isDisabled());
+   const afterExpiry=s.waitForEvent('download');await expiredCard.getByRole('button',{name:'Tải bản nháp đã lưu'}).click();
+   const expiredDraft=JSON.parse(await fs.readFile(await (await afterExpiry).path(),'utf8'));
+   assert.equal(expiredDraft.attemptId,expiring.id);assert.deepEqual(expiredDraft.answers,{1:'B'});
    for(const page of [t,s,o]){
     const dims=await page.evaluate(()=>[document.documentElement.scrollWidth,innerWidth]);assert.ok(dims[0]<=dims[1]+1,'Class page overflow '+dims);
    }
-   console.log('PASS',viewport,'teacher class enrollment/assignment, outsider denied, durable attempt/draft reload, frozen roster and key, score retained, hidden result policy, owner-only gradebook, cancellation and draft retention');
+   console.log('PASS',viewport,'teacher class enrollment/assignment, outsider denied, durable attempt/draft reload, frozen roster and key, score retained, hidden result policy, owner-only gradebook, cancellation, expired status and draft retention');
    await Promise.all(contexts.map(c=>c.close()));
   }
  }finally{await browser.close();}

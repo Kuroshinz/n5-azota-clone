@@ -7,7 +7,7 @@ import type { StudentAnswerValue } from '@/types/exam';
 type ClassRow={id:string;name:string};
 type Member={class_id:string;user_id:string;full_name:string;phone:string};
 type ExamRow={id:string;title:string};
-type Assignment={id:string;class_id:string;class_name:string;title:string;opens_at:string;closes_at:string;duration_minutes:number;cancelled_at:string|null;attempt_id?:string|null;submitted_at?:string|null;score?:number|null;total_score?:number|null;assigned_count?:number;submitted_count?:number};
+type Assignment={id:string;class_id:string;class_name:string;title:string;opens_at:string;closes_at:string;duration_minutes:number;cancelled_at:string|null;status?:'submitted'|'cancelled'|'expired'|'in_progress'|'not_open'|'closed'|'available';attempt_deadline?:string|null;attempt_id?:string|null;submitted_at?:string|null;score?:number|null;total_score?:number|null;assigned_count?:number;submitted_count?:number};
 type Workspace={actorId:string;classes:ClassRow[];members:Member[];exams:ExamRow[];owned:Assignment[];assigned:Assignment[]};
 type Question={id:number;type?:string;content:string;score:number;options:{key:string;content:string}[];subItems?:{key:'a'|'b'|'c'|'d';content:string}[]};
 type Attempt={id:string;deadline:string;serverNow:number;version:string;submitted:boolean;questions:Question[]};
@@ -30,7 +30,9 @@ export default function ClassroomWorkspace(){
   const [gradebook,setGradebook]=useState<{id:string;rows:GradeRow[]}|null>(null);
   const [draftFailed,setDraftFailed]=useState(false);
   const receivedAt=useRef(0);
-  const activeCancelled=!!data?.assigned.find(a=>a.attempt_id===attempt?.id&&a.cancelled_at);
+  const activeStatus=data?.assigned.find(a=>a.attempt_id===attempt?.id)?.status;
+  const activeCancelled=activeStatus==='cancelled';
+  const activeExpired=activeStatus==='expired';
 
   async function refresh(){
     const r=await fetch(api,{cache:'no-store'});const body=await r.json();
@@ -55,7 +57,7 @@ export default function ClassroomWorkspace(){
       const r=await fetch(api,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});
       const body=await r.json();
       if(!r.ok||!body.success){
-        if(body.code==='ASSIGNMENT_CANCELLED')await refresh().catch(()=>undefined);
+        if(['ASSIGNMENT_CANCELLED','ASSIGNMENT_EXPIRED','ASSIGNMENT_CLOSED'].includes(body.code))await refresh().catch(()=>undefined);
         throw new Error(body.error||'Thao tác thất bại.');
       }
       await after?.(body);
@@ -116,6 +118,7 @@ export default function ClassroomWorkspace(){
           </div>
           <p className="text-xs text-slate-600">Hạn nộp: {display(attempt.deadline)}</p>
           {activeCancelled&&<p role="status" className="text-sm text-rose-800">Bài giao đã hủy. Bạn vẫn có thể tải bản nháp.</p>}
+          {activeExpired&&<p role="status" className="text-sm text-rose-800">Lượt thi đã hết hạn. Bạn vẫn có thể tải bản nháp.</p>}
           {draftFailed&&<p role="alert" className="text-sm text-amber-800">Không lưu được bản nháp trên thiết bị. Hãy tải bản nháp.</p>}
           {attempt.questions.map((q,index)=><fieldset key={q.id} className="min-w-0 rounded-xl border p-3 space-y-2">
             <legend className="font-semibold text-sm px-1">Câu {index+1} ({q.score} điểm)</legend>
@@ -129,23 +132,27 @@ export default function ClassroomWorkspace(){
              q.options.map(opt=><label key={opt.key} className="flex min-w-0 gap-2 items-start rounded-xl border p-2 cursor-pointer"><input type="radio" name={'q'+q.id} checked={answers[q.id]===opt.key} onChange={()=>changed(q.id,opt.key)}/><span className="break-words min-w-0">{opt.key}. {opt.content}</span></label>)}
           </fieldset>)}
           <div className="flex flex-wrap gap-2">
-            <button disabled={busy||remaining===0||attempt.submitted||activeCancelled} className={button} onClick={submit}>Nộp bài giao</button>
+            <button disabled={busy||remaining===0||attempt.submitted||activeCancelled||activeExpired} className={button} onClick={submit}>Nộp bài giao</button>
             <button className="rounded-xl border px-4 py-2 text-sm" onClick={download}>Tải bản nháp</button>
             <button className="rounded-xl border px-4 py-2 text-sm" onClick={()=>setAttempt(null)}>Về danh sách</button>
           </div>
         </section>}
         {result&&<p role="status" className="rounded-xl border border-emerald-200 bg-emerald-50 p-3 font-bold">{result.score===null?'Đã nộp bài. Điểm chưa được công bố.':'Đã nộp bài: '+result.score+'/'+result.totalScore+' điểm'}</p>}
         <section className={panel}>
-          <h2 className="font-bold text-lg">Bài được giao cho tôi</h2>
+          <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="font-bold text-lg">Bài được giao cho tôi</h2><button disabled={busy} className="rounded-lg border px-3 py-2 text-sm" onClick={()=>refresh().catch(e=>setError(e.message))}>Làm mới danh sách</button></div>
           {!data.assigned.length&&<p className="text-sm text-slate-500">Chưa có bài được giao.</p>}
           <div className="grid sm:grid-cols-2 gap-3">
             {data.assigned.map(a=><article className="min-w-0 rounded-xl border p-3 space-y-2" key={a.id}>
               <h3 className="font-semibold break-words">{a.title}</h3><p className="text-sm break-words">{a.class_name}</p>
               <p className="text-xs text-slate-600">Mở: {display(a.opens_at)} · Hạn: {display(a.closes_at)} · {a.duration_minutes} phút</p>
               {a.cancelled_at&&<p className="text-sm font-semibold text-rose-700">Bài giao đã hủy</p>}
+              {a.status==='not_open'&&<p className="text-sm font-semibold text-slate-600">Chưa đến giờ mở bài</p>}
+              {a.status==='closed'&&<p className="text-sm font-semibold text-rose-700">Đã hết hạn giao đề</p>}
+              {a.status==='expired'&&<p className="text-sm font-semibold text-rose-700">Lượt thi đã hết hạn</p>}
+              {a.status==='in_progress'&&a.attempt_deadline&&<p className="text-xs text-indigo-700">Hạn lượt đang làm: {display(a.attempt_deadline)}</p>}
               {a.submitted_at?<p className="text-sm text-emerald-700 font-semibold">{a.score===null?'Đã nộp. Điểm chưa được công bố.':'Đã nộp: '+a.score+'/'+a.total_score+' điểm'}</p>:
                <div className="flex flex-wrap gap-2">
-                 <button disabled={busy||!!a.cancelled_at} className={button} onClick={()=>begin(a.id)}>{a.attempt_id?'Tiếp tục làm bài':'Bắt đầu bài giao'}</button>
+                 <button disabled={busy||!['available','in_progress'].includes(a.status||'')} className={button} onClick={()=>begin(a.id)}>{a.attempt_id?'Tiếp tục làm bài':'Bắt đầu bài giao'}</button>
                  {a.attempt_id&&<button className="rounded-xl border px-3 py-2 text-sm" onClick={()=>downloadSaved(a.attempt_id!)}>Tải bản nháp đã lưu</button>}
                </div>}
             </article>)}
