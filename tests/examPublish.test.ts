@@ -30,6 +30,9 @@ describe('Publishing reviewed exams', () => {
     const exam = parseExamText('Câu 1: Chọn A.\nA. Đúng\nB. Sai\nĐáp án: A', { id: 'publish-no-database' });
     const response = await publishExam(exam);
     expect(response.status).toBe(503);
+    await expect(examService.getExam(exam.id)).rejects.toThrow('Chưa thể xác nhận');
+    await expect(examService.listExams()).rejects.toThrow('Chưa thể xác nhận');
+    vi.unstubAllEnvs();
     expect(await examService.getExam(exam.id)).toBeNull();
   });
 

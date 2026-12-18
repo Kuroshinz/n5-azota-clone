@@ -12,6 +12,7 @@ export default async function ExamCodePage({params}: {params:{code:string}}) {
   let failed = false;
   if (code) {
     try {
+      if(!isDatabaseConfigured&&process.env.NODE_ENV==='production')throw new Error('Exam database unavailable');
       const rows = isDatabaseConfigured ? await prisma.exam.findMany({select:{id:true}}) : listExams();
       id = resolveExamCode(rows.map(row => row.id),code);
     } catch { failed = true; }

@@ -36,6 +36,9 @@ const globalForExamService = globalThis as unknown as {
 const memorySubmissions = globalForExamService.__memoryExamServiceSubmissions || new Map<string, Submission>();
 globalForExamService.__memoryExamServiceSubmissions = memorySubmissions;
 
+export class ExamReadUnavailable extends Error {
+  constructor(){super('Chưa thể xác nhận dữ liệu đề thi. Hãy thử lại.');}
+}
 export class ExamService {
   public async createExamFromText(rawText: string, metadata?: Partial<Exam>): Promise<Exam> {
     const parsed = parseExamText(rawText, metadata);
@@ -131,12 +134,8 @@ export class ExamService {
           }
         });
         if (record) {
-          let questions = [];
-          try {
-            questions = JSON.parse(record.questionsJson);
-          } catch (e) {
-            console.error('Failed to parse questionsJson for exam', id, e);
-          }
+          const questions:unknown = JSON.parse(record.questionsJson);
+          if(!Array.isArray(questions)) throw new ExamReadUnavailable();
 
           let settings: ExamSettings = { ...DEFAULT_EXAM_SETTINGS };
           const privateSettings=record.settingsJson?await migratePin(id,record.settingsJson):{};
@@ -159,11 +158,10 @@ export class ExamService {
         }
         return null; // A confirmed DB miss must not resurrect an old cached exam.
       } catch {
-        if (process.env.NODE_ENV === 'production') throw new Error('Cannot load exam');
-        // Fallback below
+        throw new ExamReadUnavailable();
       }
     }
-
+    if (process.env.NODE_ENV === 'production') throw new ExamReadUnavailable();
     const local = getLocalExam(id);
     if (local) {
       if (!local.settings) {
@@ -226,15 +224,34 @@ export class ExamService {
             settings,
           };
         });
-      } catch {}
+      } catch { throw new ExamReadUnavailable(); }
     }
 
+    if (process.env.NODE_ENV === 'production') throw new ExamReadUnavailable();
     const local = listLocalExams();
     const result = authorId ? local.filter(e => e.authorId === authorId) : local;
     return result.map(e => ({
       ...e,
       editRevision:e.editRevision??(e.editRevision=randomBytes(32).toString('hex')),
       submissionCount: (e as any).submissionCount ?? getLocalSubmissions(e.id).length,
+    }));
+  }
+
+  public async listPublicExams() {
+    if(isDatabaseConfigured){
+      try{
+        const records=await prisma.exam.findMany({
+          where:{isPublic:true},
+          select:{id:true,title:true,durationMinutes:true,totalQuestions:true,isPublic:true,createdAt:true,_count:{select:{submissions:true}}},
+          orderBy:{createdAt:'desc'},
+        });
+        return records.map(row=>({id:row.id,title:row.title,durationMinutes:row.durationMinutes,totalQuestions:row.totalQuestions,isPublic:row.isPublic,createdAt:row.createdAt.toISOString(),submissionCount:row._count.submissions}));
+      }catch{throw new ExamReadUnavailable();}
+    }
+    if(process.env.NODE_ENV==='production')throw new ExamReadUnavailable();
+    return listLocalExams().filter(e=>e.isPublic!==false).map(e=>({
+      id:e.id,title:e.title,durationMinutes:e.durationMinutes,totalQuestions:e.totalQuestions,isPublic:e.isPublic,
+      createdAt:e.createdAt,submissionCount:e.submissionCount??getLocalSubmissions(e.id).length,
     }));
   }
 

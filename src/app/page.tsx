@@ -55,6 +55,8 @@ export default function StudentDashboardPage() {
   const [exams, setExams] = useState<Exam[]>([]);
   const [submissions, setSubmissions] = useState<HistorySubmission[]>([]);
   const [historyError, setHistoryError] = useState(false);
+  const [examsError,setExamsError]=useState(false);
+  const [refresh,setRefresh]=useState(0);
   const [isLoading, setIsLoading] = useState(true);
 
   // Search & Filter state
@@ -64,32 +66,25 @@ export default function StudentDashboardPage() {
   const [activeTab, setActiveTab] = useState<'my_exams' | 'history'>('my_exams');
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
-  // Sync exams and past submissions from authenticated server
+  // Separate failures from verified empty results and discard responses from an old account.
   useEffect(() => {
-    setIsLoading(true);
-
-    // 1. Fetch only current user's exams
-    const fetchExams = fetch('/api/exams')
-      .then((res) => res.json())
-      .then((data) => {
-        if (data.success && Array.isArray(data.exams)) {
-          setExams(data.exams);
-        }
-      })
-      .catch((err) => console.warn('Could not fetch user exams', err));
-
-    // 2. Fetch only current user's own submission history
-    const fetchHistory = fetch('/api/submissions?myHistory=true')
-      .then((res) => res.json())
-      .then((data) => {
-        if (data.success && Array.isArray(data.submissions)) {
-          setSubmissions(data.submissions);
-        } else setHistoryError(true);
-      })
-      .catch(() => setHistoryError(true));
-
-    Promise.all([fetchExams, fetchHistory]).finally(() => setIsLoading(false));
-  }, []);
+    if(authLoading)return;
+    const controller=new AbortController();
+    const options={cache:'no-store' as const,signal:controller.signal};
+    setIsLoading(true);setExamsError(false);setHistoryError(false);setExams([]);setSubmissions([]);
+    const fetchExams=fetch('/api/exams',options).then(async res=>{
+      const data=await res.json();
+      if(!res.ok||!data.success||!Array.isArray(data.exams))throw new Error();
+      if(!controller.signal.aborted)setExams(data.exams);
+    }).catch(()=>{if(!controller.signal.aborted)setExamsError(true);});
+    const fetchHistory=fetch('/api/submissions?myHistory=true',options).then(async res=>{
+      const data=await res.json();
+      if(!res.ok||!data.success||!Array.isArray(data.submissions))throw new Error();
+      if(!controller.signal.aborted)setSubmissions(data.submissions);
+    }).catch(()=>{if(!controller.signal.aborted)setHistoryError(true);});
+    Promise.all([fetchExams,fetchHistory]).finally(()=>{if(!controller.signal.aborted)setIsLoading(false);});
+    return ()=>controller.abort();
+  },[authLoading,user?.id,refresh]);
 
   // Filtered and searched exams
   const filteredExams = useMemo(() => {
@@ -190,7 +185,7 @@ export default function StudentDashboardPage() {
             <button type="button" aria-pressed={activeTab === 'my_exams'} onClick={() => openList('my_exams')}>
               <BookOpen size={17} aria-hidden="true" />
               {user ? 'Đề thi của tôi' : 'Đề thi công khai'}
-              <span>{exams.length}</span>
+              <span>{examsError||isLoading||authLoading?'—':exams.length}</span>
             </button>
             <button type="button" aria-pressed={activeTab === 'history'} onClick={() => openList('history')}>
               <History size={17} aria-hidden="true" /> Lịch sử làm bài <span>{historyError || isLoading ? '—' : submissions.length}</span>
@@ -228,7 +223,7 @@ export default function StudentDashboardPage() {
                       : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
                   }`}
                 >
-                  Tất cả ({exams.length})
+                  Tất cả ({examsError||isLoading||authLoading?'—':exams.length})
                 </button>
                 <button
                   type="button"
@@ -262,6 +257,8 @@ export default function StudentDashboardPage() {
             {/* Exam Cards Grid */}
             {isLoading || authLoading ? (
               <p role="status" className="zenox-empty-state">Đang tải đề thi…</p>
+            ) : examsError ? (
+              <div role="alert" className="zenox-empty-state">Không tải được danh sách đề thi. <button type="button" className="font-bold underline" onClick={()=>setRefresh(v=>v+1)}>Thử lại danh sách đề</button></div>
             ) : filteredExams.length === 0 ? (
               <div className="zenox-empty-state">
                 <BookOpen className="h-10 w-10 text-gray-300 mx-auto mb-3" />

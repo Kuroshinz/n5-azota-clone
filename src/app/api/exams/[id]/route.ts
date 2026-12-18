@@ -85,7 +85,7 @@ export async function GET(
   } catch (error: any) {
     const authFailure = authErrorResponse(error);
     if (authFailure) return authFailure;
-    return NextResponse.json({ success: false, error: error.message }, { status: 500 });
+    return NextResponse.json({ success: false, error: 'Chưa thể xác nhận đề thi. Hãy thử lại.' }, { status: 503, headers:{'Cache-Control':'private, no-store'} });
   }
 }
 
