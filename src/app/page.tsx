@@ -193,7 +193,7 @@ export default function StudentDashboardPage() {
               <span>{exams.length}</span>
             </button>
             <button type="button" aria-pressed={activeTab === 'history'} onClick={() => openList('history')}>
-              <History size={17} aria-hidden="true" /> Lịch sử làm bài <span>{submissions.length}</span>
+              <History size={17} aria-hidden="true" /> Lịch sử làm bài <span>{historyError || isLoading ? '—' : submissions.length}</span>
             </button>
           </div>
         </div>

@@ -21,15 +21,15 @@ export async function GET(request: NextRequest) {
     if (examId && !isMyHistory) {
       const exam = await examService.getExam(examId);
       if (!exam) return NextResponse.json({ success: false, error: 'Không tìm thấy đề thi' }, { status: 404 });
-      const submissions = await examService.getSubmissions(examId);
       if (managesExam(exam, currentUser)) {
+        const submissions = await examService.getSubmissions(examId);
         return NextResponse.json({ success: true, submissions, isAuthor: true }, { headers: privateResultHeaders });
       }
       return NextResponse.json({ success: true, isAuthor: false,
-        submissions: submissions.filter(s => s.userId === currentUser.userId).map(s => studentResult(s, exam, currentUser)),
+        submissions: (await examService.getSubmissions(examId,currentUser.userId)).map(s => studentResult(s, exam, currentUser)),
       }, { headers: privateResultHeaders });
     }
-    const mine = (await examService.getSubmissions()).filter(s => s.userId === currentUser.userId);
+    const mine = await examService.getSubmissions(undefined,currentUser.userId);
     const exams = new Map(await Promise.all([...new Set(mine.map(s => s.examId))].map(async id =>
       [id, await examService.getExam(id)] as const
     )));
@@ -41,7 +41,7 @@ export async function GET(request: NextRequest) {
   } catch (error: any) {
     const authFailure = authErrorResponse(error);
     if (authFailure) return authFailure;
-    return NextResponse.json({ success: false, error: error.message }, { status: 500 });
+    return NextResponse.json({ success: false, error: 'Chưa thể xác nhận danh sách bài nộp. Hãy thử lại.' }, { status: 503, headers: privateResultHeaders });
   }
 }
 

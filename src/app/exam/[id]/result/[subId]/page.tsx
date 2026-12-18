@@ -50,6 +50,8 @@ export default function ExamResultPage() {
   const [exam, setExam] = useState<Exam | null>(null);
   const [submission, setSubmission] = useState<Submission | null>(null);
   const [loading, setLoading] = useState(true);
+  const [loadFailed, setLoadFailed] = useState(false);
+  const [refresh, setRefresh] = useState(0);
   const [policy, setPolicy] = useState<'hidden' | 'score_only' | 'score_and_answers'>('hidden');
   const [activeFilter, setActiveFilter] = useState<'all' | 'correct' | 'wrong' | 'unanswered'>('all');
   const [showCertModal, setShowCertModal] = useState(false);
@@ -71,11 +73,15 @@ export default function ExamResultPage() {
 
     let active = true;
     setLoading(true);
+    setLoadFailed(false);
     setSubmission(null);
     setExam(null);
     setPolicy('hidden');
     fetch(`/api/submissions/${subId}`, { cache: 'no-store' })
-      .then(res => res.json())
+      .then(res => {
+        if (res.status >= 500) throw new Error('Result temporarily unavailable');
+        return res.json();
+      })
       .then(data => {
         if (active && data.success && data.submission?.examId === examId && data.exam?.id === examId) {
           setPolicy(data.showPolicy === 'score_and_answers' || data.showPolicy === 'score_only' ? data.showPolicy : 'hidden');
@@ -83,10 +89,10 @@ export default function ExamResultPage() {
           setExam(data.exam);
         }
       })
-      .catch(() => {})
+      .catch(() => { if (active) setLoadFailed(true); })
       .finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
-  }, [examId, subId]);
+  }, [examId, subId, refresh]);
 
   // Evaluate each question for status and score breakdown
   const evaluatedQuestions = useMemo<EvaluatedQuestion[]>(() => {
@@ -217,17 +223,13 @@ export default function ExamResultPage() {
       <div className="flex min-h-screen flex-col items-center justify-center bg-slate-50 p-6 text-center">
         <div className="rounded-2xl border border-gray-200 bg-white p-8 shadow-sm max-w-md w-full">
           <AlertCircle className="mx-auto mb-3 h-12 w-12 text-rose-500" />
-          <h2 className="text-lg font-bold text-gray-900 mb-1">Không tìm thấy bài làm</h2>
+          <h2 className="text-lg font-bold text-gray-900 mb-1">{loadFailed ? 'Chưa tải được kết quả' : 'Không tìm thấy bài làm'}</h2>
           <p className="text-xs text-gray-500 mb-6">
-            Không tìm thấy thông tin bài nộp này. Có thể liên kết không chính xác hoặc dữ liệu đã được làm mới.
+            {loadFailed ? 'Máy chủ chưa xác nhận được kết quả. Hãy tải lại; không cần làm lại bài.' : 'Không tìm thấy thông tin bài nộp này. Có thể liên kết không chính xác hoặc bạn không có quyền xem.'}
           </p>
           <div className="flex flex-col gap-2">
-            <Link
-              href={`/exam/${examId}`}
-              className="rounded-xl bg-indigo-600 px-4 py-2.5 text-xs font-bold text-white hover:bg-indigo-700 transition"
-            >
-              Vào phòng thi
-            </Link>
+            {loadFailed ? <button type="button" onClick={() => setRefresh(r => r + 1)} className="rounded-xl bg-indigo-600 px-4 py-2.5 text-xs font-bold text-white hover:bg-indigo-700 transition">Thử tải lại kết quả</button> :
+              <Link href={`/exam/${examId}`} className="rounded-xl bg-indigo-600 px-4 py-2.5 text-xs font-bold text-white hover:bg-indigo-700 transition">Vào phòng thi</Link>}
             <Link
               href="/"
               className="rounded-xl border border-gray-200 bg-white px-4 py-2.5 text-xs font-semibold text-gray-700 hover:bg-gray-50 transition"

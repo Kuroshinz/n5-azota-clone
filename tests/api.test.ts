@@ -83,10 +83,13 @@ D. 4
         body: JSON.stringify({ examId: exam.id, answers: { 1: 'A' } }),
       }));
       expect(result.status).toBe(503);
-      expect(await examService.getSubmissions(exam.id)).toHaveLength(0);
+      // A production read without a verified database must not claim an empty result.
+      await expect(examService.getSubmissions(exam.id)).rejects.toThrow('PostgreSQL is required');
+      await expect(examService.getSubmission('missing')).rejects.toThrow('PostgreSQL is required');
     } finally {
       vi.unstubAllEnvs();
     }
+    expect(await examService.getSubmissions(exam.id)).toHaveLength(0);
   });
 
   it('handles student submission, scoring, and proctoring telemetry', async () => {

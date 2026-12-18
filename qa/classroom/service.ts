@@ -31,10 +31,10 @@ export class ClassroomQA {
         (SELECT count(*)::int FROM qa_assignment_attempts t WHERE t.assignment_id=a.id AND t.submitted_at IS NOT NULL) AS submitted_count
         FROM qa_assignments a JOIN qa_classrooms c ON c.id=a.classroom_id LEFT JOIN qa_assignment_cancellations cancel ON cancel.assignment_id=a.id WHERE c.owner_id=${actorId} ORDER BY a.opens_at DESC`,
       this.db.$queryRaw`SELECT a.id,a.classroom_id AS class_id,c.name AS class_name,a.title,a.opens_at,a.closes_at,a.duration_minutes,cancel.cancelled_at,
-        t.id AS attempt_id,t.submitted_at,t.deadline AS attempt_deadline,
+        t.id AS attempt_id,t.submitted_at,COALESCE(ext.deadline,t.deadline) AS attempt_deadline,ext.minutes AS extended_minutes,
         CASE WHEN t.submitted_at IS NOT NULL THEN 'submitted'
           WHEN cancel.cancelled_at IS NOT NULL THEN 'cancelled'
-          WHEN t.id IS NOT NULL AND now()>t.deadline THEN 'expired'
+          WHEN t.id IS NOT NULL AND now()>COALESCE(ext.deadline,t.deadline) THEN 'expired'
           WHEN t.id IS NOT NULL THEN 'in_progress'
           WHEN now()<a.opens_at THEN 'not_open'
           WHEN now()>=a.closes_at THEN 'closed'
@@ -44,6 +44,7 @@ export class ClassroomQA {
         FROM qa_assignment_roster r JOIN qa_assignments a ON a.id=r.assignment_id
         JOIN qa_classrooms c ON c.id=a.classroom_id
         LEFT JOIN qa_assignment_attempts t ON t.assignment_id=a.id AND t.user_id=r.user_id
+        LEFT JOIN qa_attempt_extensions ext ON ext.attempt_id=t.id
         LEFT JOIN qa_assignment_cancellations cancel ON cancel.assignment_id=a.id
         WHERE r.user_id=${actorId} ORDER BY a.opens_at DESC`,
     ]);
@@ -52,10 +53,13 @@ export class ClassroomQA {
   async gradebook(ownerId:string,assignmentId:string){
     const found=await this.db.$queryRaw<{id:string}[]>`SELECT a.id FROM qa_assignments a JOIN qa_classrooms c ON c.id=a.classroom_id WHERE a.id=${assignmentId} AND c.owner_id=${ownerId}`;
     if(!found.length)throw new Error('CLASS_ACCESS_DENIED');
-    return this.db.$queryRaw`SELECT r.user_id,u."fullName" AS full_name,t.started_at,t.deadline,t.submitted_at,t.score,t.total_score
+    return this.db.$queryRaw`SELECT r.user_id,u."fullName" AS full_name,t.id AS attempt_id,t.started_at,COALESCE(ext.deadline,t.deadline) AS deadline,t.submitted_at,t.score,t.total_score,ext.minutes AS extended_minutes,
+      (t.id IS NOT NULL AND t.submitted_at IS NULL AND ext.attempt_id IS NULL AND cancel.assignment_id IS NULL AND now()<=a.closes_at+interval '7 days') AS can_extend
       FROM qa_assignment_roster r JOIN qa_assignments a ON a.id=r.assignment_id
       JOIN qa_classrooms c ON c.id=a.classroom_id JOIN users u ON u.id=r.user_id
       LEFT JOIN qa_assignment_attempts t ON t.assignment_id=r.assignment_id AND t.user_id=r.user_id
+      LEFT JOIN qa_attempt_extensions ext ON ext.attempt_id=t.id
+      LEFT JOIN qa_assignment_cancellations cancel ON cancel.assignment_id=a.id
       WHERE r.assignment_id=${assignmentId} AND c.owner_id=${ownerId} ORDER BY u."fullName",u.id`;
   }
   async enrollByPhone(ownerId:string,classId:string,phone:string){
@@ -111,6 +115,28 @@ export class ClassroomQA {
         VALUES (${assignmentId},${ownerId}) ON CONFLICT (assignment_id) DO NOTHING`;
     });
   }
+  async extend(ownerId:string,assignmentId:string,attemptId:string,minutes:number){
+    if(!Number.isInteger(minutes)||minutes<5||minutes>120)throw new Error('INVALID_EXTENSION');
+    return this.db.$transaction(async tx=>{
+      const [assignment]=await tx.$queryRaw<Assignment[]>`SELECT a.* FROM qa_assignments a JOIN qa_classrooms c ON c.id=a.classroom_id
+        WHERE a.id=${assignmentId} AND c.owner_id=${ownerId} FOR UPDATE OF a`;
+      if(!assignment)throw new Error('CLASS_ACCESS_DENIED');
+      const [attempt]=await tx.$queryRaw<Attempt[]>`SELECT * FROM qa_assignment_attempts WHERE id=${attemptId} AND assignment_id=${assignmentId} FOR UPDATE`;
+      if(!attempt)throw new Error('ASSIGNMENT_ACCESS_DENIED');
+      const [existing]=await tx.$queryRaw<{minutes:number;deadline:Date}[]>`SELECT minutes,deadline FROM qa_attempt_extensions WHERE attempt_id=${attemptId}`;
+      // Identical request retries return the original grant, including a lost response after submission.
+      if(existing){if(existing.minutes!==minutes)throw new Error('EXTENSION_ALREADY_GRANTED');return existing.deadline;}
+      const [cancelled]=await tx.$queryRaw<{assignment_id:string}[]>`SELECT assignment_id FROM qa_assignment_cancellations WHERE assignment_id=${assignmentId}`;
+      if(cancelled)throw new Error('ASSIGNMENT_CANCELLED');
+      if(attempt.submitted_at)throw new Error('ATTEMPT_ALREADY_SUBMITTED');
+      const [{now}]=await tx.$queryRaw<{now:Date}[]>`SELECT clock_timestamp() AS now`;
+      if(now.getTime()>assignment.closes_at.getTime()+7*86400000)throw new Error('EXTENSION_WINDOW_CLOSED');
+      const deadline=new Date(Math.max(now.getTime(),attempt.deadline.getTime())+minutes*60000);
+      await tx.$executeRaw`INSERT INTO qa_attempt_extensions(attempt_id,actor_id,minutes,granted_at,original_deadline,deadline)
+        VALUES (${attemptId},${ownerId},${minutes},${now},${attempt.deadline},${deadline})`;
+      return deadline;
+    });
+  }
   async start(studentId:string,assignmentId:string){
     return this.db.$transaction(async tx=>{
       const [assignment]=await tx.$queryRaw<Assignment[]>`SELECT a.* FROM qa_assignments a JOIN qa_assignment_roster r ON a.id=r.assignment_id
@@ -126,12 +152,14 @@ export class ClassroomQA {
       const [attempt]=await tx.$queryRaw<Attempt[]>`SELECT * FROM qa_assignment_attempts WHERE assignment_id=${assignmentId} AND user_id=${studentId}`;
       if(!attempt)throw new Error('ASSIGNMENT_CLOSED');
       const [{now}]=await tx.$queryRaw<{now:Date}[]>`SELECT clock_timestamp() AS now`;
-      if(!attempt.submitted_at&&now>attempt.deadline)throw new Error('ASSIGNMENT_EXPIRED');
+      const [extension]=await tx.$queryRaw<{deadline:Date}[]>`SELECT deadline FROM qa_attempt_extensions WHERE attempt_id=${attempt.id}`;
+      const deadline=extension?.deadline??attempt.deadline;
+      if(!attempt.submitted_at&&now>deadline)throw new Error('ASSIGNMENT_EXPIRED');
       const questions=attempt.submitted_at?[]:assignment.questions.map(q=>({
         id:q.id,type:q.type,content:q.content,score:q.score,options:q.options.map(({key,content})=>({key,content})),
         subItems:q.subItems?.map(({key,content})=>({key,content})),
       }));
-      return {id:attempt.id,deadline:attempt.deadline,serverNow:now.getTime(),version:assignment.version,submitted:!!attempt.submitted_at,questions};
+      return {id:attempt.id,deadline,serverNow:now.getTime(),version:assignment.version,submitted:!!attempt.submitted_at,questions};
     });
   }
   async submit(studentId:string,attemptId:string,answers:Record<number,StudentAnswerValue>){
@@ -146,7 +174,8 @@ export class ClassroomQA {
       const [cancelled]=await tx.$queryRaw<{assignment_id:string}[]>`SELECT assignment_id FROM qa_assignment_cancellations WHERE assignment_id=${assignment.id}`;
       if(cancelled)throw new Error('ASSIGNMENT_CANCELLED');
       const [{now}]=await tx.$queryRaw<{now:Date}[]>`SELECT clock_timestamp() AS now`;
-      if(now>attempt.deadline)throw new Error('ASSIGNMENT_EXPIRED');
+      const [extension]=await tx.$queryRaw<{deadline:Date}[]>`SELECT deadline FROM qa_attempt_extensions WHERE attempt_id=${attemptId}`;
+      if(now>(extension?.deadline??attempt.deadline))throw new Error('ASSIGNMENT_EXPIRED');
       const exam:Exam={id:assignment.exam_id,title:assignment.title,durationMinutes:assignment.duration_minutes,totalQuestions:assignment.questions.length,questions:assignment.questions,createdAt:assignment.opens_at.toISOString()};
       const {score,totalScore}=calculateScore(exam,answers);
       await tx.$executeRaw`UPDATE qa_assignment_attempts SET submitted_at=${now},answers=${JSON.stringify(answers)}::jsonb,score=${score},total_score=${totalScore} WHERE id=${attempt.id}`;

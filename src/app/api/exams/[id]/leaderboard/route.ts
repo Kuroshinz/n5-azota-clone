@@ -65,6 +65,6 @@ export async function GET(
   } catch (err: any) {
     const authFailure = authErrorResponse(err);
     if (authFailure) return authFailure;
-    return NextResponse.json({ success: false, error: err.message }, { status: 500 });
+    return NextResponse.json({ success: false, error: 'Chưa thể tải bảng xếp hạng. Hãy thử lại.' }, { status: 503, headers: privateResultHeaders });
   }
 }

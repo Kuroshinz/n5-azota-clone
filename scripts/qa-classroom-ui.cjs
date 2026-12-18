@@ -133,10 +133,32 @@ const route='/api/qa/classroom';
    const afterExpiry=s.waitForEvent('download');await expiredCard.getByRole('button',{name:'Tải bản nháp đã lưu'}).click();
    const expiredDraft=JSON.parse(await fs.readFile(await (await afterExpiry).path(),'utf8'));
    assert.equal(expiredDraft.attemptId,expiring.id);assert.deepEqual(expiredDraft.answers,{1:'B'});
+   // Teacher grants the expired individual attempt one extension from the gradebook.
+   await t.reload();await t.getByRole('button',{name:'Xem sổ điểm'}).first().click();
+   await t.getByRole('button',{name:'Gia hạn lượt thi'}).waitFor();
+   await t.getByLabel('Số phút gia hạn').selectOption('15');
+   t.once('dialog',d=>d.accept());pending=wait(t,'extend_attempt');
+   await t.getByRole('button',{name:'Gia hạn lượt thi'}).click();
+   r=await pending;assert.equal(r.request().postDataJSON().assignmentId,expiryAssignment);assert.equal(r.request().postDataJSON().attemptId,expiring.id);assert.equal(r.status(),200,await r.text());
+   const extended=(await r.json()).deadline;
+   await t.getByText('Đã gia hạn lượt thi. Học sinh có thể làm mới và tiếp tục.',{exact:true}).waitFor();
+   assert.equal(await t.getByRole('button',{name:'Gia hạn lượt thi'}).count(),0);
+   await s.getByRole('button',{name:'Làm mới danh sách'}).click();
+   const extendedCard=s.locator('article').filter({has:s.getByText('Đã gia hạn 15 phút cho lượt này',{exact:true})});
+   await extendedCard.getByRole('button',{name:'Tiếp tục làm bài'}).waitFor();
+   pending=wait(s,'start');await extendedCard.getByRole('button',{name:'Tiếp tục làm bài'}).click();
+   r=await pending;const continued=(await r.json()).attempt;
+   assert.equal(continued.id,expiring.id);assert.equal(continued.version,expiring.version);assert.equal(continued.deadline,extended);
+   await s.getByRole('radio',{name:'B. Chọn B'}).waitFor();assert.ok(await s.getByRole('radio',{name:'B. Chọn B'}).isChecked());
+   pending=wait(s,'submit');await s.getByRole('button',{name:'Nộp bài giao'}).click();
+   r=await pending;assert.equal(r.status(),200,await r.text());
+   // This paper uses hidden policy. Teacher sees actual grade, student still cannot see the score.
+   await t.getByRole('button',{name:'Xem sổ điểm'}).first().click();
+   await t.getByText('10/10 điểm',{exact:true}).waitFor();
    for(const page of [t,s,o]){
     const dims=await page.evaluate(()=>[document.documentElement.scrollWidth,innerWidth]);assert.ok(dims[0]<=dims[1]+1,'Class page overflow '+dims);
    }
-   console.log('PASS',viewport,'teacher class enrollment/assignment, outsider denied, durable attempt/draft reload, frozen roster and key, score retained, hidden result policy, owner-only gradebook, cancellation, expired status and draft retention');
+   console.log('PASS',viewport,'teacher class enrollment/assignment, outsider denied, durable attempt/draft reload, frozen roster and key, score retained, hidden result policy, owner-only gradebook, cancellation, expired status, draft retention and individual extension');
    await Promise.all(contexts.map(c=>c.close()));
   }
  }finally{await browser.close();}

@@ -109,6 +109,7 @@ describe.skipIf(!enabled)('Classroom API permissions (disposable localhost only)
     for(let i=0;i<2;i++)expect((await post(teacher.token,{action:'cancel_assignment',assignmentId})).status).toBe(200);
     const refused=await post(second.token,{action:'submit',attemptId:b.attempt.id,answers:{1:'A'}});expect(refused.status).toBe(409);expect((await refused.json()).code).toBe('ASSIGNMENT_CANCELLED');
     expect((await post(second.token,{action:'start',assignmentId})).status).toBe(409);
+    expect((await post(teacher.token,{action:'extend_attempt',assignmentId,attemptId:b.attempt.id,minutes:15})).status).toBe(409);
     expect((await post(third.token,{action:'start',assignmentId})).status).toBe(409);
     const retry=await (await post(student.token,{action:'submit',attemptId:a.attempt.id,answers:{1:'B'}})).json();
     expect(retry.result).toEqual({score:10,totalScore:10});
@@ -141,6 +142,48 @@ describe.skipIf(!enabled)('Classroom API permissions (disposable localhost only)
     rows=await getRows();const expired=rows.find(r=>r.id===active);
     expect(expired.status).toBe('expired');expect(expired.attempt_id).toBe(attempt.id);
     expect((await post(student.token,{action:'start',assignmentId:active})).status).toBe(409);
+  });
+
+  it('extends only one owned unfinished attempt once, preserving version, sibling attempts and grade',async()=>{
+    const [teacher,student,second,outsider]=await Promise.all([account(),account(),account(),account()]);
+    const question={id:1,type:'multiple_choice',rawText:'QA',content:'QA ?',score:10,options:[{key:'A',content:'A'},{key:'B',content:'B'}],correctAnswer:'A'};
+    const exam=await db.exam.create({data:{id:crypto.randomUUID(),title:'Extend QA',authorId:teacher.user.id,questionsJson:JSON.stringify([question]),totalQuestions:1,durationMinutes:10}});
+    const {id:classId}=await (await post(teacher.token,{action:'create_class',name:'QA extend'})).json();
+    for(const actor of [student,second])await post(teacher.token,{action:'enroll',classId,phone:actor.user.phone});
+    const {id:assignmentId}=await (await post(teacher.token,{action:'assign',classId,examId:exam.id,opensAt:new Date(Date.now()-60000).toISOString(),closesAt:new Date(Date.now()+600000).toISOString()})).json();
+    const {attempt}=await (await post(student.token,{action:'start',assignmentId})).json();
+    const sibling=(await (await post(second.token,{action:'start',assignmentId})).json()).attempt;
+    await db.$executeRaw`UPDATE qa_assignment_attempts SET started_at=now()-interval '2 minutes',deadline=now()-interval '1 minute' WHERE id=${attempt.id}`;
+    const extend={action:'extend_attempt',assignmentId,attemptId:attempt.id,minutes:15};
+    for(const actor of [student,outsider])expect((await post(actor.token,extend)).status).toBe(403);
+    expect((await post(teacher.token,{...extend,minutes:121})).status).toBe(400);
+    const responses=await Promise.all([post(teacher.token,extend),post(teacher.token,extend)]);
+    for(const response of responses)expect(response.status).toBe(200);
+    const [first,retry]=await Promise.all(responses.map(r=>r.json()));
+    expect(first.deadline).toBe(retry.deadline);
+    expect(Date.parse(first.deadline)).toBeGreaterThan(Date.now()+14*60000);
+    expect((await post(teacher.token,{...extend,minutes:20})).status).toBe(409);
+    const reopened=(await (await post(student.token,{action:'start',assignmentId})).json()).attempt;
+    expect(reopened.id).toBe(attempt.id);expect(reopened.version).toBe(attempt.version);expect(reopened.deadline).toBe(first.deadline);
+    expect(((await (await post(second.token,{action:'start',assignmentId})).json()).attempt).deadline).toBe(sibling.deadline);
+    const rows=(await (await get(student.token)).json()).assigned;
+    expect(rows[0]).toMatchObject({status:'in_progress',attempt_deadline:first.deadline,extended_minutes:15});
+    const report=await (await post(teacher.token,{action:'gradebook',assignmentId})).json();
+    expect(report.rows.find((r:any)=>r.user_id===student.user.id)).toMatchObject({deadline:first.deadline,extended_minutes:15});
+    expect((await post(student.token,{action:'submit',attemptId:attempt.id,answers:{1:'A'}})).status).toBe(200);
+    await post(second.token,{action:'submit',attemptId:sibling.id,answers:{1:'B'}});
+    expect((await post(teacher.token,{...extend,attemptId:sibling.id})).status).toBe(409);
+    const grade=await (await post(student.token,{action:'submit',attemptId:attempt.id,answers:{1:'B'}})).json();
+    expect(grade.result).toEqual({score:10,totalScore:10});
+    const [audit]=await db.$queryRaw<{count:bigint}[]>`SELECT count(*) FROM qa_attempt_extensions WHERE attempt_id=${attempt.id}`;
+    expect(audit.count).toBe(1n);
+    expect((await (await post(teacher.token,extend)).json()).deadline).toBe(first.deadline);
+    const old=await post(teacher.token,{action:'assign',classId,examId:exam.id,opensAt:new Date(Date.now()-9*86400000).toISOString(),closesAt:new Date(Date.now()-8*86400000).toISOString()});
+    expect(old.status).toBe(200);const oldAssignment=(await old.json()).id,oldAttempt=crypto.randomUUID();
+    await db.$executeRaw`INSERT INTO qa_assignment_attempts(id,assignment_id,user_id,started_at,deadline) VALUES (${oldAttempt},${oldAssignment},${student.user.id},now()-interval '9 days',now()-interval '8 days')`;
+    const stale=await post(teacher.token,{action:'extend_attempt',assignmentId:oldAssignment,attemptId:oldAttempt,minutes:15});
+    expect(stale.status).toBe(409);expect((await stale.json()).code).toBe('EXTENSION_WINDOW_CLOSED');
+    expect((await post(teacher.token,{...extend,assignmentId:oldAssignment})).status).toBe(403);
   });
 
 });

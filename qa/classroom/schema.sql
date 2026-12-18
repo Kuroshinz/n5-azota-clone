@@ -49,6 +49,15 @@ CREATE TABLE qa_assignment_attempts (
   CHECK ((submitted_at IS NULL AND answers IS NULL AND score IS NULL AND total_score IS NULL) OR
          (submitted_at IS NOT NULL AND answers IS NOT NULL AND score IS NOT NULL AND total_score IS NOT NULL))
 );
+-- One explicit teacher-granted extension per existing attempt, append-only.
+CREATE TABLE qa_attempt_extensions (
+  attempt_id text PRIMARY KEY REFERENCES qa_assignment_attempts(id) ON DELETE RESTRICT,
+  actor_id text NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
+  minutes integer NOT NULL CHECK (minutes BETWEEN 5 AND 120),
+  granted_at timestamptz NOT NULL,
+  original_deadline timestamptz NOT NULL,
+  deadline timestamptz NOT NULL CHECK (deadline > original_deadline AND deadline > granted_at)
+);
 -- Snapshot immutability at database level; eventual cancellation should be a
 -- separate state record, not an update of the assigned exam content.
 CREATE FUNCTION qa_reject_assignment_mutation() RETURNS trigger LANGUAGE plpgsql AS $$
@@ -60,4 +69,6 @@ CREATE TRIGGER qa_assignment_immutable BEFORE UPDATE OR DELETE ON qa_assignments
   FOR EACH ROW EXECUTE FUNCTION qa_reject_assignment_mutation();
 
 CREATE TRIGGER qa_cancellation_immutable BEFORE UPDATE OR DELETE ON qa_assignment_cancellations
+  FOR EACH ROW EXECUTE FUNCTION qa_reject_assignment_mutation();
+CREATE TRIGGER qa_extension_immutable BEFORE UPDATE OR DELETE ON qa_attempt_extensions
   FOR EACH ROW EXECUTE FUNCTION qa_reject_assignment_mutation();

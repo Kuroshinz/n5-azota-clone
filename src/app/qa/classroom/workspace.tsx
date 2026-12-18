@@ -7,11 +7,11 @@ import type { StudentAnswerValue } from '@/types/exam';
 type ClassRow={id:string;name:string};
 type Member={class_id:string;user_id:string;full_name:string;phone:string};
 type ExamRow={id:string;title:string};
-type Assignment={id:string;class_id:string;class_name:string;title:string;opens_at:string;closes_at:string;duration_minutes:number;cancelled_at:string|null;status?:'submitted'|'cancelled'|'expired'|'in_progress'|'not_open'|'closed'|'available';attempt_deadline?:string|null;attempt_id?:string|null;submitted_at?:string|null;score?:number|null;total_score?:number|null;assigned_count?:number;submitted_count?:number};
+type Assignment={id:string;class_id:string;class_name:string;title:string;opens_at:string;closes_at:string;duration_minutes:number;cancelled_at:string|null;status?:'submitted'|'cancelled'|'expired'|'in_progress'|'not_open'|'closed'|'available';attempt_deadline?:string|null;extended_minutes?:number|null;attempt_id?:string|null;submitted_at?:string|null;score?:number|null;total_score?:number|null;assigned_count?:number;submitted_count?:number};
 type Workspace={actorId:string;classes:ClassRow[];members:Member[];exams:ExamRow[];owned:Assignment[];assigned:Assignment[]};
 type Question={id:number;type?:string;content:string;score:number;options:{key:string;content:string}[];subItems?:{key:'a'|'b'|'c'|'d';content:string}[]};
 type Attempt={id:string;deadline:string;serverNow:number;version:string;submitted:boolean;questions:Question[]};
-type GradeRow={user_id:string;full_name:string;started_at:string|null;deadline:string|null;submitted_at:string|null;score:number|null;total_score:number|null};
+type GradeRow={user_id:string;attempt_id:string|null;extended_minutes:number|null;can_extend:boolean;full_name:string;started_at:string|null;deadline:string|null;submitted_at:string|null;score:number|null;total_score:number|null};
 type Answers=Record<number,StudentAnswerValue>;
 const field='w-full min-w-0 rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm';
 const button='rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 px-4 py-2 text-sm font-semibold text-white';
@@ -29,8 +29,10 @@ export default function ClassroomWorkspace(){
   const [remaining,setRemaining]=useState(0),[result,setResult]=useState<{score:number|null;totalScore:number|null}|null>(null);
   const [gradebook,setGradebook]=useState<{id:string;rows:GradeRow[]}|null>(null);
   const [draftFailed,setDraftFailed]=useState(false);
+  const [extensionMinutes,setExtensionMinutes]=useState(15);
   const receivedAt=useRef(0);
-  const activeStatus=data?.assigned.find(a=>a.attempt_id===attempt?.id)?.status;
+  const activeAssignment=data?.assigned.find(a=>a.attempt_id===attempt?.id);
+  const activeStatus=activeAssignment?.status;
   const activeCancelled=activeStatus==='cancelled';
   const activeExpired=activeStatus==='expired';
 
@@ -73,7 +75,9 @@ export default function ClassroomWorkspace(){
   function begin(assignmentId:string){
     setResult(null);
     void action({action:'start',assignmentId},body=>{
-      const current:Attempt=body.attempt;receivedAt.current=performance.now();setAttempt(current);setDraftFailed(false);
+      const current:Attempt=body.attempt;receivedAt.current=performance.now();setAttempt(current);
+      if(attempt?.id===current.id)return; // preserve unsaved in-memory answers on clock refresh
+      setDraftFailed(false);
       try{
         const saved=JSON.parse(localStorage.getItem(draftKey(data!.actorId,current.id))||'null');
         setAnswers(saved?.version===current.version&&saved.answers&&typeof saved.answers==='object'?saved.answers:{});
@@ -133,6 +137,7 @@ export default function ClassroomWorkspace(){
           </fieldset>)}
           <div className="flex flex-wrap gap-2">
             <button disabled={busy||remaining===0||attempt.submitted||activeCancelled||activeExpired} className={button} onClick={submit}>Nộp bài giao</button>
+            {activeAssignment?.status==='in_progress'&&activeAssignment.attempt_deadline!==attempt.deadline&&<button disabled={busy} className="rounded-xl border px-4 py-2 text-sm" onClick={()=>begin(activeAssignment.id)}>Đồng bộ thời gian lượt thi</button>}
             <button className="rounded-xl border px-4 py-2 text-sm" onClick={download}>Tải bản nháp</button>
             <button className="rounded-xl border px-4 py-2 text-sm" onClick={()=>setAttempt(null)}>Về danh sách</button>
           </div>
@@ -148,6 +153,7 @@ export default function ClassroomWorkspace(){
               {a.cancelled_at&&<p className="text-sm font-semibold text-rose-700">Bài giao đã hủy</p>}
               {a.status==='not_open'&&<p className="text-sm font-semibold text-slate-600">Chưa đến giờ mở bài</p>}
               {a.status==='closed'&&<p className="text-sm font-semibold text-rose-700">Đã hết hạn giao đề</p>}
+              {!!a.extended_minutes&&<p className="text-xs font-semibold text-indigo-700">Đã gia hạn {a.extended_minutes} phút cho lượt này</p>}
               {a.status==='expired'&&<p className="text-sm font-semibold text-rose-700">Lượt thi đã hết hạn</p>}
               {a.status==='in_progress'&&a.attempt_deadline&&<p className="text-xs text-indigo-700">Hạn lượt đang làm: {display(a.attempt_deadline)}</p>}
               {a.submitted_at?<p className="text-sm text-emerald-700 font-semibold">{a.score===null?'Đã nộp. Điểm chưa được công bố.':'Đã nộp: '+a.score+'/'+a.total_score+' điểm'}</p>:
@@ -196,7 +202,18 @@ export default function ClassroomWorkspace(){
             </div>
             {gradebook?.id===a.id&&<div className="mt-2 rounded-xl border p-3 space-y-2"><div className="flex justify-between items-center"><h3 className="font-semibold">Sổ điểm bài giao</h3><button className="underline" onClick={()=>setGradebook(null)}>Đóng</button></div>
               {!gradebook.rows.length&&<p>Chưa có học sinh được giao.</p>}
-              <ul className="divide-y">{gradebook.rows.map(row=><li className="flex flex-wrap justify-between gap-2 py-2" key={row.user_id}><span className="break-words min-w-0">{row.full_name}</span><span>{row.submitted_at?row.score+'/'+row.total_score+' điểm':row.started_at?'Chưa nộp':'Chưa bắt đầu'}</span></li>)}</ul>
+              {gradebook.rows.some(row=>row.can_extend)&&!a.cancelled_at&&<label className="block text-sm">Số phút gia hạn (mỗi lượt một lần)<select aria-label="Số phút gia hạn" className={field} value={extensionMinutes} onChange={e=>setExtensionMinutes(Number(e.target.value))}>{[5,10,15,30,60,120].map(m=><option key={m} value={m}>{m} phút</option>)}</select></label>}
+              <ul className="divide-y">{gradebook.rows.map(row=><li className="py-2 space-y-1" key={row.user_id}>
+                <div className="flex flex-wrap justify-between gap-2"><span className="break-words min-w-0">{row.full_name}</span><span>{row.submitted_at?row.score+'/'+row.total_score+' điểm':row.started_at?'Chưa nộp':'Chưa bắt đầu'}</span></div>
+                {row.deadline&&<p className="text-xs text-slate-600">Hạn lượt: {display(row.deadline)}{row.extended_minutes?' · Đã gia hạn '+row.extended_minutes+' phút':''}</p>}
+                {row.can_extend&&!a.cancelled_at&&row.attempt_id&&<button disabled={busy} className="rounded-lg border px-3 py-2 font-semibold text-indigo-700" onClick={()=>{
+                  if(window.confirm('Gia hạn '+extensionMinutes+' phút cho '+row.full_name+'? Lượt hết hạn sẽ được mở lại từ giờ máy chủ. Mỗi lượt chỉ được gia hạn một lần.'))
+                    void action({action:'extend_attempt',assignmentId:a.id,attemptId:row.attempt_id,minutes:extensionMinutes},body=>{
+                      setGradebook(previous=>previous?.id===a.id?{...previous,rows:previous.rows.map(item=>item.attempt_id===row.attempt_id?{...item,deadline:body.deadline,extended_minutes:extensionMinutes,can_extend:false}:item)}:previous);
+                      setNotice('Đã gia hạn lượt thi. Học sinh có thể làm mới và tiếp tục.');
+                    });
+                }}>Gia hạn lượt thi</button>}
+              </li>)}</ul>
             </div>}
             </li>)}</ul>
         </section>}

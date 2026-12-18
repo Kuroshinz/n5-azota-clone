@@ -1,0 +1,10 @@
+# P0 — Kết quả và lịch sử bài nộp phải được xác nhận từ DB
+Base main `5fd3c0c`; PR #1 import vẫn draft, PR #2 đã merge. Không thay Prisma schema, secret, hay dữ liệu production.
+
+- Khi PostgreSQL cấu hình, đọc danh sách/chi tiết bài nộp không fallback memory khi DB lỗi hoặc đã xác nhận không tìm thấy. Khi production thiếu DB không trả kết quả rỗng giả. API list/detail/leaderboard trả 503 no-store với thông báo chung, không lộ lỗi nội bộ. 200 rỗng chỉ khi truy vấn thành công; 404 chỉ sau xác nhận miss.
+- Truy vấn lịch sử cá nhân và bài nộp của học sinh theo userId tại DB; người quản lý vẫn xem đủ danh sách đề. Không thay quy tắc công bố điểm/đáp án, nhận dạng bài nộp, grading hay ghi dữ liệu.
+- UI kết quả lỗi mạng/5xx có nút thử tải lại tại cùng URL; không hướng học sinh làm lại bài đã nộp. Lịch sử không hiện số 0 giả khi đang tải/lỗi. Bảng điểm teacher đã có retry từ đợt trước; hồi quy luồng đó.
+- Test RED 2 lỗi (query cross-user không scope; DB error bị chuyển 200 rỗng), GREEN 3 test mock. Full Vitest ban đầu 1 test cũ kỳ vọng production thiếu DB trả rỗng; cập nhật assertion đúng nghiệp vụ (vẫn kiểm tra không tạo grade trong memory sau khi bỏ giả lập production), sau đó pass 249/249, 13 opt-in skipped. TypeScript và production build pass. 13/13 PostgreSQL local kiểm thử version/lock/xóa/phiên mật khẩu (lần đầu fixture thiếu recovery table; sửa setup chỉ trên DB dùng một lần bằng SQL sẵn có).
+- Browser gate: dữ liệu PostgreSQL local thật; mô phỏng 503 tại browser để kiểm tra UI, test mock DB chứng minh server trả 503. Không giả định đã kiểm thử sự cố Vercel/DB production thật.
+- Chromium localhost 1280×800 & 390×844: 8/8 lượt pass (4 kịch bản × 2): học sinh chỉ lấy bài của mình, teacher đủ 2 bài, người ngoài 403; kết quả 503 -> retry cùng URL đúng điểm, bảng điểm & lịch sử lỗi -> phục hồi; hồi quy publication hidden/score/full, guest, version conflict và draft download, access bị thu hồi và mở lại, không tràn ngang ở trang đã kiểm. Đây là cải tiến không migration, đủ gate trước main.
+- Kế tiếp: tiếp tục kiểm tra độ tin cậy các luồng đọc khác; classroom QA riêng vẫn chờ migration được cho phép.

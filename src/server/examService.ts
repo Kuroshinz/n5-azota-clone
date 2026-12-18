@@ -358,17 +358,20 @@ export class ExamService {
             user: record.user,
           };
         }
-      } catch {}
+        return null; // A confirmed miss must not resurrect a cached submission.
+      } catch {
+        throw new Error('Cannot load submission');
+      }
     }
-
+    if (process.env.NODE_ENV === 'production') throw new Error('PostgreSQL is required to read submissions');
     return memorySubmissions.get(id) || null;
   }
 
-  public async getSubmissions(examId?: string): Promise<Submission[]> {
+  public async getSubmissions(examId?: string, userId?: string): Promise<Submission[]> {
     if (isDatabaseConfigured) {
       try {
         const records = await prisma.submission.findMany({
-          where: examId ? { examId } : undefined,
+          where: { ...(examId ? { examId } : {}), ...(userId ? { userId } : {}) },
           include: {
             user: {
               select: { id: true, fullName: true, phone: true, email: true },
@@ -407,14 +410,13 @@ export class ExamService {
             user: record.user,
           };
         });
-      } catch {}
+      } catch {
+        throw new Error('Cannot load submissions');
+      }
     }
-
-    const all = Array.from(memorySubmissions.values());
-    if (examId) {
-      return all.filter(s => s.examId === examId);
-    }
-    return all;
+    if (process.env.NODE_ENV === 'production') throw new Error('PostgreSQL is required to read submissions');
+    return Array.from(memorySubmissions.values()).filter(s =>
+      (!examId || s.examId === examId) && (!userId || s.userId === userId));
   }
 }
 

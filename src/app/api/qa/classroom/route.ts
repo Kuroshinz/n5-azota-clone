@@ -27,6 +27,10 @@ const failure=(error:unknown)=>{
     INVALID_EXAM:[409,'Đề nguồn chưa hợp lệ. Hãy kiểm tra câu hỏi và đáp án.'],
     ASSIGNMENT_CLOSED:[409,'Bài giao chưa mở hoặc đã hết hạn.'],
     ASSIGNMENT_CANCELLED:[409,'Bài giao đã được hủy. Bản nháp và bài đã nộp vẫn được giữ.'],
+    EXTENSION_ALREADY_GRANTED:[409,'Lượt thi này đã được gia hạn một lần.'],
+    ATTEMPT_ALREADY_SUBMITTED:[409,'Bài đã nộp không thể gia hạn.'],
+    EXTENSION_WINDOW_CLOSED:[409,'Đã quá 7 ngày kể từ hạn giao đề.'],
+    INVALID_EXTENSION:[400,'Thời gian gia hạn phải từ 5 đến 120 phút.'],
     ASSIGNMENT_EXPIRED:[409,'Lượt thi đã hết hạn. Bản nháp chưa bị xóa.'],
   };
   const message=known[code];return message?reply({success:false,code,error:message[1]},message[0]):reply({success:false,error:'Chưa thể xác nhận thao tác trên cơ sở dữ liệu QA.'},503);
@@ -67,6 +71,9 @@ export async function POST(req:NextRequest){
       case 'cancel_assignment':
         if(!id(body.assignmentId))return bad();
         await service.cancel(actorId,body.assignmentId);return reply({success:true});
+      case 'extend_attempt':
+        if(!id(body.assignmentId)||!id(body.attemptId)||!Number.isInteger(body.minutes)||body.minutes<5||body.minutes>120)return bad();
+        return reply({success:true,deadline:await service.extend(actorId,body.assignmentId,body.attemptId,body.minutes)});
       case 'gradebook':
         if(!id(body.assignmentId))return bad();
         return reply({success:true,rows:await service.gradebook(actorId,body.assignmentId)});
