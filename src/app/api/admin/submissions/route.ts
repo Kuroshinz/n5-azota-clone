@@ -1,3 +1,4 @@
+import { readStoredAnswers } from '@/server/submissionPayload';
 import { readProctoringReport } from '@/server/proctoringPayload';
 import { authErrorResponse } from '@/server/authErrors';
 import { submissionCode } from '@/utils/submissionCode';
@@ -41,9 +42,8 @@ export async function GET(req: NextRequest) {
         });
         if (!record) return NextResponse.json({ success: false, error: 'Bài làm không tồn tại' }, { status: 404 });
 
-        let answers: any = {};
+        const storedAnswers=readStoredAnswers(record.answersJson);
         const proctoringReport=readProctoringReport(record.proctoringReportJson);
-        try { answers = JSON.parse(record.answersJson); } catch {}
 
         let examQuestions: any = [];
         let examSettings: any = {};
@@ -60,7 +60,7 @@ export async function GET(req: NextRequest) {
             score: record.score,
             totalScore: record.totalScore,
             submittedAt: record.submittedAt.toISOString(),
-            answers,
+            ...storedAnswers,
             proctoringReport,
             user: record.user,
           },

@@ -96,7 +96,7 @@ export default function ExamResultPage() {
 
   // Evaluate each question for status and score breakdown
   const evaluatedQuestions = useMemo<EvaluatedQuestion[]>(() => {
-    if (!exam || !submission || policy !== 'score_and_answers') return [];
+    if (!exam || !submission || submission.answersUnavailable || policy !== 'score_and_answers') return [];
 
     return exam.questions.map((q, idx) => {
       const studentAns = submission.answers?.[q.id];
@@ -403,8 +403,9 @@ export default function ExamResultPage() {
                 )}
               </div>
 
+              {policy==='score_and_answers' && submission.answersUnavailable && <div role="alert" className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">Chưa đọc được dữ liệu câu trả lời đã lưu. Điểm đã ghi nhận không thay đổi. Hãy liên hệ giáo viên để kiểm tra.</div>}
               {/* 3 Metric Pills: Correct, Wrong, Unanswered */}
-              {policy === 'score_and_answers' && (
+              {policy === 'score_and_answers' && !submission.answersUnavailable && (
                 <div className="grid grid-cols-3 gap-3 pt-2">
                   <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 p-3 text-center transition hover:bg-emerald-50">
                     <div className="text-[11px] font-bold uppercase tracking-wider text-emerald-700 flex items-center justify-center gap-1">
@@ -507,7 +508,7 @@ export default function ExamResultPage() {
         )}
 
         {/* FULL QUESTIONS REVIEW WITH CLASSIFICATION TABS */}
-        {policy === 'score_and_answers' && (
+        {policy === 'score_and_answers' && !submission.answersUnavailable && (
           <div className="grid grid-cols-1 gap-6 lg:grid-cols-4">
             {/* Left 3 Cols: Filter tabs + Question cards */}
             <div className="space-y-4 lg:col-span-3">

@@ -2788,6 +2788,7 @@ export default function AdminDashboardPage() {
                     </div>
                   </div>
 
+                  {selectedSubDetail.submission?.answersUnavailable && <p role="alert" className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">Chưa đọc được dữ liệu câu trả lời đã lưu. Điểm đã ghi nhận không thay đổi.</p>}
                   {/* Proctoring Timeline */}
                   <div className="p-4 rounded-xl border border-gray-200 bg-white space-y-3">
                     <h4 className="text-xs font-bold uppercase tracking-wider text-gray-700 flex items-center justify-between">

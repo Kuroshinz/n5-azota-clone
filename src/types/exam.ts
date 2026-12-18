@@ -92,6 +92,8 @@ export interface Submission {
   studentName: string;
   studentPhone?: string | null;
   answers: Record<number, StudentAnswerValue>;
+  /** Historic stored answers could not be decoded; recorded score is unchanged. */
+  answersUnavailable?: boolean;
   score: number;
   totalScore: number;
   submittedAt: string;

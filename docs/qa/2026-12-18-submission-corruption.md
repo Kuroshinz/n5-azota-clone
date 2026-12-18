@@ -1,0 +1,4 @@
+# P0 — Phân biệt bài trống và lỗi dữ liệu câu trả lời đã lưu
+- Từ main `9ee3ca8`. Đọc answersJson không hợp lệ trả marker answersUnavailable thay vì diễn giải nhầm bài bỏ trống. Không ghi/sửa lịch sử hoặc tính lại điểm; retry cùng ID trả đúng điểm đã ghi nhận. Dữ liệu cũ hợp lệ không áp giới hạn kích thước client mới. Student chỉ thấy marker nếu chính sách cho xem đáp án; ẩn thống kê câu đúng/sai/chưa làm và luyện lại khi không đọc được đáp án. Teacher/admin thấy cảnh báo nhưng điểm gốc vẫn giữ.
+- Không cung cấp khôi phục tự động; người có quyền cần kiểm tra bản sao và tình trạng dữ liệu riêng. Không schema/migration/cấu hình DB.
+- RED/GREEN unit 2 tests, test payload hồi quy, TypeScript pass. Gate full Vitest, build, PostgreSQL và localhost Chromium desktop/mobile đang chạy. Giữ branch QA khi chưa đủ gate.

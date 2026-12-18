@@ -492,6 +492,7 @@ export default function TeacherSubmissionsPage() {
                               <span className="font-bold text-xs text-gray-900 truncate">
                                 {sub.studentName} · {submissionCode(sub.id)}
                               </span>
+                              {sub.answersUnavailable && <span className="text-[10px] text-amber-700" title="Chưa đọc được câu trả lời đã lưu">Lỗi dữ liệu</span>}
                               {report?.telemetryIncomplete && <span className="text-[10px] text-amber-700" title="Nhật ký giám sát không đầy đủ">Thiếu nhật ký</span>}
                               {isViolation && (
                                 <span className="inline-flex items-center gap-0.5 rounded-sm bg-rose-100 px-1 py-0.2 text-[9px] font-bold text-rose-700" title={`Vi phạm giám sát: ${violationCount} lần`}>
@@ -609,8 +610,9 @@ export default function TeacherSubmissionsPage() {
                       Chi tiết đáp án thí sinh đã chọn ({exam?.questions?.length || 0} câu)
                     </h3>
 
+                    {selectedSub.answersUnavailable && <p role="alert" className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">Chưa đọc được dữ liệu câu trả lời đã lưu. Điểm đã ghi nhận không thay đổi.</p>}
                     <div className="space-y-3 max-h-[500px] overflow-y-auto pr-2">
-                      {exam?.questions?.map((q, idx) => {
+                      {!selectedSub.answersUnavailable && exam?.questions?.map((q, idx) => {
                         const studentAns = selectedSub.answers?.[q.id];
                         const hasAns = studentAns !== undefined && studentAns !== null && studentAns !== '';
 
