@@ -1,3 +1,4 @@
+import { readProctoringReport } from '@/server/proctoringPayload';
 import { authErrorResponse } from '@/server/authErrors';
 import { submissionCode } from '@/utils/submissionCode';
 import { visibleSettings } from '@/server/examPin';
@@ -41,9 +42,8 @@ export async function GET(req: NextRequest) {
         if (!record) return NextResponse.json({ success: false, error: 'Bài làm không tồn tại' }, { status: 404 });
 
         let answers: any = {};
-        let proctoringReport: any = { outScreenCount: 0, fullscreenExitCount: 0, events: [] };
+        const proctoringReport=readProctoringReport(record.proctoringReportJson);
         try { answers = JSON.parse(record.answersJson); } catch {}
-        try { proctoringReport = JSON.parse(record.proctoringReportJson); } catch {}
 
         let examQuestions: any = [];
         let examSettings: any = {};
@@ -104,10 +104,7 @@ export async function GET(req: NextRequest) {
       });
 
       const submissions = records.map(s => {
-        let proctoringReport: any = { outScreenCount: 0, fullscreenExitCount: 0, events: [] };
-        try {
-          proctoringReport = JSON.parse(s.proctoringReportJson);
-        } catch {}
+        const proctoringReport=readProctoringReport(s.proctoringReportJson);
 
         const hasViolation = (proctoringReport.outScreenCount || 0) > 0 || (proctoringReport.fullscreenExitCount || 0) > 0;
 

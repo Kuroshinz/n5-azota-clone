@@ -817,7 +817,7 @@ export default function AdminDashboardPage() {
       s.totalScore,
       s.proctoringReport?.outScreenCount || 0,
       s.proctoringReport?.fullscreenExitCount || 0,
-      s.hasViolation ? 'CÓ VI PHẠM' : 'Bình thường',
+      s.proctoringReport?.telemetryIncomplete ? 'Thiếu nhật ký' : s.hasViolation ? 'Có cảnh báo' : 'Không có cảnh báo',
       `"${new Date(s.submittedAt).toLocaleString('vi-VN')}"`
     ]);
 
@@ -2023,7 +2023,7 @@ export default function AdminDashboardPage() {
                         </span>
                       </td>
                       <td className="px-4 py-3">
-                        {s.hasViolation ? (
+                        {s.proctoringReport?.telemetryIncomplete ? <span className="text-xs font-semibold text-amber-700">Thiếu nhật ký</span> : s.hasViolation ? (
                           <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-bold bg-rose-100 text-rose-800 border border-rose-200">
                             <ShieldAlert className="w-3.5 h-3.5 text-rose-600" />
                             Rời màn hình {s.proctoringReport?.outScreenCount} lần
@@ -2031,7 +2031,7 @@ export default function AdminDashboardPage() {
                         ) : (
                           <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-100">
                             <CheckCircle2 className="w-3.5 h-3.5" />
-                            Hợp lệ
+                            Không có cảnh báo
                           </span>
                         )}
                       </td>
@@ -2123,7 +2123,7 @@ export default function AdminDashboardPage() {
 
                   <div className="flex items-center justify-between gap-2 pt-1">
                     <div>
-                      {s.hasViolation ? (
+                      {s.proctoringReport?.telemetryIncomplete ? <span className="text-xs font-semibold text-amber-700">Thiếu nhật ký</span> : s.hasViolation ? (
                         <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-bold bg-rose-100 text-rose-800 border border-rose-200">
                           <ShieldAlert className="w-3.5 h-3.5 text-rose-600 shrink-0" />
                           <span>Rời {s.proctoringReport?.outScreenCount} lần</span>
@@ -2131,7 +2131,7 @@ export default function AdminDashboardPage() {
                       ) : (
                         <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-100">
                           <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
-                          <span>Hợp lệ</span>
+                          <span>Không có cảnh báo</span>
                         </span>
                       )}
                     </div>
@@ -2800,6 +2800,7 @@ export default function AdminDashboardPage() {
                       </span>
                     </h4>
 
+                    {selectedSubDetail.submission?.proctoringReport?.telemetryIncomplete && <p className="text-xs text-amber-700">Nhật ký giám sát không đầy đủ; điểm và bài làm vẫn được giữ.</p>}
                     {selectedSubDetail.submission?.proctoringReport?.events?.length > 0 ? (
                       <div className="space-y-2 pt-1 max-h-48 overflow-y-auto">
                         {selectedSubDetail.submission.proctoringReport.events.map((evt: any, i: number) => (
@@ -2814,7 +2815,7 @@ export default function AdminDashboardPage() {
                     ) : (
                       <p className="text-xs text-emerald-600 font-semibold flex items-center gap-1.5">
                         <CheckCircle2 className="w-4 h-4" />
-                        Không phát hiện hành vi gian lận rời màn hình nào trong phiên thi.
+                        {selectedSubDetail.submission?.proctoringReport?.telemetryIncomplete ? 'Không có nhật ký sự kiện đầy đủ.' : 'Không có cảnh báo trong nhật ký do thiết bị gửi.'}
                       </p>
                     )}
                   </div>

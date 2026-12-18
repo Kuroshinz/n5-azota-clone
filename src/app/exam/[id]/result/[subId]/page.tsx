@@ -388,7 +388,9 @@ export default function ExamResultPage() {
                 </div>
 
                 {/* Proctoring summary badge */}
-                {submission.proctoringReport?.outScreenCount > 0 ? (
+                {submission.proctoringReport?.telemetryIncomplete ? (
+                  <div className="flex items-center gap-1.5 rounded-xl bg-amber-50 px-3 py-1.5 text-xs font-semibold text-amber-700 border border-amber-200"><ShieldAlert className="h-4 w-4" /><span>Nhật ký giám sát không đầy đủ</span></div>
+                ) : submission.proctoringReport?.outScreenCount > 0 ? (
                   <div className="flex items-center gap-1.5 rounded-xl bg-amber-50 px-3 py-1.5 text-xs font-semibold text-amber-700 border border-amber-200">
                     <ShieldAlert className="h-4 w-4" />
                     <span>{submission.proctoringReport.outScreenCount} lần rời màn hình</span>
@@ -396,7 +398,7 @@ export default function ExamResultPage() {
                 ) : (
                   <div className="flex items-center gap-1.5 rounded-xl bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-700 border border-emerald-200">
                     <Shield className="h-4 w-4" />
-                    <span>Không phát hiện vi phạm</span>
+                    <span>Không có cảnh báo từ thiết bị</span>
                   </div>
                 )}
               </div>

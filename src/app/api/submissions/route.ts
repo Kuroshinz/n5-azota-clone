@@ -1,3 +1,4 @@
+import { normalizeProctoringReport } from '@/server/proctoringPayload';
 import { isObject,validAttemptId,validAnswerMap,validGuestLabel } from '@/server/submissionPayload';
 import { authErrorResponse } from '@/server/authErrors';
 import { ExamScheduleConflict } from '@/server/examAttempt';
@@ -95,7 +96,7 @@ export async function POST(request: NextRequest) {
         score,
         totalScore,
         submittedAt: new Date().toISOString(),
-        proctoringReport: body.proctoringReport || { tabSwitchCount: 0, fullScreenExitCount: 0, violations: [] },
+        proctoringReport: normalizeProctoringReport(body.proctoringReport),
         isPreview: true,
       };
       return NextResponse.json({ success: true, submission: previewSub }, {headers:{'Cache-Control':'private, no-store'}});

@@ -16,4 +16,6 @@ export interface ProctoringReport {
   fullscreenExitCount: number;
   totalOutDurationSeconds: number;
   events: ProctoringEvent[];
+  /** Some client-supplied telemetry was missing, malformed or truncated. */
+  telemetryIncomplete?: boolean;
 }

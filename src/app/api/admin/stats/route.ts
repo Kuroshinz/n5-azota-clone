@@ -1,3 +1,4 @@
+import { readProctoringReport } from '@/server/proctoringPayload';
 import { authErrorResponse } from '@/server/authErrors';
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma, isDatabaseConfigured } from '@/server/prisma';
@@ -60,7 +61,7 @@ export async function GET(req: NextRequest) {
 
     const violationCount = reports.filter(({ proctoringReportJson }) => {
       try {
-        const report = JSON.parse(proctoringReportJson);
+        const report = readProctoringReport(proctoringReportJson);
         return report?.outScreenCount > 0 || report?.fullscreenExitCount > 0;
       } catch {
         return false;
