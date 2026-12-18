@@ -197,6 +197,7 @@ function ExamSession() {
   const [previewResult, setPreviewResult] = useState<Submission | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState(false);
+  const [payloadError,setPayloadError]=useState<string|null>(null);
   const pendingAttempt = useRef<string | null>(null);
   const submitInFlight = useRef(false);
   const [isAutoSubmitting, setIsAutoSubmitting] = useState(false);
@@ -527,6 +528,7 @@ function ExamSession() {
     submitInFlight.current = true;
     setIsSubmitting(true);
     setSubmitError(false);
+    setPayloadError(null);
     try {
       const finalReport = getReport();
       if (forced) {
@@ -555,6 +557,7 @@ function ExamSession() {
       const data = await response.json();
       const submission: Submission | undefined = data.submission;
       if (!response.ok || !data.success || !submission?.id) {
+        if(data.code==='INVALID_SUBMISSION_PAYLOAD')setPayloadError(data.error||'Dữ liệu bài nộp không hợp lệ. Hãy tải bản nháp.');
         if (data.code === 'EXAM_VERSION_CHANGED') { setVersionConflict(true); timeoutSent.current = true; }
         if(['EXAM_NOT_STARTED','EXAM_ENDED','EXAM_ATTEMPT_EXPIRED','EXAM_ATTEMPT_INVALID','EXAM_ACCESS_CHANGED','AUTH_SESSION_INVALID'].includes(data.code)){setDeadlineConflict(data.error||'Đã hết thời gian làm bài.');timeoutSent.current=true;}
         setSubmitError(true);
@@ -880,8 +883,8 @@ function ExamSession() {
     <div className="zenox-workspace min-h-screen pb-16">
       {submitError && (
         <div role="alert" className="fixed inset-x-3 top-3 z-[70] mx-auto flex max-w-xl flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950 shadow-md">
-          <p>{versionConflict ? 'Phiên bản đề đã thay đổi. Bài chưa được nộp; hãy tải bản nháp và liên hệ giáo viên.' : deadlineConflict || 'Máy chủ chưa xác nhận nộp bài. Câu trả lời đang được giữ.'}</p>
-          {versionConflict || deadlineConflict ? (
+          <p>{versionConflict ? 'Phiên bản đề đã thay đổi. Bài chưa được nộp; hãy tải bản nháp và liên hệ giáo viên.' : deadlineConflict || payloadError || 'Máy chủ chưa xác nhận nộp bài. Câu trả lời đang được giữ.'}</p>
+          {versionConflict || deadlineConflict || payloadError ? (
             <button type="button" onClick={downloadDraft} className="zenox-primary rounded-lg px-3 py-2 font-semibold">Tải bản nháp</button>
           ) : (
             <button type="button" onClick={() => handleSubmitExam(isAutoSubmitting)} className="zenox-primary rounded-lg px-3 py-2 font-semibold">Thử nộp lại</button>

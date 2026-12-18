@@ -1,3 +1,4 @@
+import { isObject,validAttemptId,validAnswerMap,validGuestLabel } from '@/server/submissionPayload';
 import { authErrorResponse } from '@/server/authErrors';
 import { ExamScheduleConflict } from '@/server/examAttempt';
 import { ExamVersionChanged, examVersion } from '@/server/examVersion';
@@ -49,11 +50,15 @@ export async function POST(request: NextRequest) {
   const receivedAt=Date.now();
   try {
     const currentUser = await getAuthUser(request, { rejectInvalid: true });
-    const body = await request.json();
-
-    if (!body.examId) {
-      return NextResponse.json({ success: false, error: 'Mã đề thi không hợp lệ' }, { status: 400 });
-    }
+    const raw = await request.json().catch(()=>null);
+    const body:any=raw;
+    const invalid=(message:string)=>NextResponse.json({success:false,code:'INVALID_SUBMISSION_PAYLOAD',error:message},{status:400,headers:privateResultHeaders});
+    if(!isObject(raw)||typeof body.examId!=='string'||!body.examId.trim()||body.examId.length>512)return invalid('Mã đề hoặc dữ liệu bài nộp không hợp lệ.');
+    if(body.attemptId!==undefined&&!validAttemptId(body.attemptId))return invalid('Mã lượt thi không hợp lệ. Hãy giữ bản nháp.');
+    if(body.answers!==undefined&&!validAnswerMap(body.answers))return invalid('Dữ liệu câu trả lời không hợp lệ. Bản nháp chưa bị xóa.');
+    if(!currentUser&&(!validGuestLabel(body.studentName)||!validGuestLabel(body.studentPhone)))return invalid('Họ tên hoặc thông tin lớp/số điện thoại không hợp lệ.');
+    const answers=body.answers===undefined?{}:body.answers as Record<number,import('@/types/exam').StudentAnswerValue>;
+    // Other fields are checked below at their respective authorization boundaries.
 
     if (body.isPreview !== undefined && typeof body.isPreview !== 'boolean') {
       return NextResponse.json({success:false,error:'Chế độ làm bài không hợp lệ.'},{status:400});
@@ -79,14 +84,14 @@ export async function POST(request: NextRequest) {
     if (body.isPreview) {
       if (version !== examVersion(paper)) throw new ExamVersionChanged();
       const { calculateScore } = await import('@/storage/examStorage');
-      const { score, totalScore } = calculateScore(paper, body.answers || {});
+      const { score, totalScore } = calculateScore(paper, answers);
       const previewSub = {
         id: `preview-${Date.now()}`,
         examId: body.examId,
         userId: currentUser ? currentUser.userId : null,
         studentName: currentUser ? `${currentUser.fullName} (Giáo viên làm thử)` : 'Giáo viên (Làm thử)',
         studentPhone: null,
-        answers: body.answers || {},
+        answers,
         score,
         totalScore,
         submittedAt: new Date().toISOString(),
@@ -98,10 +103,9 @@ export async function POST(request: NextRequest) {
 
     // Accept submission from logged in user or guest student
     const studentName = (currentUser ? currentUser.fullName : (body.studentName && body.studentName.trim())) || 'Học sinh';
-    const studentPhone = body.studentPhone || null;
+    const studentPhone = currentUser ? currentUser.phone || null : (body.studentPhone?.trim() || null);
     const userId = currentUser?.userId ?? null;
-    const attemptId = typeof body.attemptId === 'string' && /^[a-f0-9-]{36}$/i.test(body.attemptId)
-      ? body.attemptId : undefined;
+    const attemptId = body.attemptId as string|undefined;
 
     const submission = await examService.submitExam({
       examId: body.examId,
@@ -111,7 +115,7 @@ export async function POST(request: NextRequest) {
       userId,
       studentName,
       studentPhone,
-      answers: body.answers,
+      answers,
       proctoringReport: body.proctoringReport,
     }, { durable: true, receivedAt, access:{manager:Boolean(currentUser&&isAdminOrOwner(currentUser)),ticket:body.ticket} });
     return NextResponse.json({ success: true, submission: studentResult(submission, await examService.getExam(body.examId), currentUser) }, { headers: privateResultHeaders });

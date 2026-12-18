@@ -1,3 +1,4 @@
+import { validAttemptId } from '@/server/submissionPayload';
 import { authErrorResponse } from '@/server/authErrors';
 import { NextRequest, NextResponse } from 'next/server';
 import { getAuthUser, isAdminOrOwner } from '@/server/authService';
@@ -10,7 +11,7 @@ export async function POST(req:NextRequest,{params}:{params:{id:string}}) {
   const reply=(body:object,status=200)=>NextResponse.json(body,{status,headers:{'Cache-Control':'private, no-store'}});
   try {
     const body=await req.json();
-    if(!body||typeof body.attemptId!=='string'||! /^[a-f0-9-]{36}$/i.test(body.attemptId)||typeof body.examVersion!=='string'||! /^[a-f0-9]{64}$/.test(body.examVersion))return reply({success:false,error:'Lượt thi không hợp lệ.'},400);
+    if(!body||!validAttemptId(body.attemptId)||typeof body.examVersion!=='string'||! /^[a-f0-9]{64}$/.test(body.examVersion))return reply({success:false,error:'Lượt thi không hợp lệ.'},400);
     const exam=await examService.getExam(params.id);
     if(!exam)return reply({success:false,error:'Không tìm thấy đề thi.'},404);
     const viewer=await getAuthUser(req, { rejectInvalid: true });
