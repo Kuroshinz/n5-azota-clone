@@ -1,0 +1,69 @@
+// Local disposable PostgreSQL only. No real classes or identities.
+const { chromium }=require(process.env.PLAYWRIGHT_MODULE||'playwright');
+const assert=require('node:assert/strict');
+const base='http://127.0.0.1:'+Number(process.env.QA_PORT||3107);
+const route='/api/qa/classroom';
+(async()=>{
+ const browser=await chromium.launch({headless:true,executablePath:process.env.QA_CHROMIUM_PATH||undefined,args:['--no-sandbox']});
+ try{
+  for(const viewport of [{width:1280,height:800},{width:390,height:844}]){
+   const contexts=await Promise.all(Array.from({length:3},()=>browser.newContext({viewport,timezoneId:'Asia/Ho_Chi_Minh'})));
+   const [teacher,student,outsider]=contexts;
+   const tag=String(viewport.width).padStart(5,'0');
+   const phone='09812'+tag;
+   async function register(ctx,p,name){
+    const r=await ctx.request.post(base+'/api/auth/register',{data:{phone:p,fullName:name,password:'LocalFake-123456'}});
+    assert.equal(r.status(),200,await r.text());return (await r.json()).user;
+   }
+   await register(teacher,'09811'+tag,'QA Class Teacher');
+   await register(student,phone,'QA Class Student');
+   await register(outsider,'09813'+tag,'QA Outsider');
+   const id='qa-classroom-ui-'+tag;
+   const question={id:1,type:'multiple_choice',rawText:'QA',content:'Câu hỏi giao đề QA?',score:10,options:[{key:'A',content:'Chọn A'},{key:'B',content:'Chọn B'}],correctAnswer:'A'};
+   const exam={id,title:id,durationMinutes:20,totalQuestions:1,isPublic:false,createdAt:new Date().toISOString(),questions:[question]};
+   let r=await teacher.request.post(base+'/api/exams',{data:{publish:true,exam}});assert.equal(r.status(),200,await r.text());
+   const t=await teacher.newPage(),s=await student.newPage(),o=await outsider.newPage();
+   await Promise.all([t,s,o].map(page=>page.goto(base+'/qa/classroom')));
+   await t.getByLabel('Tên lớp',{exact:true}).fill('QA Lớp '+tag);
+   const wait=(page,action)=>page.waitForResponse(res=>res.url().endsWith(route)&&res.request().method()==='POST'&&res.request().postDataJSON().action===action);
+   let pending=wait(t,'create_class');await t.getByRole('button',{name:'Tạo lớp',exact:true}).click();
+   r=await pending;assert.equal(r.status(),200,await r.text());const classId=(await r.json()).id;
+   await t.getByText('Đã tạo lớp.',{exact:true}).waitFor();
+   await t.getByLabel('Số điện thoại học sinh').fill(phone);
+   pending=wait(t,'enroll');await t.getByRole('button',{name:'Thêm học sinh'}).click();
+   r=await pending;assert.equal(r.status(),200,await r.text());await t.getByText('Đã thêm học sinh.',{exact:true}).waitFor();
+   await t.getByLabel('Đề của tôi').selectOption(id);
+   pending=wait(t,'assign');await t.getByRole('button',{name:'Giao đề',exact:true}).click();
+   r=await pending;assert.equal(r.status(),200,await r.text());const assignmentId=(await r.json()).id;
+   await t.getByText('Đã giao đề và lưu phiên bản cố định.',{exact:true}).waitFor();
+   assert.ok(await t.getByText('0/1 đã nộp',{exact:false}).isVisible());
+   await s.reload();await s.getByRole('button',{name:'Bắt đầu bài giao'}).waitFor();
+   await o.reload();await o.getByText('Chưa có bài được giao.',{exact:true}).waitFor();
+   r=await outsider.request.post(base+route,{data:{action:'start',assignmentId}});assert.equal(r.status(),403);
+   pending=wait(s,'start');await s.getByRole('button',{name:'Bắt đầu bài giao'}).click();
+   r=await pending;assert.equal(r.status(),200,await r.text());const first=(await r.json()).attempt;
+   assert.equal(first.questions[0].correctAnswer,undefined);
+   await s.getByRole('radio',{name:'A. Chọn A'}).check();
+   await s.reload();await s.getByRole('button',{name:'Tiếp tục làm bài'}).waitFor();
+   pending=wait(s,'start');await s.getByRole('button',{name:'Tiếp tục làm bài'}).click();
+   r=await pending;const resumed=(await r.json()).attempt;
+   assert.equal(resumed.id,first.id);assert.equal(resumed.deadline,first.deadline);
+   await s.getByRole('radio',{name:'A. Chọn A'}).waitFor();assert.ok(await s.getByRole('radio',{name:'A. Chọn A'}).isChecked());
+   // Membership is a frozen roster for prior assignments.
+   pending=wait(t,'remove_member');await t.getByRole('button',{name:'Bỏ khỏi lớp'}).click();
+   r=await pending;assert.equal(r.status(),200,await r.text());await t.getByText('Đã bỏ khỏi lớp; bài đã giao trước đó vẫn được giữ.',{exact:true}).waitFor();
+   const current=(await (await teacher.request.get(base+'/api/exams/'+id)).json()).exam;
+   r=await teacher.request.put(base+'/api/exams/'+id,{data:{questions:[{...question,correctAnswer:'B'}],editRevision:current.editRevision}});assert.equal(r.status(),200,await r.text());
+   pending=wait(s,'submit');await s.getByRole('button',{name:'Nộp bài giao'}).click();
+   r=await pending;assert.equal(r.status(),200,await r.text());assert.deepEqual((await r.json()).result,{score:10,totalScore:10});
+   await s.getByText('Đã nộp bài: 10/10 điểm',{exact:true}).waitFor();
+   await s.reload();await s.getByText('Đã nộp: 10/10 điểm',{exact:true}).waitFor();
+   await t.reload();await t.getByText('1/1 đã nộp',{exact:false}).waitFor();
+   for(const page of [t,s,o]){
+    const dims=await page.evaluate(()=>[document.documentElement.scrollWidth,innerWidth]);assert.ok(dims[0]<=dims[1]+1,'Class page overflow '+dims);
+   }
+   console.log('PASS',viewport,'teacher class enrollment/assignment, outsider denied, durable attempt/draft reload, frozen roster and key, score retained');
+   await Promise.all(contexts.map(c=>c.close()));
+  }
+ }finally{await browser.close();}
+})().catch(e=>{console.error(e);process.exitCode=1});

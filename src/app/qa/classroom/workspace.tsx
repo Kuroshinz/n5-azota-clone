@@ -1,0 +1,163 @@
+'use client';
+import { useEffect,useState } from 'react';
+import { Navbar } from '@/components/Navbar';
+import { fromLocalDateTime,toLocalDateTime } from '@/utils/examSettings';
+import type { StudentAnswerValue } from '@/types/exam';
+
+type ClassRow={id:string;name:string};
+type Member={class_id:string;user_id:string;full_name:string;phone:string};
+type ExamRow={id:string;title:string};
+type Assignment={id:string;class_id:string;class_name:string;title:string;opens_at:string;closes_at:string;duration_minutes:number;attempt_id?:string|null;submitted_at?:string|null;score?:number|null;total_score?:number|null;assigned_count?:number;submitted_count?:number};
+type Workspace={actorId:string;classes:ClassRow[];members:Member[];exams:ExamRow[];owned:Assignment[];assigned:Assignment[]};
+type Question={id:number;type?:string;content:string;score:number;options:{key:string;content:string}[];subItems?:{key:'a'|'b'|'c'|'d';content:string}[]};
+type Attempt={id:string;deadline:string;version:string;submitted:boolean;questions:Question[]};
+type Answers=Record<number,StudentAnswerValue>;
+const field='w-full min-w-0 rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm';
+const button='rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 px-4 py-2 text-sm font-semibold text-white';
+const panel='min-w-0 rounded-2xl border border-slate-200 bg-white p-4 sm:p-5 space-y-3 shadow-sm';
+const api='/api/qa/classroom';
+const display=(v:string)=>new Date(v).toLocaleString('vi-VN',{dateStyle:'short',timeStyle:'short'});
+const draftKey=(actor:string,attempt:string)=>'zenox:qa-classroom:'+actor+':'+attempt;
+
+export default function ClassroomWorkspace(){
+  const [data,setData]=useState<Workspace|null>(null),[selected,setSelected]=useState('');
+  const [name,setName]=useState(''),[phone,setPhone]=useState(''),[examId,setExamId]=useState('');
+  const [opens,setOpens]=useState(''),[closes,setCloses]=useState('');
+  const [busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState('');
+  const [attempt,setAttempt]=useState<Attempt|null>(null),[answers,setAnswers]=useState<Answers>({});
+  const [remaining,setRemaining]=useState(0),[result,setResult]=useState<{score:number;totalScore:number}|null>(null);
+  const [draftFailed,setDraftFailed]=useState(false);
+
+  async function refresh(){
+    const r=await fetch(api,{cache:'no-store'});const body=await r.json();
+    if(!r.ok||!body.success)throw new Error(body.error||'Không tải được lớp.');
+    setData(body);setSelected(last=>body.classes.some((c:ClassRow)=>c.id===last)?last:body.classes[0]?.id||'');
+    setExamId(last=>body.exams.some((e:ExamRow)=>e.id===last)?last:body.exams[0]?.id||'');
+  }
+  useEffect(()=>{
+    setOpens(toLocalDateTime(new Date(Date.now()-60000).toISOString()));
+    setCloses(toLocalDateTime(new Date(Date.now()+3600000).toISOString()));
+    refresh().catch(e=>setError(e.message));
+  },[]);
+  useEffect(()=>{
+    if(!attempt)return;
+    const tick=()=>setRemaining(Math.max(0,Math.ceil((Date.parse(attempt.deadline)-Date.now())/1000)));
+    tick();const timer=setInterval(tick,1000);return()=>clearInterval(timer);
+  },[attempt]);
+
+  async function action(payload:object,after?:(body:any)=>void|Promise<void>){
+    if(busy)return;setBusy(true);setError('');setNotice('');
+    try{
+      const r=await fetch(api,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});
+      const body=await r.json();if(!r.ok||!body.success)throw new Error(body.error||'Thao tác thất bại.');
+      await after?.(body);
+    }catch(e){setError(e instanceof Error?e.message:'Không kết nối được máy chủ.');}
+    finally{setBusy(false);}
+  }
+  function changed(qid:number,value:StudentAnswerValue){
+    if(!attempt||!data)return;
+    const next={...answers,[qid]:value};setAnswers(next);
+    try{localStorage.setItem(draftKey(data.actorId,attempt.id),JSON.stringify({version:attempt.version,answers:next}));setDraftFailed(false);}
+    catch{setDraftFailed(true);}
+  }
+  function begin(assignmentId:string){
+    setResult(null);
+    void action({action:'start',assignmentId},body=>{
+      const current:Attempt=body.attempt;setAttempt(current);setDraftFailed(false);
+      try{
+        const saved=JSON.parse(localStorage.getItem(draftKey(data!.actorId,current.id))||'null');
+        setAnswers(saved?.version===current.version&&saved.answers&&typeof saved.answers==='object'?saved.answers:{});
+      }catch{setAnswers({});setDraftFailed(true);}
+    });
+  }
+  function submit(){
+    if(!attempt||!data)return;
+    void action({action:'submit',attemptId:attempt.id,answers},async body=>{
+      setResult(body.result);setAttempt(null);
+      try{localStorage.removeItem(draftKey(data.actorId,attempt.id));}catch{}
+      await refresh();
+    });
+  }
+  function download(){
+    if(!attempt||!data)return;
+    const url=URL.createObjectURL(new Blob([JSON.stringify({attemptId:attempt.id,version:attempt.version,answers},null,2)],{type:'application/json'}));
+    const link=document.createElement('a');link.href=url;link.download='zenox-draft-'+attempt.id+'.json';link.click();URL.revokeObjectURL(url);
+  }
+  return <div className="zenox-workspace min-w-0 min-h-screen pb-24">
+    <Navbar/>
+    <main className="mx-auto max-w-6xl space-y-4 px-3 sm:px-6 py-5">
+      <header><h1 className="text-2xl font-bold text-slate-900">Lớp học &amp; giao đề</h1>
+        <p className="text-sm text-amber-800 mt-1">Bản thử nghiệm localhost — không dùng cho lớp thật.</p></header>
+      {error&&<div role="alert" className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm text-rose-900 break-words">{error}</div>}
+      {notice&&<div role="status" className="rounded-xl bg-emerald-50 p-3 text-sm text-emerald-800">{notice}</div>}
+      {!data?<button className={button} onClick={()=>refresh().catch(e=>setError(e.message))}>Tải lại dữ liệu</button>:<>
+        {attempt&&<section className={panel}>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="text-lg font-bold">Lượt thi đang làm</h2>
+            <p className="font-mono font-bold text-indigo-700">Còn {Math.floor(remaining/60)}:{String(remaining%60).padStart(2,'0')}</p>
+          </div>
+          <p className="text-xs text-slate-600">Hạn nộp: {display(attempt.deadline)}</p>
+          {draftFailed&&<p role="alert" className="text-sm text-amber-800">Không lưu được bản nháp trên thiết bị. Hãy tải bản nháp.</p>}
+          {attempt.questions.map((q,index)=><fieldset key={q.id} className="min-w-0 rounded-xl border p-3 space-y-2">
+            <legend className="font-semibold text-sm px-1">Câu {index+1} ({q.score} điểm)</legend>
+            <p className="break-words whitespace-pre-wrap">{q.content}</p>
+            {q.type==='short_answer'?<input className={field} aria-label={'Trả lời câu '+(index+1)} value={typeof answers[q.id]==='string'?answers[q.id] as string:''} onChange={e=>changed(q.id,e.target.value)}/>:
+             q.type==='true_false'?(q.subItems||[]).map(sub=>{
+               const previous=typeof answers[q.id]==='object'?answers[q.id] as Record<'a'|'b'|'c'|'d',boolean>:undefined;
+               return <div key={sub.key} className="space-y-1"><p className="break-words">{sub.key}. {sub.content}</p><div className="flex gap-2">
+                {[true,false].map(val=><button type="button" key={String(val)} aria-pressed={previous?.[sub.key]===val} className={'rounded-lg border px-3 py-1.5 '+(previous?.[sub.key]===val?'bg-indigo-100 border-indigo-500':'')} onClick={()=>changed(q.id,{...previous,[sub.key]:val} as StudentAnswerValue)}>{val?'Đúng':'Sai'}</button>)}</div></div>;
+             }):
+             q.options.map(opt=><label key={opt.key} className="flex min-w-0 gap-2 items-start rounded-xl border p-2 cursor-pointer"><input type="radio" name={'q'+q.id} checked={answers[q.id]===opt.key} onChange={()=>changed(q.id,opt.key)}/><span className="break-words min-w-0">{opt.key}. {opt.content}</span></label>)}
+          </fieldset>)}
+          <div className="flex flex-wrap gap-2">
+            <button disabled={busy||remaining===0||attempt.submitted} className={button} onClick={submit}>Nộp bài giao</button>
+            <button className="rounded-xl border px-4 py-2 text-sm" onClick={download}>Tải bản nháp</button>
+            <button className="rounded-xl border px-4 py-2 text-sm" onClick={()=>setAttempt(null)}>Về danh sách</button>
+          </div>
+        </section>}
+        {result&&<p role="status" className="rounded-xl border border-emerald-200 bg-emerald-50 p-3 font-bold">Đã nộp bài: {result.score}/{result.totalScore} điểm</p>}
+        <section className={panel}>
+          <h2 className="font-bold text-lg">Bài được giao cho tôi</h2>
+          {!data.assigned.length&&<p className="text-sm text-slate-500">Chưa có bài được giao.</p>}
+          <div className="grid sm:grid-cols-2 gap-3">
+            {data.assigned.map(a=><article className="min-w-0 rounded-xl border p-3 space-y-2" key={a.id}>
+              <h3 className="font-semibold break-words">{a.title}</h3><p className="text-sm break-words">{a.class_name}</p>
+              <p className="text-xs text-slate-600">Mở: {display(a.opens_at)} · Hạn: {display(a.closes_at)} · {a.duration_minutes} phút</p>
+              {a.submitted_at?<p className="text-sm text-emerald-700 font-semibold">Đã nộp: {a.score}/{a.total_score} điểm</p>:
+               <button disabled={busy} className={button} onClick={()=>begin(a.id)}>{a.attempt_id?'Tiếp tục làm bài':'Bắt đầu bài giao'}</button>}
+            </article>)}
+          </div>
+        </section>
+        <section className={panel}>
+          <h2 className="font-bold text-lg">Lớp tôi quản lý</h2>
+          <form className="flex flex-col sm:flex-row gap-2" onSubmit={e=>{e.preventDefault();void action({action:'create_class',name},async body=>{await refresh();setSelected(body.id);setName('');setNotice('Đã tạo lớp.');});}}>
+            <input className={field} aria-label="Tên lớp" placeholder="Tên lớp (ví dụ 11A1)" value={name} onChange={e=>setName(e.target.value)} required maxLength={120}/>
+            <button disabled={busy} className={button}>Tạo lớp</button>
+          </form>
+          {data.classes.length>0&&<>
+            <label className="block text-sm font-semibold">Lớp đang chọn<select aria-label="Lớp đang chọn" className={field} value={selected} onChange={e=>setSelected(e.target.value)}>{data.classes.map(c=><option key={c.id} value={c.id}>{c.name}</option>)}</select></label>
+            <form className="flex flex-col sm:flex-row gap-2" onSubmit={e=>{e.preventDefault();void action({action:'enroll',classId:selected,phone},async()=>{await refresh();setPhone('');setNotice('Đã thêm học sinh.');});}}>
+              <input className={field} aria-label="Số điện thoại học sinh" placeholder="Số điện thoại đã đăng ký" value={phone} onChange={e=>setPhone(e.target.value)} required/>
+              <button disabled={busy} className={button}>Thêm học sinh</button>
+            </form>
+            <ul className="divide-y text-sm">
+              {data.members.filter(m=>m.class_id===selected).map(m=><li key={m.user_id} className="flex flex-wrap gap-2 items-center justify-between py-2"><span className="min-w-0 break-words">{m.full_name} · {m.phone}</span><button disabled={busy} className="rounded-lg border text-rose-700 px-2 py-1" onClick={()=>void action({action:'remove_member',classId:selected,studentId:m.user_id},async()=>{await refresh();setNotice('Đã bỏ khỏi lớp; bài đã giao trước đó vẫn được giữ.');})}>Bỏ khỏi lớp</button></li>)}
+            </ul>
+          </>}
+        </section>
+        {selected&&<section className={panel}>
+          <h2 className="font-bold text-lg">Giao đề cho lớp</h2>
+          <form className="space-y-3" onSubmit={e=>{e.preventDefault();void action({action:'assign',classId:selected,examId,opensAt:fromLocalDateTime(opens),closesAt:fromLocalDateTime(closes)},async()=>{await refresh();setNotice('Đã giao đề và lưu phiên bản cố định.');});}}>
+            <label className="block text-sm font-semibold">Đề của tôi<select aria-label="Đề của tôi" className={field} value={examId} onChange={e=>setExamId(e.target.value)} required><option value="">Chọn đề</option>{data.exams.map(e=><option key={e.id} value={e.id}>{e.title}</option>)}</select></label>
+            <div className="grid sm:grid-cols-2 gap-3">
+              <label className="min-w-0 text-sm font-semibold">Mở bài (giờ địa phương)<input type="datetime-local" aria-label="Mở bài" className={field} value={opens} onChange={e=>setOpens(e.target.value)} required/></label>
+              <label className="min-w-0 text-sm font-semibold">Hạn nộp (giờ địa phương)<input type="datetime-local" aria-label="Hạn nộp" className={field} value={closes} onChange={e=>setCloses(e.target.value)} required/></label>
+            </div>
+            <button disabled={busy||!examId} className={button}>Giao đề</button>
+          </form>
+          <ul className="divide-y text-sm">{data.owned.filter(a=>a.class_id===selected).map(a=><li key={a.id} className="py-3"><p className="font-bold break-words">{a.title}</p><p className="text-slate-600">{a.submitted_count}/{a.assigned_count} đã nộp · Hạn {display(a.closes_at)}</p></li>)}</ul>
+        </section>}
+      </>}
+    </main>
+  </div>;
+}

@@ -1,0 +1,75 @@
+import { afterAll,beforeAll,describe,it,expect,vi } from 'vitest';
+import { NextRequest } from 'next/server';
+import type { PrismaClient } from '@prisma/client';
+import { authService } from '@/server/authService';
+import { GET,POST } from '@/app/api/qa/classroom/route';
+import { localClassroomDb } from './service';
+
+const req=(token?:string,body?:object)=>new NextRequest('http://localhost/api/qa/classroom',{
+  headers:token?{authorization:'Bearer '+token}:{},
+  ...(body?{method:'POST',body:JSON.stringify(body)}:{})
+});
+it('QA endpoints return 404 before authentication if DB configuration is not explicitly local',async()=>{
+  vi.stubEnv('ZENOX_QA_LOCAL_DB','1');vi.stubEnv('ZENOX_CLASSROOM_QA_URL','postgresql://qa@127.0.0.1:55438/zenox_qa_classroom');
+  vi.stubEnv('DATABASE_URL','postgresql://qa@remote.invalid:5432/production');
+  try{
+    expect((await GET(req('invalid'))).status).toBe(404);
+    expect((await POST(req(undefined,{action:'create_class',name:'not authorized'}))).status).toBe(404);
+  }finally{vi.unstubAllEnvs();}
+});
+const enabled=process.env.ZENOX_QA_LOCAL_DB==='1'&&
+  /^postgresql:\/\/[^/]+@127\.0\.0\.1:\d+\/zenox_qa_classroom$/.test(process.env.ZENOX_CLASSROOM_QA_URL||'')&&
+  process.env.DATABASE_URL===process.env.ZENOX_CLASSROOM_QA_URL;
+describe.skipIf(!enabled)('Classroom API permissions (disposable localhost only)',()=>{
+  let db:PrismaClient;
+  beforeAll(()=>{db=localClassroomDb();});
+  afterAll(async()=>{await db?.$disconnect();});
+  const account=()=>authService.registerSession({fullName:'QA class fixture',phone:'09'+Math.random().toString().slice(2,12),password:'LocalFake-123'});
+  const post=(token:string,body:object)=>POST(req(token,body));
+  const get=(token:string)=>GET(req(token));
+  it('requires a verified account, scopes classroom ownership, does not accept actor IDs from request body',async()=>{
+    expect((await GET(req())).status).toBe(401);
+    const [teacher,student]=await Promise.all([account(),account()]);
+    const created=await post(teacher.token,{action:'create_class',name:'Lớp QA 11A',actorId:student.user.id});
+    expect(created.status).toBe(200);
+    const {id}=await created.json();
+    const mine=await (await get(teacher.token)).json();
+    expect(mine.classes).toEqual([{id,name:'Lớp QA 11A'}]);
+    expect((await (await get(student.token)).json()).classes).toEqual([]);
+    expect((await post(student.token,{action:'enroll',classId:id,phone:student.user.phone,actorId:teacher.user.id})).status).toBe(404);
+    expect((await post(teacher.token,{action:'enroll',classId:id,phone:student.user.phone})).status).toBe(200);
+    const member=(await (await get(teacher.token)).json()).members[0];
+    expect(member.user_id).toBe(student.user.id);
+    expect((await (await get(student.token)).json()).members).toEqual([]);
+  });
+  it('returns only assigned student metadata, preserves assignment version, and grades once from snapshot',async()=>{
+    const [teacher,student,outsider]=await Promise.all([account(),account(),account()]);
+    const question={id:1,type:'multiple_choice',rawText:'QA',content:'QA ?',score:10,options:[{key:'A',content:'A'},{key:'B',content:'B'}],correctAnswer:'A',explanation:'secret answer'};
+    const exam=await db.exam.create({data:{id:crypto.randomUUID(),title:'QA paper',authorId:teacher.user.id,questionsJson:JSON.stringify([question]),totalQuestions:1,durationMinutes:10}});
+    const {id:classId}=await (await post(teacher.token,{action:'create_class',name:'QA 11B'})).json();
+    expect((await post(teacher.token,{action:'enroll',classId,phone:student.user.phone})).status).toBe(200);
+    const schedule={opensAt:new Date(Date.now()-60000).toISOString(),closesAt:new Date(Date.now()+600000).toISOString()};
+    expect((await post(outsider.token,{action:'assign',classId,examId:exam.id,...schedule})).status).toBe(403);
+    const assign=await post(teacher.token,{action:'assign',classId,examId:exam.id,...schedule});expect(assign.status).toBe(200);
+    const {id:assignmentId}=await assign.json();
+    expect((await (await get(outsider.token)).json()).assigned).toEqual([]);
+    const assigned=(await (await get(student.token)).json()).assigned[0];
+    expect(assigned.id).toBe(assignmentId);expect(assigned).not.toHaveProperty('questions');
+    expect((await post(outsider.token,{action:'start',assignmentId})).status).toBe(403);
+    const start=await post(student.token,{action:'start',assignmentId});expect(start.status).toBe(200);
+    const {attempt}=await start.json();
+    expect(attempt.questions[0]).not.toHaveProperty('correctAnswer');expect(attempt.questions[0]).not.toHaveProperty('explanation');
+    await db.exam.update({where:{id:exam.id},data:{questionsJson:JSON.stringify([{...question,correctAnswer:'B'}])}});
+    const resumed=await (await post(student.token,{action:'start',assignmentId})).json();
+    expect(resumed.attempt.id).toBe(attempt.id);expect(resumed.attempt.deadline).toBe(attempt.deadline);
+    expect((await post(outsider.token,{action:'submit',attemptId:attempt.id,answers:{1:'A'}})).status).toBe(403);
+    expect((await post(student.token,{action:'submit',attemptId:attempt.id,answers:{1:[1]}})).status).toBe(400);
+    const first=await (await post(student.token,{action:'submit',attemptId:attempt.id,answers:{1:'A'}})).json();
+    expect(first.result).toEqual({score:10,totalScore:10});
+    const retry=await (await post(student.token,{action:'submit',attemptId:attempt.id,answers:{1:'B'}})).json();
+    expect(retry.result).toEqual(first.result);
+    const own=(await (await get(teacher.token)).json()).owned[0];
+    expect(own.submitted_count).toBe(1);expect(own.assigned_count).toBe(1);
+    expect((await (await get(student.token)).json()).assigned[0].score).toBe(10);
+  });
+});

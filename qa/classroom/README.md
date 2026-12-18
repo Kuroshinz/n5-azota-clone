@@ -1,0 +1,38 @@
+# QA-only classroom and assignment prototype (initial service phase)
+The initial service phase was not part of the production app. No Prisma schema/migration change. Apply only to an isolated local database named zenox_qa_classroom. The prototype deliberately supports registered students and one attempt per assignment; a later policy can extend attempts without invalidating prior grades.
+
+Design: teachers own classrooms and the exams they can assign. In one DB transaction, create assignment with an immutable copy of question content/keys, a server-generated version and roster snapshot from active class members. Assignment access is explicit and never based on the public share link. Students do not receive answers and may resume one attempt without changing its server deadline. Grade against the immutable assignment snapshot even after source exam edits. Submitted attempts return stored grade on retry; no rewrite. All FK relationships in new tables restrict deletion so a class/assignment cannot orphan exam results.
+
+Limitations: no UI or HTTP routes; no real-world migration, assignment cancellation/revocation or attendance/import yet, no multi-device drafts, no production result-publication policy or gradebook integration; source exam exists alongside the prototype assignment grade, so production deletion/grade APIs must be extended before integration. Membership removal only affects future assignments; explicit assignment roster revocation is a later policy.
+
+## Kết quả QA (18/12/2026)
+
+5 test PostgreSQL local + 1 test guard URL đã pass: giáo viên chỉ thao tác lớp và đề của mình; snapshot danh sách giao giữ nguyên khi thêm hoặc bỏ học sinh; 2 request mở bài đồng thời nhận cùng ID và deadline, khởi tạo lại service không mất lượt; câu hỏi không có đáp án, đề nguồn lỗi bị từ chối trước khi giao; chỉnh nguồn sau giao không đổi đáp án chấm, nộp lại không ghi đè điểm; chặn ngoài giờ, hết hạn, người ngoài lớp và FK xóa dữ liệu đang dùng. Trigger chặn UPDATE/DELETE snapshot đề đã giao.
+
+### Chạy lại (chỉ DB mới, giả lập localhost)
+Tạo database PostgreSQL trống tên `zenox_qa_classroom` trên máy local, rồi chạy:
+
+```bash
+export ZENOX_QA_LOCAL_DB=1
+export ZENOX_CLASSROOM_QA_URL=postgresql://qa@127.0.0.1:55438/zenox_qa_classroom
+bash qa/classroom/run-local.sh
+```
+
+Script từ chối URL không đúng DB localhost hoặc thiếu cờ QA. Không thêm vào Prisma schema/app runtime/build pipeline. Không có migration production, không kết nối tới DB production.
+
+### P0 kế tiếp trước khi cân nhắc main
+1. Thiết kế migration additive, kiểm tra version DB và phương án rollback chỉ trên QA. Chỉ áp dụng production khi được cấp phép.
+2. Nối quyền từ API auth hiện hành; học sinh không truyền ID actor; teacher UI quản lý lớp, thêm/xóa thành viên, giao đề với lịch và deadline trong giờ VN.
+3. Quyết định rõ chính sách hủy/gia hạn, thu hồi giao đề, nộp bù, số lượt, nhận kết quả theo chính sách đề. Bảo toàn snapshot và bài đã chấm.
+4. Mở đề từ assignment bằng route riêng; không đoán ID để vào; tải draft theo ID lượt, không thể tạo lượt mới bằng reload, cập nhật các query điểm/kết quả/leaderboard và bảo vệ xóa theo các bảng mới.
+5. Kiểm thử giao diện desktop/mobile trên localhost, cạnh tranh transaction, lỗi DB, quyền teacher/student/guest, tích hợp toàn bộ TypeScript/Vitest/build và QA trước main.
+
+Giai đoạn prototype là service + schema tách biệt, không có UI/API production; xem giai đoạn UI/API QA bên dưới. Không merge main.
+
+## UI/API QA — 18/12/2026
+Tiếp nối prototype `98a8085` trên main `5fd3c0c`. Trang `/qa/classroom` và API `/api/qa/classroom` chỉ mở nếu hai DB URL khớp chính xác, là PostgreSQL loopback `127.0.0.1`, tên DB đúng `zenox_qa_classroom`, và có cờ QA. Guard chạy trước xác thực/DB ở route. Không dùng app production, không thêm link vào menu chính, không thay Prisma schema hay cấu hình bí mật.
+
+- Giáo viên tạo lớp, thêm học sinh theo số điện thoại đăng ký chính xác, bỏ khỏi lớp, chọn đề thuộc mình, thời điểm mở/hạn nộp theo giờ địa phương. Bài đã giao giữ roster cũ; không cấp ngược cho thành viên mới. UI thống kê số bài nộp trên số được giao.
+- Học sinh xem bài được giao, bắt đầu/tiếp tục một lượt; bản nháp localStorage theo account + attempt + version, tải JSON trước khi mất phiên; reload không gia hạn, chấm bằng snapshot, nộp lại không đổi điểm. UI hỗ trợ trắc nghiệm/đúng-sai/trả lời ngắn. API không lấy actor từ body, không gửi đáp án hoặc dữ liệu lớp khác.
+- TypeScript pass; toàn bộ Vitest 248 pass, 20 opt-in skipped khi không có DB; 9/9 QA classroom test riêng trên PostgreSQL disposable (2 test red API trước triển khai, green sau). Production build pass. Chromium localhost 1280×800 và 390×844, timezone Asia/Ho_Chi_Minh: tạo lớp, thêm/xóa học sinh, giao đề, người ngoài bị từ chối; cùng attempt/deadline sau reload, khôi phục đáp án, đổi đáp án đề nguồn vẫn chấm đúng theo bản giao, giữ điểm và thống kê; 2/2 pass, không tràn ngang. Localhost tắt cờ QA/DB: cả page và API trả HTTP 404 với cookie giả.
+- Chưa đưa main: chưa tích hợp publication policy (prototype hiển thị điểm), gradebook/hủy giao/gia hạn, policy quyền mời thành viên, đồng bộ draft đa thiết bị và phục hồi/tải draft từ danh sách nếu lượt đã hết hạn. Đề nguồn có audio/giám sát/đảo thứ tự chưa được chuyển vào UI QA. Timer UI hiện dựa đồng hồ client, server mới là nguồn quyết định hạn. Cần migration additive được phê duyệt trước khi production. Tiếp theo làm các khoảng trống P0 này và thiết kế teacher/student navigation, kiểm thử hồi quy main.

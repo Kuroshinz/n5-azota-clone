@@ -1,0 +1,75 @@
+import { NextRequest,NextResponse } from 'next/server';
+import { getAuthUser } from '@/server/authService';
+import { authErrorResponse } from '@/server/authErrors';
+import { classroomQaEnabled } from '../../../../../qa/classroom/guard';
+import { ClassroomQA } from '../../../../../qa/classroom/service';
+import { examScheduleError } from '@/utils/examSettings';
+import type { StudentAnswerValue } from '@/types/exam';
+
+export const dynamic='force-dynamic';
+const reply=(body:object,status=200)=>NextResponse.json(body,{status,headers:{'Cache-Control':'private, no-store'}});
+const id=(v:unknown):v is string=>typeof v==='string'&&v.length>0&&v.length<=128;
+const answerSet=(v:unknown):v is Record<number,StudentAnswerValue>=>{
+  if(!v||typeof v!=='object'||Array.isArray(v)||Object.keys(v).length>500)return false;
+  return Object.entries(v).every(([key,value])=>/^[1-9]\d{0,8}$/.test(key)&&(
+    (typeof value==='string'&&value.length<=2000)||
+    (!!value&&typeof value==='object'&&!Array.isArray(value)&&Object.entries(value).every(([k,v])=>['a','b','c','d'].includes(k)&&typeof v==='boolean'))
+  ));
+};
+const failure=(error:unknown)=>{
+  const auth=authErrorResponse(error);if(auth)return auth;
+  const code=error instanceof Error?error.message:'';
+  const known:Record<string,[number,string]>={
+    CLASS_ACCESS_DENIED:[403,'Bạn không quản lý lớp này.'],
+    EXAM_ACCESS_DENIED:[403,'Bạn không sở hữu đề này.'],
+    ASSIGNMENT_ACCESS_DENIED:[403,'Bạn không được giao bài hoặc lượt thi này.'],
+    CLASS_OR_STUDENT_NOT_FOUND:[404,'Không tìm thấy lớp hoặc tài khoản học sinh.'],
+    INVALID_EXAM:[409,'Đề nguồn chưa hợp lệ. Hãy kiểm tra câu hỏi và đáp án.'],
+    ASSIGNMENT_CLOSED:[409,'Bài giao chưa mở hoặc đã hết hạn.'],
+    ASSIGNMENT_EXPIRED:[409,'Lượt thi đã hết hạn. Bản nháp chưa bị xóa.'],
+  };
+  const message=known[code];return message?reply({success:false,code,error:message[1]},message[0]):reply({success:false,error:'Chưa thể xác nhận thao tác trên cơ sở dữ liệu QA.'},503);
+};
+async function run(req:NextRequest,action:(service:ClassroomQA,actorId:string)=>Promise<NextResponse>){
+  if(!classroomQaEnabled())return reply({success:false,error:'Không tìm thấy.'},404);
+  let service:ClassroomQA|undefined;
+  try{
+    const actor=await getAuthUser(req,{rejectInvalid:true});
+    if(!actor)return reply({success:false,error:'Vui lòng đăng nhập.'},401);
+    service=new ClassroomQA();
+    return await action(service,actor.userId);
+  }catch(error){return failure(error);}
+  finally{await service?.close().catch(()=>undefined);}
+}
+export async function GET(req:NextRequest){
+  return run(req,async(service,actorId)=>reply({success:true,actorId,...await service.workspace(actorId)}));
+}
+export async function POST(req:NextRequest){
+  return run(req,async(service,actorId)=>{
+    const body=await req.json().catch(()=>null);
+    if(!body||typeof body!=='object'||Array.isArray(body))return reply({success:false,error:'Dữ liệu không hợp lệ.'},400);
+    const bad=()=>reply({success:false,error:'Thông tin thao tác không hợp lệ.'},400);
+    switch(body.action){
+      case 'create_class':
+        if(typeof body.name!=='string'||!body.name.trim()||body.name.trim().length>120)return bad();
+        return reply({success:true,id:await service.createClass(actorId,body.name.trim())});
+      case 'enroll':
+        if(!id(body.classId)||typeof body.phone!=='string'||body.phone.trim().length<9||body.phone.trim().length>32)return bad();
+        await service.enrollByPhone(actorId,body.classId,body.phone.trim());return reply({success:true});
+      case 'remove_member':
+        if(!id(body.classId)||!id(body.studentId))return bad();
+        await service.removeMember(actorId,body.classId,body.studentId);return reply({success:true});
+      case 'assign':
+        if(!id(body.classId)||!id(body.examId)||typeof body.opensAt!=='string'||typeof body.closesAt!=='string'||
+          !body.opensAt||!body.closesAt||examScheduleError({startTime:body.opensAt,endTime:body.closesAt}))return bad();
+        return reply({success:true,id:await service.assign(actorId,body.classId,body.examId,new Date(body.opensAt),new Date(body.closesAt))});
+      case 'start':
+        if(!id(body.assignmentId))return bad();
+        return reply({success:true,attempt:await service.start(actorId,body.assignmentId)});
+      case 'submit':
+        if(!id(body.attemptId)||!answerSet(body.answers))return bad();
+        return reply({success:true,result:await service.submit(actorId,body.attemptId,body.answers)});
+      default:return bad();
+    }
+  });
+}
