@@ -1,8 +1,8 @@
-import { createHmac, randomBytes } from 'node:crypto';
+import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import { prisma, isDatabaseConfigured } from './prisma';
-import { AuthPersistenceError, InvalidAuthSession } from './authErrors';
+import { AuthPersistenceError, InvalidAuthSession, PasswordChangeConflict } from './authErrors';
 
 const JWT_SECRET = process.env.JWT_SECRET || (process.env.DATABASE_URL
   ? createHmac('sha256',process.env.DATABASE_URL).update('zenox-session-v2').digest('hex')
@@ -65,6 +65,7 @@ export interface UserTokenPayload {
   role: string;
   fullName: string;
   phone?: string;
+  credentialVersion?: string;
 }
 
 export interface SanitizedUser {
@@ -183,6 +184,20 @@ export function clearPasswordResetOtp(identifier: string): void {
   passwordResetStore.delete(cleanId);
 }
 
+// Opaque, domain-separated fingerprint. The password hash itself never leaves
+// the server. Existing (pre-binding) tokens retain their original expiry.
+function credentialVersion(userId: string, passwordHash: string): string {
+  return createHmac('sha256',JWT_SECRET).update(JSON.stringify(['zenox-credential-v1',userId,passwordHash])).digest('hex');
+}
+
+function matchesCredential(claims: UserTokenPayload, passwordHash: string): boolean {
+  if (claims.credentialVersion === undefined) return true;
+  if (typeof claims.credentialVersion !== 'string' || !/^[a-f0-9]{64}$/.test(claims.credentialVersion)
+      || typeof passwordHash !== 'string') return false;
+  return timingSafeEqual(Buffer.from(claims.credentialVersion,'hex'),
+    Buffer.from(credentialVersion(claims.userId,passwordHash),'hex'));
+}
+
 export class AuthService {
   async hashPassword(password: string): Promise<string> {
     return bcrypt.hash(password, 12);
@@ -192,8 +207,8 @@ export class AuthService {
     return bcrypt.compare(password, hash);
   }
 
-  createToken(payload: UserTokenPayload): string {
-    return jwt.sign(payload, JWT_SECRET, { expiresIn: TOKEN_EXPIRY });
+  createToken(payload: UserTokenPayload, passwordHash?: string): string {
+    return jwt.sign(passwordHash === undefined ? payload : {...payload,credentialVersion:credentialVersion(payload.userId,passwordHash)}, JWT_SECRET, { expiresIn: TOKEN_EXPIRY });
   }
 
   verifyToken(token: string): UserTokenPayload | null {
@@ -206,6 +221,10 @@ export class AuthService {
   }
 
   async registerUser(input: RegisterInput): Promise<SanitizedUser> {
+    return (await this.registerSession(input)).user;
+  }
+
+  async registerSession(input: RegisterInput): Promise<{user: SanitizedUser; token: string}> {
     const cleanPhone = input.phone.trim();
     const cleanEmail = input.email ? input.email.trim().toLowerCase() : null;
 
@@ -247,7 +266,7 @@ export class AuthService {
           }
         });
 
-        return {
+        const sanitized = {
           id: user.id,
           fullName: user.fullName,
           phone: user.phone,
@@ -255,6 +274,9 @@ export class AuthService {
           role: resolveEffectiveRole(user.phone, user.role),
           createdAt: user.createdAt
         };
+        return {user:sanitized,token:this.createToken({
+          userId:user.id,fullName:user.fullName,phone:user.phone,role:sanitized.role
+        },passwordHash)};
       } catch (err: any) {
         if (
           err.message === 'Số điện thoại đã được đăng ký' ||
@@ -295,7 +317,7 @@ export class AuthService {
 
     memoryUsers.set(newId, userRecord);
 
-    return {
+    const sanitized = {
       id: userRecord.id,
       fullName: userRecord.fullName,
       phone: userRecord.phone,
@@ -303,6 +325,9 @@ export class AuthService {
       role: resolveEffectiveRole(userRecord.phone, userRecord.role),
       createdAt: userRecord.createdAt
     };
+    return {user:sanitized,token:this.createToken({
+      userId:userRecord.id,role:sanitized.role,fullName:userRecord.fullName,phone:userRecord.phone
+    },passwordHash)};
   }
 
   async loginUser(identifier: string, password: string): Promise<{ user: SanitizedUser; token: string }> {
@@ -351,7 +376,7 @@ export class AuthService {
             role: sanitized.role,
             fullName: user.fullName,
             phone: user.phone
-          });
+          },user.passwordHash);
 
           return { user: sanitized, token };
         }
@@ -368,7 +393,8 @@ export class AuthService {
     // 2. Check in-memory store
     for (const memUser of memoryUsers.values()) {
       if (memUser.phone === cleanId || (memUser.email && memUser.email.toLowerCase() === cleanId.toLowerCase())) {
-        const isMatch = await this.comparePassword(password, memUser.passwordHash);
+        const verifiedHash=memUser.passwordHash;
+        const isMatch = await this.comparePassword(password, verifiedHash);
         if (!isMatch) {
           throw new Error('Mật khẩu không chính xác');
         }
@@ -387,7 +413,7 @@ export class AuthService {
           role: sanitized.role,
           fullName: memUser.fullName,
           phone: memUser.phone
-        });
+        },verifiedHash);
 
         return { user: sanitized, token };
       }
@@ -454,7 +480,7 @@ export class AuthService {
     };
   }
 
-  async changePassword(userId: string, input: { oldPassword: string; newPassword: string }): Promise<boolean> {
+  async changePassword(userId: string, input: { oldPassword: string; newPassword: string }): Promise<{token:string}> {
     if (!input.oldPassword) {
       throw new Error('Vui lòng nhập mật khẩu hiện tại');
     }
@@ -473,14 +499,16 @@ export class AuthService {
             throw new Error('Mật khẩu hiện tại không chính xác');
           }
           const hash = await this.hashPassword(input.newPassword);
-          await prisma.user.update({
-            where: { id: userId },
+          const updated=await prisma.user.updateMany({
+            where: { id: userId, passwordHash: user.passwordHash },
             data: { passwordHash: hash }
           });
-          return true;
+          if(updated.count!==1)throw new PasswordChangeConflict();
+          return {token:this.createToken({userId,role:resolveEffectiveRole(user.phone,user.role),
+            fullName:user.fullName,phone:user.phone},hash)};
         }
       } catch (e: any) {
-        if (e.message === 'Mật khẩu hiện tại không chính xác') throw e;
+        if (e instanceof PasswordChangeConflict || e.message === 'Mật khẩu hiện tại không chính xác') throw e;
         throw new AuthPersistenceError();
       }
       throw new InvalidAuthSession();
@@ -492,12 +520,16 @@ export class AuthService {
     if (!memUser) {
       throw new Error('Người dùng không tồn tại');
     }
-    const isMatch = await this.comparePassword(input.oldPassword, memUser.passwordHash);
+    const verifiedHash=memUser.passwordHash;
+    const isMatch = await this.comparePassword(input.oldPassword, verifiedHash);
     if (!isMatch) {
       throw new Error('Mật khẩu hiện tại không chính xác');
     }
-    memUser.passwordHash = await this.hashPassword(input.newPassword);
-    return true;
+    const hash=await this.hashPassword(input.newPassword);
+    if(memoryUsers.get(userId)?.passwordHash!==verifiedHash)throw new PasswordChangeConflict();
+    memUser.passwordHash=hash;
+    return {token:this.createToken({userId,role:resolveEffectiveRole(memUser.phone,memUser.role),
+      fullName:memUser.fullName,phone:memUser.phone},hash)};
   }
 
   async getUserById(id: string): Promise<SanitizedUser | null> {
@@ -835,21 +867,22 @@ export async function getAuthUser(req: any, options: { rejectInvalid?: boolean }
     try {
       account = await prisma.user.findUnique({
         where: { id: claims.userId },
-        select: { id: true, phone: true, role: true, fullName: true },
+        select: { id: true, phone: true, role: true, fullName: true, passwordHash: true },
       });
     } catch {
       throw new AuthPersistenceError();
     }
-    if (!account) return invalid();
+    if (!account || !matchesCredential(claims,account.passwordHash)) return invalid();
     return { userId: account.id, phone: account.phone, fullName: account.fullName,
       role: resolveEffectiveRole(account.phone, account.role) };
   }
   if (process.env.NODE_ENV === 'production') throw new AuthPersistenceError();
   // Isolated development/test mode retains synthetic fixture tokens.
   const local = memoryUsers.get(claims.userId);
+  if (local && !matchesCredential(claims,local.passwordHash)) return invalid();
   if (local) return { userId: local.id, phone: local.phone, fullName: local.fullName,
     role: resolveEffectiveRole(local.phone, local.role) };
-  return claims;
+  return claims.credentialVersion === undefined ? claims : invalid();
 }
 
 export function clearMemoryUsers() { memoryUsers.clear(); }

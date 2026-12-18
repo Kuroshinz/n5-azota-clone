@@ -27,15 +27,19 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    await authService.changePassword(payload.userId, {
+    const {token}=await authService.changePassword(payload.userId, {
       oldPassword: body.oldPassword,
       newPassword: body.newPassword,
     });
 
-    return NextResponse.json({
-      success: true,
+    const response=NextResponse.json({
+      success: true, token,
       message: 'Đổi mật khẩu thành công. Vui lòng ghi nhớ mật khẩu mới của bạn.'
+    },{headers:{'Cache-Control':'private, no-store'}});
+    response.cookies.set('azota_token',token,{
+      httpOnly:false,secure:req.nextUrl.protocol==='https:',sameSite:'lax',path:'/',maxAge:7*24*60*60
     });
+    return response;
   } catch (err: any) {
     const authFailure = authErrorResponse(err);
     if (authFailure) return authFailure;

@@ -23,12 +23,7 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ success: false, error: 'Mật khẩu tối thiểu 8 ký tự và tối đa 72 byte' }, { status: 400 });
     }
 
-    const user = await authService.registerUser({ fullName, phone, email, password });
-    const token = authService.createToken({
-      userId: user.id,
-      role: user.role,
-      fullName: user.fullName
-    });
+    const {user,token} = await authService.registerSession({ fullName, phone, email, password });
 
     const isHttps = req.nextUrl.protocol === 'https:';
     const response = NextResponse.json({ success: true, user, token });

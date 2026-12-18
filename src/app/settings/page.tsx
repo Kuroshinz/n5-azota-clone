@@ -116,7 +116,7 @@ export default function SettingsPage() {
     try {
       const res = await changePassword({ oldPassword, newPassword });
       if (res.success) {
-        setPasswordSuccess('Đổi mật khẩu thành công! Vui lòng ghi nhớ mật khẩu mới.');
+        setPasswordSuccess('Đổi mật khẩu thành công! Các phiên đã được bảo vệ theo mật khẩu cũ sẽ hết hiệu lực; thiết bị này vẫn đăng nhập.');
         setOldPassword('');
         setNewPassword('');
         setConfirmPassword('');

@@ -14,7 +14,18 @@ export class InvalidAuthSession extends Error {
   }
 }
 
+export class PasswordChangeConflict extends Error {
+  constructor() {
+    super('Mật khẩu đã thay đổi trong một phiên khác. Vui lòng đăng nhập lại.');
+    this.name = 'PasswordChangeConflict';
+  }
+}
+
 export function authErrorResponse(error: unknown) {
+  if (error instanceof PasswordChangeConflict) {
+    return NextResponse.json({success:false,code:'PASSWORD_CHANGED',error:error.message},
+      {status:409,headers:{'Cache-Control':'private, no-store'}});
+  }
   if (!(error instanceof AuthPersistenceError || error instanceof InvalidAuthSession)) return null;
   const invalid = error instanceof InvalidAuthSession;
   return NextResponse.json({

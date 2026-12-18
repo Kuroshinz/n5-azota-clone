@@ -155,6 +155,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       });
       const result = await res.json();
       if (result.success) {
+        if (result.token) syncClientCookie(result.token);
         return { success: true };
       }
       return { success: false, error: result.error || 'Đổi mật khẩu thất bại' };
