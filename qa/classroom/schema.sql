@@ -23,6 +23,12 @@ CREATE TABLE qa_assignments (
   opens_at timestamptz NOT NULL,
   closes_at timestamptz NOT NULL CHECK (closes_at > opens_at)
 );
+-- Append-only cancellation marker, separate from the immutable paper snapshot.
+CREATE TABLE qa_assignment_cancellations (
+  assignment_id text PRIMARY KEY REFERENCES qa_assignments(id) ON DELETE RESTRICT,
+  actor_id text NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
+  cancelled_at timestamptz NOT NULL DEFAULT clock_timestamp()
+);
 CREATE TABLE qa_assignment_roster (
   assignment_id text NOT NULL REFERENCES qa_assignments(id) ON DELETE RESTRICT,
   user_id text NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
@@ -51,4 +57,7 @@ BEGIN
 END;
 $$;
 CREATE TRIGGER qa_assignment_immutable BEFORE UPDATE OR DELETE ON qa_assignments
+  FOR EACH ROW EXECUTE FUNCTION qa_reject_assignment_mutation();
+
+CREATE TRIGGER qa_cancellation_immutable BEFORE UPDATE OR DELETE ON qa_assignment_cancellations
   FOR EACH ROW EXECUTE FUNCTION qa_reject_assignment_mutation();

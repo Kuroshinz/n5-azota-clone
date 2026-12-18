@@ -26,6 +26,7 @@ const failure=(error:unknown)=>{
     CLASS_OR_STUDENT_NOT_FOUND:[404,'Không tìm thấy lớp hoặc tài khoản học sinh.'],
     INVALID_EXAM:[409,'Đề nguồn chưa hợp lệ. Hãy kiểm tra câu hỏi và đáp án.'],
     ASSIGNMENT_CLOSED:[409,'Bài giao chưa mở hoặc đã hết hạn.'],
+    ASSIGNMENT_CANCELLED:[409,'Bài giao đã được hủy. Bản nháp và bài đã nộp vẫn được giữ.'],
     ASSIGNMENT_EXPIRED:[409,'Lượt thi đã hết hạn. Bản nháp chưa bị xóa.'],
   };
   const message=known[code];return message?reply({success:false,code,error:message[1]},message[0]):reply({success:false,error:'Chưa thể xác nhận thao tác trên cơ sở dữ liệu QA.'},503);
@@ -63,6 +64,9 @@ export async function POST(req:NextRequest){
         if(!id(body.classId)||!id(body.examId)||typeof body.opensAt!=='string'||typeof body.closesAt!=='string'||
           !body.opensAt||!body.closesAt||examScheduleError({startTime:body.opensAt,endTime:body.closesAt}))return bad();
         return reply({success:true,id:await service.assign(actorId,body.classId,body.examId,new Date(body.opensAt),new Date(body.closesAt))});
+      case 'cancel_assignment':
+        if(!id(body.assignmentId))return bad();
+        await service.cancel(actorId,body.assignmentId);return reply({success:true});
       case 'gradebook':
         if(!id(body.assignmentId))return bad();
         return reply({success:true,rows:await service.gradebook(actorId,body.assignmentId)});

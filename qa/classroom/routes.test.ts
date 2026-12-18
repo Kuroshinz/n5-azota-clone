@@ -95,4 +95,29 @@ describe.skipIf(!enabled)('Classroom API permissions (disposable localhost only)
     expect(report.rows[0]).not.toHaveProperty('answers');
   });
 
+  it('permits only owner cancellation, keeps submitted grade and rejects unfinished or new attempts',async()=>{
+    const [teacher,student,second,third,outsider]=await Promise.all([account(),account(),account(),account(),account()]);
+    const question={id:1,type:'multiple_choice',rawText:'QA',content:'QA ?',score:10,options:[{key:'A',content:'A'},{key:'B',content:'B'}],correctAnswer:'A'};
+    const exam=await db.exam.create({data:{id:crypto.randomUUID(),title:'Cancel QA',authorId:teacher.user.id,questionsJson:JSON.stringify([question]),totalQuestions:1,durationMinutes:10}});
+    const {id:classId}=await (await post(teacher.token,{action:'create_class',name:'QA cancel'})).json();
+    for(const actor of [student,second,third])await post(teacher.token,{action:'enroll',classId,phone:actor.user.phone});
+    const {id:assignmentId}=await (await post(teacher.token,{action:'assign',classId,examId:exam.id,opensAt:new Date(Date.now()-60000).toISOString(),closesAt:new Date(Date.now()+600000).toISOString()})).json();
+    const a=await (await post(student.token,{action:'start',assignmentId})).json();
+    const b=await (await post(second.token,{action:'start',assignmentId})).json();
+    expect((await post(student.token,{action:'submit',attemptId:a.attempt.id,answers:{1:'A'}})).status).toBe(200);
+    for(const actor of [student,outsider])expect((await post(actor.token,{action:'cancel_assignment',assignmentId})).status).toBe(403);
+    for(let i=0;i<2;i++)expect((await post(teacher.token,{action:'cancel_assignment',assignmentId})).status).toBe(200);
+    const refused=await post(second.token,{action:'submit',attemptId:b.attempt.id,answers:{1:'A'}});expect(refused.status).toBe(409);expect((await refused.json()).code).toBe('ASSIGNMENT_CANCELLED');
+    expect((await post(second.token,{action:'start',assignmentId})).status).toBe(409);
+    expect((await post(third.token,{action:'start',assignmentId})).status).toBe(409);
+    const retry=await (await post(student.token,{action:'submit',attemptId:a.attempt.id,answers:{1:'B'}})).json();
+    expect(retry.result).toEqual({score:10,totalScore:10});
+    const assigned=(await (await get(second.token)).json()).assigned[0];
+    expect(assigned.cancelled_at).not.toBeNull();expect(assigned.attempt_id).toBe(b.attempt.id);expect(assigned.submitted_at).toBeNull();
+    const report=await (await post(teacher.token,{action:'gradebook',assignmentId})).json();
+    expect(report.rows).toHaveLength(3);
+    expect(report.rows.find((r:any)=>r.user_id===student.user.id).score).toBe(10);
+    expect(report.rows.find((r:any)=>r.user_id===second.user.id).score).toBeNull();
+  });
+
 });

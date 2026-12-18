@@ -88,10 +88,34 @@ const route='/api/qa/classroom';
    // Newest assignment appears first; its hidden score is visible only to the owner.
    await t.getByRole('button',{name:'Xem sổ điểm'}).first().click();
    await t.getByText('Sổ điểm bài giao',{exact:true}).waitFor();await t.getByText('10/10 điểm',{exact:true}).waitFor();
+   // Third assignment is cancelled by teacher while a student is answering.
+   r=await teacher.request.post(base+route,{data:{action:'assign',classId,examId:id,opensAt:new Date(Date.now()-60000).toISOString(),closesAt:new Date(Date.now()+600000).toISOString()}});
+   assert.equal(r.status(),200,await r.text());const cancelledAssignment=(await r.json()).id;
+   await s.reload();pending=wait(s,'start');await s.getByRole('button',{name:'Bắt đầu bài giao'}).click();
+   r=await pending;const unfinished=(await r.json()).attempt;
+   await s.getByRole('radio',{name:'B. Chọn B'}).check();
+   await t.reload();await t.getByRole('button',{name:'Hủy bài giao',exact:true}).first().waitFor();
+   // Confirm the destructive-looking action but preserve previously submitted records.
+   t.once('dialog',d=>d.accept());pending=wait(t,'cancel_assignment');
+   await t.getByRole('button',{name:'Hủy bài giao',exact:true}).first().click();
+   r=await pending;assert.equal(r.request().postDataJSON().assignmentId,cancelledAssignment);assert.equal(r.status(),200,await r.text());
+   await t.getByText('Đã hủy bài giao; bài đã nộp vẫn được giữ.',{exact:true}).waitFor();
+   pending=wait(s,'submit');await s.getByRole('button',{name:'Nộp bài giao'}).click();
+   r=await pending;assert.equal(r.status(),409);assert.equal((await r.json()).code,'ASSIGNMENT_CANCELLED');
+   await s.getByText('Bài giao đã hủy. Bạn vẫn có thể tải bản nháp.',{exact:true}).waitFor();
+   assert.ok(await s.getByRole('button',{name:'Nộp bài giao'}).isDisabled());
+   await s.reload();await s.getByText('Bài giao đã hủy',{exact:true}).waitFor();
+   assert.ok(await s.getByRole('button',{name:'Tiếp tục làm bài'}).isDisabled());
+   const savedDownload=s.waitForEvent('download');await s.getByRole('button',{name:'Tải bản nháp đã lưu'}).click();
+   const cancelledDraft=JSON.parse(await fs.readFile(await (await savedDownload).path(),'utf8'));
+   assert.equal(cancelledDraft.attemptId,unfinished.id);assert.deepEqual(cancelledDraft.answers,{1:'B'});
+   // Prior hidden and visible assignments remain submitted after cancellation of a distinct assignment.
+   await s.getByText('Đã nộp. Điểm chưa được công bố.',{exact:true}).waitFor();
+   await s.getByText('Đã nộp: 10/10 điểm',{exact:true}).waitFor();
    for(const page of [t,s,o]){
     const dims=await page.evaluate(()=>[document.documentElement.scrollWidth,innerWidth]);assert.ok(dims[0]<=dims[1]+1,'Class page overflow '+dims);
    }
-   console.log('PASS',viewport,'teacher class enrollment/assignment, outsider denied, durable attempt/draft reload, frozen roster and key, score retained, hidden result policy, owner-only gradebook');
+   console.log('PASS',viewport,'teacher class enrollment/assignment, outsider denied, durable attempt/draft reload, frozen roster and key, score retained, hidden result policy, owner-only gradebook, cancellation and draft retention');
    await Promise.all(contexts.map(c=>c.close()));
   }
  }finally{await browser.close();}

@@ -77,4 +77,20 @@ describe.skipIf(!enabled)('Classroom and immutable assignments — isolated Post
     const [row]=await db.$queryRaw<{score:number|null}[]>`SELECT score FROM qa_assignment_attempts WHERE id=${attempt.id}`;
     expect(row.score).toBeNull();
   });
+  it('serializes cancellation with a concurrent submit without rewriting existing attempts',async()=>{
+    const f=await fixture();const attempt=await service.start(f.student.id,f.assignmentId);
+    let pending:Promise<unknown>|undefined;
+    await db.$transaction(async tx=>{
+      await tx.$queryRaw`SELECT id FROM qa_assignments WHERE id=${f.assignmentId} FOR UPDATE`;
+      await tx.$executeRaw`INSERT INTO qa_assignment_cancellations(assignment_id,actor_id) VALUES (${f.assignmentId},${f.teacher.id})`;
+      // A competing submit must wait for the parent row lock and then see the committed cancellation.
+      pending=service.submit(f.student.id,attempt.id,{1:'A'}).catch(e=>e);
+      await new Promise(resolve=>setTimeout(resolve,150));
+    });
+    expect(await pending).toEqual(expect.objectContaining({message:'ASSIGNMENT_CANCELLED'}));
+    const [row]=await db.$queryRaw<{score:number|null;submitted_at:Date|null}[]>`SELECT score,submitted_at FROM qa_assignment_attempts WHERE id=${attempt.id}`;
+    expect(row).toEqual({score:null,submitted_at:null});
+    await expect(db.$executeRaw`DELETE FROM qa_assignment_cancellations WHERE assignment_id=${f.assignmentId}`).rejects.toThrow();
+  });
+
 });

@@ -26,17 +26,18 @@ export class ClassroomQA {
         FROM qa_class_members m JOIN qa_classrooms c ON c.id=m.classroom_id JOIN users u ON u.id=m.user_id
         WHERE c.owner_id=${actorId} AND m.active=true ORDER BY u."fullName",u.id`,
       this.db.$queryRaw`SELECT id,title FROM exams WHERE "authorId"=${actorId} ORDER BY "createdAt" DESC`,
-      this.db.$queryRaw`SELECT a.id,a.classroom_id AS class_id,c.name AS class_name,a.title,a.opens_at,a.closes_at,a.duration_minutes,
+      this.db.$queryRaw`SELECT a.id,a.classroom_id AS class_id,c.name AS class_name,a.title,a.opens_at,a.closes_at,a.duration_minutes,cancel.cancelled_at,
         (SELECT count(*)::int FROM qa_assignment_roster r WHERE r.assignment_id=a.id) AS assigned_count,
         (SELECT count(*)::int FROM qa_assignment_attempts t WHERE t.assignment_id=a.id AND t.submitted_at IS NOT NULL) AS submitted_count
-        FROM qa_assignments a JOIN qa_classrooms c ON c.id=a.classroom_id WHERE c.owner_id=${actorId} ORDER BY a.opens_at DESC`,
-      this.db.$queryRaw`SELECT a.id,a.classroom_id AS class_id,c.name AS class_name,a.title,a.opens_at,a.closes_at,a.duration_minutes,
+        FROM qa_assignments a JOIN qa_classrooms c ON c.id=a.classroom_id LEFT JOIN qa_assignment_cancellations cancel ON cancel.assignment_id=a.id WHERE c.owner_id=${actorId} ORDER BY a.opens_at DESC`,
+      this.db.$queryRaw`SELECT a.id,a.classroom_id AS class_id,c.name AS class_name,a.title,a.opens_at,a.closes_at,a.duration_minutes,cancel.cancelled_at,
         t.id AS attempt_id,t.submitted_at,
         CASE WHEN a.result_policy='hidden' THEN NULL ELSE t.score END AS score,
         CASE WHEN a.result_policy='hidden' THEN NULL ELSE t.total_score END AS total_score
         FROM qa_assignment_roster r JOIN qa_assignments a ON a.id=r.assignment_id
         JOIN qa_classrooms c ON c.id=a.classroom_id
         LEFT JOIN qa_assignment_attempts t ON t.assignment_id=a.id AND t.user_id=r.user_id
+        LEFT JOIN qa_assignment_cancellations cancel ON cancel.assignment_id=a.id
         WHERE r.user_id=${actorId} ORDER BY a.opens_at DESC`,
     ]);
     return {classes,members,exams,owned,assigned};
@@ -92,11 +93,24 @@ export class ClassroomQA {
       return id;
     });
   }
+  async cancel(ownerId:string,assignmentId:string){
+    return this.db.$transaction(async tx=>{
+      // All lifecycle writers lock the immutable parent row first. Readers of
+      // attempts take a shared parent lock; no grading can race past cancellation.
+      const [assignment]=await tx.$queryRaw<{id:string}[]>`SELECT a.id FROM qa_assignments a JOIN qa_classrooms c ON c.id=a.classroom_id
+        WHERE a.id=${assignmentId} AND c.owner_id=${ownerId} FOR UPDATE OF a`;
+      if(!assignment)throw new Error('CLASS_ACCESS_DENIED');
+      await tx.$executeRaw`INSERT INTO qa_assignment_cancellations (assignment_id,actor_id)
+        VALUES (${assignmentId},${ownerId}) ON CONFLICT (assignment_id) DO NOTHING`;
+    });
+  }
   async start(studentId:string,assignmentId:string){
     return this.db.$transaction(async tx=>{
       const [assignment]=await tx.$queryRaw<Assignment[]>`SELECT a.* FROM qa_assignments a JOIN qa_assignment_roster r ON a.id=r.assignment_id
-        WHERE a.id=${assignmentId} AND r.user_id=${studentId}`;
+        WHERE a.id=${assignmentId} AND r.user_id=${studentId} FOR SHARE OF a`;
       if(!assignment)throw new Error('ASSIGNMENT_ACCESS_DENIED');
+      const [cancelled]=await tx.$queryRaw<{assignment_id:string}[]>`SELECT assignment_id FROM qa_assignment_cancellations WHERE assignment_id=${assignmentId}`;
+      if(cancelled)throw new Error('ASSIGNMENT_CANCELLED');
       const id=randomUUID();
       await tx.$executeRaw`INSERT INTO qa_assignment_attempts (id,assignment_id,user_id,started_at,deadline)
         SELECT ${id},id,${studentId},now(),LEAST(closes_at,now()+duration_minutes * interval '1 minute')
@@ -115,11 +129,15 @@ export class ClassroomQA {
   }
   async submit(studentId:string,attemptId:string,answers:Record<number,StudentAnswerValue>){
     return this.db.$transaction(async tx=>{
+      const [reference]=await tx.$queryRaw<{assignment_id:string}[]>`SELECT assignment_id FROM qa_assignment_attempts WHERE id=${attemptId} AND user_id=${studentId}`;
+      if(!reference)throw new Error('ASSIGNMENT_ACCESS_DENIED');
+      const [assignment]=await tx.$queryRaw<Assignment[]>`SELECT * FROM qa_assignments WHERE id=${reference.assignment_id} FOR SHARE`;
       const [attempt]=await tx.$queryRaw<Attempt[]>`SELECT * FROM qa_assignment_attempts WHERE id=${attemptId} AND user_id=${studentId} FOR UPDATE`;
       if(!attempt)throw new Error('ASSIGNMENT_ACCESS_DENIED');
-      const [assignment]=await tx.$queryRaw<Assignment[]>`SELECT * FROM qa_assignments WHERE id=${attempt.assignment_id}`;
       const visible=(score:number|null,totalScore:number|null)=>assignment.result_policy==='hidden'?{score:null,totalScore:null}:{score,totalScore};
       if(attempt.submitted_at)return visible(attempt.score,attempt.total_score);
+      const [cancelled]=await tx.$queryRaw<{assignment_id:string}[]>`SELECT assignment_id FROM qa_assignment_cancellations WHERE assignment_id=${assignment.id}`;
+      if(cancelled)throw new Error('ASSIGNMENT_CANCELLED');
       const [{now}]=await tx.$queryRaw<{now:Date}[]>`SELECT clock_timestamp() AS now`;
       if(now>attempt.deadline)throw new Error('ASSIGNMENT_EXPIRED');
       const exam:Exam={id:assignment.exam_id,title:assignment.title,durationMinutes:assignment.duration_minutes,totalQuestions:assignment.questions.length,questions:assignment.questions,createdAt:assignment.opens_at.toISOString()};
