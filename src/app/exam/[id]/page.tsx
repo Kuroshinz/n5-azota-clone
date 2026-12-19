@@ -13,6 +13,7 @@ import { draftIndexKey, draftKey, questionOrder, readAttempt, secondsLeft, inspe
 import { shuffleExamQuestions, validateExamAccess } from '../../../utils/examSettings';
 import { useProctoring } from '../../../hooks/useProctoring';
 import { countedViolation, shouldCollectExam } from '@/proctoring/violationPolicy';
+import { createExamClock } from '@/utils/examClock';
 import { QuestionCard } from '../../../components/QuestionCard';
 import { isComplete, missingParts } from '@/utils/answerProgress';
 import { QuestionNavGrid } from '../../../components/QuestionNavGrid';
@@ -143,13 +144,13 @@ function ExamSession() {
   const ticket = useRef('');
   const version = useRef('');
   const attemptToken=useRef<string|undefined>();
-  const serverOffset=useRef(0);
+  const [serverClock] = useState(createExamClock);
   const indexKey=useRef('');
   const draftCandidate = useRef<{ identity: string; key: string } | null>(null);
   const [protectedDraft, setProtectedDraft] = useState(false);
   const [scheduleBlocked,setScheduleBlocked]=useState<string|null>(null);
   const [deadlineConflict,setDeadlineConflict]=useState<string|null>(null);
-  const serverTime=()=>Date.now()+serverOffset.current;
+  const serverTime=()=>serverClock.now();
   const [versionConflict, setVersionConflict] = useState(false);
   const [passwordInput, setPasswordInput] = useState('');
   const [accessError, setAccessError] = useState<string | null>(null);
@@ -284,7 +285,7 @@ function ExamSession() {
             setAccessError('Chỉ người tạo đề hoặc quản trị viên được làm thử.');
             return;
           }
-          if(Number.isFinite(data.serverNow))serverOffset.current=data.serverNow-Date.now();
+          serverClock.sync(data.serverNow);
           setScheduleBlocked(data.scheduleBlocked||null);
           version.current = typeof data.examVersion === 'string' ? data.examVersion : '';
           setLocked(!!data.locked);
@@ -355,12 +356,33 @@ function ExamSession() {
     };
     tick();
     const timer = window.setInterval(tick, 1000);
-    document.addEventListener('visibilitychange', tick);
-    return () => {
-      window.clearInterval(timer);
-      document.removeEventListener('visibilitychange', tick);
+    let active = true;
+    let clockRequest: AbortController | null = null;
+    const syncClock = () => {
+      if (isPreview || document.visibilityState !== 'visible' || !navigator.onLine || finished.current || submitInFlight.current) return;
+      // Some platforms pause their monotonic clock during device sleep. Obtain a
+      // fresh server anchor on return, without replacing the attempt or questions.
+      clockRequest?.abort();
+      const controller = new AbortController();
+      clockRequest = controller;
+      fetch(`/api/exams/${encodeURIComponent(examId)}`, {
+        cache: 'no-store', signal: controller.signal,
+        headers: ticket.current ? { 'x-exam-ticket': ticket.current } : undefined,
+      }).then(response => response.ok ? response.json() : null).then(data => {
+        if (active && !controller.signal.aborted && data?.success && serverClock.sync(data.serverNow)) tick();
+      }).catch(() => { /* Offline or unavailable: retain the monotonic estimate. */ });
     };
-  }, [hasStarted]);
+    const onVisibility = () => { tick(); syncClock(); };
+    document.addEventListener('visibilitychange', onVisibility);
+    window.addEventListener('online', syncClock);
+    return () => {
+      active = false;
+      clockRequest?.abort();
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', onVisibility);
+      window.removeEventListener('online', syncClock);
+    };
+  }, [hasStarted, examId, isPreview, serverClock]);
 
   const handleSelectOption = (questionId: number, val: StudentAnswerValue) => {
     if (autoCollect.current || submitInFlight.current || submitError || finished.current || serverTime() >= deadline.current) return;
@@ -421,7 +443,7 @@ function ExamSession() {
         const data = await fetch('/api/exams/' + encodeURIComponent(examId), {
           cache:'no-store',headers:{'x-exam-ticket':access.ticket}
         }).then(r=>r.json());
-        if(Number.isFinite(data.serverNow))serverOffset.current=data.serverNow-Date.now();
+        serverClock.sync(data.serverNow);
         if(data.scheduleBlocked){setScheduleBlocked(data.scheduleBlocked);setAccessError('Đề thi không còn trong thời gian mở.');return;}
         if (!data.success || data.locked || !data.exam?.questions?.length) throw new Error();
         ticket.current = access.ticket;
@@ -520,7 +542,7 @@ function ExamSession() {
           if(data.code==='EXAM_NOT_STARTED'||data.code==='EXAM_ENDED')setScheduleBlocked(data.code);
           return;
         }
-        serverOffset.current=data.serverNow-Date.now();
+        serverClock.sync(data.serverNow);
         attemptToken.current=data.attemptToken;
         deadline.current=Math.min(resume?.saved.deadline??(serverTime()+duration*1000),data.deadline);
       }catch{setAccessError('Không thể kết nối để bắt đầu. Bản nháp vẫn được giữ.');return;}
