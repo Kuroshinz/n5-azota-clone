@@ -1,0 +1,4 @@
+# P0 — Phân tích phổ điểm và câu hỏi trung thực
+- Từ main `be93014`, chuẩn hóa điểm đã lưu theo thang 10 (không chấm lại bài, không sửa score); bản ghi điểm/thang điểm không hợp lệ loại khỏi mẫu phổ điểm và hiện số lượng. Tính tỷ lệ đúng từ câu trả lời đọc được, bài trống hợp lệ vẫn trong mẫu, dữ liệu hỏng loại khỏi mẫu câu hỏi và cảnh báo riêng. Dùng logic chấm hiện có (trắc nghiệm, số thập phân, đúng/sai toàn phần) cho tỷ lệ đúng; không đổi công thức chấm. Khi không có mẫu, hiển thị chưa có dữ liệu thay vì điểm 0 hoặc độ khó giả.
+- UI admin giữ thiết kế Zenox, histogram dùng mẫu điểm hợp lệ, tỷ lệ đúng dùng mẫu đáp án đọc được. Không thay DB/schema/config. Tỷ lệ đúng theo toàn bộ câu, không phải tỷ lệ điểm thành phần đúng/sai.
+- RED/GREEN unit 2 tests và TypeScript pass; gate full Vitest, build, PG localhost và browser desktop/mobile đang chạy. Chỉ QA khi gate chưa hoàn tất.

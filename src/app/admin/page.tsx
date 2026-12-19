@@ -3010,24 +3010,26 @@ export default function AdminDashboardPage() {
                       <span className="text-2xl font-black text-indigo-900 mt-1 block">{analyticsData.totalSubmissions}</span>
                     </div>
                     <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 text-center">
-                      <span className="text-[11px] font-bold uppercase tracking-wider text-gray-400 block">Điểm trung bình</span>
-                      <span className="text-2xl font-black text-indigo-600 mt-1 block">{analyticsData.averageScore}</span>
+                      <span className="text-[11px] font-bold uppercase tracking-wider text-gray-400 block">Điểm TB (thang 10)</span>
+                      <span className="text-2xl font-black text-indigo-600 mt-1 block">{analyticsData.averageScore ?? '—'}</span>
                     </div>
                     <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 text-center">
-                      <span className="text-[11px] font-bold uppercase tracking-wider text-gray-400 block">Điểm cao nhất</span>
-                      <span className="text-2xl font-black text-emerald-600 mt-1 block">{analyticsData.highestScore}</span>
+                      <span className="text-[11px] font-bold uppercase tracking-wider text-gray-400 block">Điểm cao nhất (thang 10)</span>
+                      <span className="text-2xl font-black text-emerald-600 mt-1 block">{analyticsData.highestScore ?? '—'}</span>
                     </div>
                     <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 text-center">
-                      <span className="text-[11px] font-bold uppercase tracking-wider text-gray-400 block">Điểm thấp nhất</span>
-                      <span className="text-2xl font-black text-rose-600 mt-1 block">{analyticsData.lowestScore}</span>
+                      <span className="text-[11px] font-bold uppercase tracking-wider text-gray-400 block">Điểm thấp nhất (thang 10)</span>
+                      <span className="text-2xl font-black text-rose-600 mt-1 block">{analyticsData.lowestScore ?? '—'}</span>
                     </div>
                   </div>
 
+                  {analyticsData.invalidScoreCount>0 && <p role="status" className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">{analyticsData.invalidScoreCount} lượt có điểm/thang điểm không xác minh được, không tính vào phổ điểm.</p>}
+                  {analyticsData.unreadableAnswerCount>0 && <p role="status" className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">{analyticsData.unreadableAnswerCount} lượt có dữ liệu câu trả lời không đọc được, không tính vào tỷ lệ đúng. Điểm đã ghi nhận không thay đổi.</p>}
                   {/* Score Distribution Histogram */}
                   <div className="rounded-xl border border-gray-200 bg-white p-4 space-y-3">
                     <h4 className="text-xs font-bold uppercase tracking-wider text-gray-700 flex items-center justify-between">
                       <span>Phân bố phổ điểm (Histogram)</span>
-                      <span className="text-[11px] font-normal text-gray-400">Thang điểm 10</span>
+                      <span className="text-[11px] font-normal text-gray-400">Thang điểm 10 · {analyticsData.scoreSampleCount} lượt hợp lệ</span>
                     </h4>
 
                     <div className="space-y-2 pt-1">
@@ -3039,8 +3041,8 @@ export default function AdminDashboardPage() {
                         { label: '0.0 - 1.9 đ (Kém)', key: '0-2', color: 'bg-rose-500' },
                       ].map((bar) => {
                         const count = analyticsData.scoreDistribution?.[bar.key] || 0;
-                        const pct = analyticsData.totalSubmissions > 0
-                          ? Math.round((count / analyticsData.totalSubmissions) * 100)
+                        const pct = analyticsData.scoreSampleCount > 0
+                          ? Math.round((count / analyticsData.scoreSampleCount) * 100)
                           : 0;
 
                         return (
@@ -3083,12 +3085,12 @@ export default function AdminDashboardPage() {
                             <tr key={qs.questionId} className="hover:bg-slate-50/60">
                               <td className="px-3 py-2 font-bold text-gray-900">Câu {qs.displayNumber}</td>
                               <td className="px-3 py-2 max-w-xs truncate text-gray-600">{qs.content}</td>
-                              <td className="px-3 py-2 text-center text-emerald-700 font-semibold">{qs.correctCount} / {analyticsData.totalSubmissions}</td>
+                              <td className="px-3 py-2 text-center text-emerald-700 font-semibold">{qs.correctCount} / {analyticsData.answersSampleCount}</td>
                               <td className="px-3 py-2 text-center">
-                                <span className="font-bold">{qs.accuracy}%</span>
+                                <span className="font-bold">{qs.accuracy===null ? "—" : qs.accuracy+"%"}</span>
                               </td>
                               <td className="px-3 py-2 text-right">
-                                {qs.isDifficult ? (
+                                {qs.accuracy===null ? <span className="text-gray-400">Chưa có dữ liệu</span> : qs.isDifficult ? (
                                   <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-100 text-rose-800 border border-rose-200">
                                     <AlertTriangle className="w-3 h-3" />
                                     Câu khó / Tỷ lệ sai cao
