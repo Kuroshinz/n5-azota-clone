@@ -7,7 +7,7 @@ const version='a'.repeat(64);
  const browser=await chromium.launch({headless:true,executablePath:process.env.QA_CHROMIUM_PATH||undefined,args:['--no-sandbox']});
  try {
   for(const viewport of [{width:1280,height:800},{width:390,height:844}]){
-   const ctx=await browser.newContext({viewport});
+   const ctx=await browser.newContext({viewport,serviceWorkers:'block'});
    await ctx.addInitScript(()=>{Object.defineProperty(Element.prototype,'requestFullscreen',{configurable:true,value:async()=>{}});});
    const exam={id:'qa-sensor',title:'QA Sensor',durationMinutes:20,totalQuestions:2,isPublic:true,createdAt:new Date().toISOString(),settings:{enableProctoring:true,maxViolations:2},questions:[1,2].map(id=>({id,type:'multiple_choice',rawText:'QA',content:'QA question '+id,score:5,options:[{key:'A',content:'Chọn A '+id},{key:'B',content:'Chọn B '+id}]}))};
    const payloads=[];
@@ -23,7 +23,7 @@ const version='a'.repeat(64);
    const page=await ctx.newPage();
    await page.goto(base+'/exam/qa-sensor');
    await page.getByPlaceholder('Nhập họ và tên của bạn để nộp bài...').fill('QA Guest');
-   await page.getByRole('button',{name:'Bắt đầu làm bài thi'}).click();
+   await page.getByRole('button',{name:'Bật Fullscreen & Bắt đầu thi'}).click();
    await page.getByText('Chọn A 1',{exact:true}).click();
    const leave=()=>page.evaluate(()=>{window.dispatchEvent(new Event('blur'));window.dispatchEvent(new Event('focus'));});
    await leave();
@@ -35,7 +35,7 @@ const version='a'.repeat(64);
    await page.waitForTimeout(1100);
    assert.equal(payloads.length,0,'first violation must not submit');
    await leave();
-   await page.getByText('BÀI THI BỊ CƯỠNG CHẾ THU',{exact:true}).waitFor({timeout:5000});
+   await page.getByText('ĐANG TỰ ĐỘNG THU BÀI',{exact:true}).waitFor({timeout:5000});
    await page.getByRole('button',{name:'Thử nộp lại'}).waitFor({timeout:7000});
    assert.equal(payloads.length,1);assert.deepEqual(payloads[0].answers,{1:'A',2:'A'});
    assert.equal(payloads[0].proctoringReport.outScreenCount,2);assert.equal(payloads[0].proctoringReport.events.filter(e=>e.type==='out_screen').length,2);

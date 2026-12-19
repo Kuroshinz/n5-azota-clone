@@ -40,7 +40,7 @@ export const ProctoringModal: React.FC<ProctoringModalProps> = ({
         </div>
 
         <h3 className="text-xl font-bold text-gray-900 mb-2">
-          {isLimitReached ? 'BÀI THI BỊ CƯỠNG CHẾ THU' : 'CẢNH BÁO VI PHẠM THI'}
+          {isLimitReached ? 'ĐANG TỰ ĐỘNG THU BÀI' : 'CẢNH BÁO VI PHẠM THI'}
         </h3>
 
         <div className="mb-4 rounded-xl bg-rose-50 p-4 border border-rose-200 text-sm text-rose-800 font-medium">
@@ -63,7 +63,7 @@ export const ProctoringModal: React.FC<ProctoringModalProps> = ({
 
           {isLimitReached && (
             <div className="mt-2 text-xs font-bold text-rose-800 bg-rose-100/80 rounded-lg p-2">
-              Bạn đã vượt quá giới hạn vi phạm cho phép. Hệ thống đang tự động thu bài và gửi kết quả!
+              Bạn đã đạt ngưỡng vi phạm cho phép. Hệ thống đang gửi bài; chưa xác nhận nộp thành công.
             </div>
           )}
         </div>

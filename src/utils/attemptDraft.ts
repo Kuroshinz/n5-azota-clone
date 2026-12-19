@@ -1,5 +1,8 @@
 import type { Question, StudentAnswerValue } from '../types/exam';
 
+const attemptIdPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const draftKeyPattern = /^zenox:attempt:1:[a-f0-9]{64}$/;
+
 export type AttemptDraft = {
   attemptId: string;
   examVersion?: string;
@@ -38,7 +41,8 @@ export function readAttempt(raw: string | null, questions: Question[], maxSecond
   if (!raw) return null;
   try {
     const saved: AttemptDraft = JSON.parse(raw);
-    if (!saved || typeof saved.attemptId !== 'string' || !/^[a-f0-9-]{36}$/i.test(saved.attemptId) ||
+    if (!saved || typeof saved.attemptId !== 'string' || !attemptIdPattern.test(saved.attemptId) ||
+        (saved.submitted !== undefined && typeof saved.submitted !== 'boolean') ||
         (saved.examVersion !== undefined && (typeof saved.examVersion !== 'string' || !/^[a-f0-9]{64}$/.test(saved.examVersion))) ||
         (saved.attemptToken!==undefined&&(typeof saved.attemptToken!=='string'||!/^\d{13}\.\d{13}\.[a-f0-9]{64}$/.test(saved.attemptToken))) ||
         !Number.isFinite(saved.deadline) || saved.deadline < now - 86400000 ||
@@ -48,7 +52,7 @@ export function readAttempt(raw: string | null, questions: Question[], maxSecond
         saved.current >= questions.length || !['all','single'].includes(saved.mode)) return null;
     const byId = new Map(questions.map(q => [q.id, q]));
     if (new Set(saved.order.map(entry => entry.id)).size !== questions.length ||
-        saved.flags.some(id => !byId.has(id)) || Object.keys(saved.answers).some(id => !byId.has(Number(id)))) return null;
+        saved.flags.some(id => !byId.has(id)) || Object.keys(saved.answers).some(id => String(Number(id)) !== id || !byId.has(Number(id)))) return null;
     const ordered = saved.order.map(entry => {
       const q = byId.get(entry.id);
       if (!q) throw new Error();
@@ -70,4 +74,46 @@ export function readAttempt(raw: string | null, questions: Question[], maxSecond
     saved.deadline = Math.min(saved.deadline, now + maxSeconds * 1000);
     return { saved, ordered };
   } catch { return null; }
+}
+
+
+type DraftReader = Pick<Storage, 'getItem'>;
+
+/** Reading an existing invalid draft is different from finding no draft. Never overwrite it. */
+export function inspectDraftForStart(storage: DraftReader, key: string, index: string, questions: Question[], maxSeconds: number, now = Date.now()) {
+  const previous = storage.getItem(index);
+  if (previous && draftKeyPattern.test(previous) && previous !== key && storage.getItem(previous) !== null) {
+    return { kind: 'protected', reason: 'different-content' } as const;
+  }
+  const raw = storage.getItem(key);
+  if (raw === null) return { kind: 'new' } as const;
+  const attempt = readAttempt(raw, questions, maxSeconds, now);
+  return attempt ? { kind: 'resume', attempt } as const : { kind: 'protected', reason: 'unreadable' } as const;
+}
+
+/** Look up the indexed draft first, then a verified current-content key if available. */
+export function findDraftBackup(storage: DraftReader, index: string, currentKey?: string) {
+  const previous = storage.getItem(index);
+  if (previous && draftKeyPattern.test(previous)) {
+    const raw = storage.getItem(previous);
+    if (raw !== null) return raw;
+  }
+  return currentKey && draftKeyPattern.test(currentKey) ? storage.getItem(currentKey) : null;
+}
+
+/** Export a clean answer sheet if possible; otherwise preserve the exact unreadable bytes as text. */
+export function prepareDraftBackup(examId: string, raw: string) {
+  try {
+    const saved = JSON.parse(raw);
+    if (!saved || typeof saved.attemptId !== 'string' || !attemptIdPattern.test(saved.attemptId) ||
+        (saved.examVersion !== undefined && (typeof saved.examVersion !== 'string' || !/^[a-f0-9]{64}$/.test(saved.examVersion))) ||
+        !saved.answers || typeof saved.answers !== 'object' || Array.isArray(saved.answers) ||
+        Object.entries(saved.answers).some(([id, value]) => {
+          const number = Number(id);
+          return !Number.isSafeInteger(number) || number <= 0 || String(number) !== id ||
+            (typeof value !== 'string' && (!value || typeof value !== 'object' || Array.isArray(value) ||
+              Object.entries(value).some(([key, part]) => !['a','b','c','d'].includes(key) || typeof part !== 'boolean')));
+        })) return { kind: 'raw', raw } as const;
+    return { kind: 'answers', data: { examId, examVersion: saved.examVersion, attemptId: saved.attemptId, answers: saved.answers } } as const;
+  } catch { return { kind: 'raw', raw } as const; }
 }

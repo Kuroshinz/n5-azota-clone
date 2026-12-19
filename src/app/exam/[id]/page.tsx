@@ -9,7 +9,7 @@ import {
   getExam,
   saveExam,
 } from '../../../storage/examStorage';
-import { draftIndexKey, draftKey, questionOrder, readAttempt, secondsLeft } from '@/utils/attemptDraft';
+import { draftIndexKey, draftKey, questionOrder, readAttempt, secondsLeft, inspectDraftForStart, findDraftBackup, prepareDraftBackup } from '@/utils/attemptDraft';
 import { shuffleExamQuestions, validateExamAccess } from '../../../utils/examSettings';
 import { useProctoring } from '../../../hooks/useProctoring';
 import { countedViolation, shouldCollectExam } from '@/proctoring/violationPolicy';
@@ -145,6 +145,8 @@ function ExamSession() {
   const attemptToken=useRef<string|undefined>();
   const serverOffset=useRef(0);
   const indexKey=useRef('');
+  const draftCandidate = useRef<{ identity: string; key: string } | null>(null);
+  const [protectedDraft, setProtectedDraft] = useState(false);
   const [scheduleBlocked,setScheduleBlocked]=useState<string|null>(null);
   const [deadlineConflict,setDeadlineConflict]=useState<string|null>(null);
   const serverTime=()=>Date.now()+serverOffset.current;
@@ -226,6 +228,7 @@ function ExamSession() {
       setShowWarningModal(true);
       if (shouldCollectExam(event, currentReport, maxViolations)) {
         autoCollect.current = true;
+        persist(true);
         setIsAutoSubmitting(true);
         // Use the latest committed answers, and schedule collection only once.
         autoCollectTimer.current = setTimeout(() => {
@@ -333,7 +336,7 @@ function ExamSession() {
 
   useEffect(() => {
     if (!hasStarted || isPreview) return;
-    const save = () => persist(submitInFlight.current || submitError);
+    const save = () => persist(autoCollect.current || submitInFlight.current || submitError);
     save();
     window.addEventListener('pagehide', save);
     return () => window.removeEventListener('pagehide', save);
@@ -399,6 +402,7 @@ function ExamSession() {
     }
 
     setAccessError(null);
+    setProtectedDraft(false);
 
     let questionsToDisplay = displayQuestions;
     let activeExam=exam;
@@ -460,15 +464,27 @@ function ExamSession() {
       try {
         const identity = user?.id ? 'account:' + user.id : 'guest:' + JSON.stringify([activeName, studentPhone.trim()]);
         const key = await draftKey(examId, identity, isRetryParam, questionsToDisplay);
-        storageKey.current = key;
-        indexKey.current=await draftIndexKey(examId,identity,isRetryParam);
-        const previousKey=sessionStorage.getItem(indexKey.current);
-        if(previousKey && previousKey!==key && sessionStorage.getItem(previousKey)){
-          setAccessError('Đề đã thay đổi nội dung. Hãy tải bản nháp đã lưu và mở thẻ mới nếu muốn bắt đầu lượt thi khác.');
+        const index = await draftIndexKey(examId,identity,isRetryParam);
+        draftCandidate.current = { identity, key };
+        const decision = inspectDraftForStart(sessionStorage, key, index, questionsToDisplay, duration, serverTime());
+        if (decision.kind === 'protected') {
+          storageKey.current = '';
+          indexKey.current = '';
+          setProtectedDraft(true);
+          setAccessError(decision.reason === 'different-content'
+            ? 'Đề đã thay đổi nội dung. Bản nháp cũ vẫn được giữ. Hãy tải bản nháp trước khi bắt đầu lượt khác.'
+            : 'Bản nháp đã lưu không thể tiếp tục (có thể đã quá cũ hoặc bị lỗi). Hãy tải bản nháp; hệ thống không ghi đè dữ liệu cũ.');
           return;
         }
-        resume = readAttempt(sessionStorage.getItem(key), questionsToDisplay, duration,serverTime());
-      } catch { setSaveFailed(true); }
+        storageKey.current = key;
+        indexKey.current = index;
+        resume = decision.kind === 'resume' ? decision.attempt : null;
+      } catch {
+        // If reading storage failed, do not risk writing over an unseen draft.
+        storageKey.current = '';
+        indexKey.current = '';
+        setSaveFailed(true);
+      }
       finally { setChecking(false); }
     }
     const resumedDifferentVersion=Boolean(resume?.saved.examVersion&&resume.saved.examVersion!==version.current);
@@ -584,25 +600,31 @@ function ExamSession() {
     }
   };
 
-  const exportAnswers=(data:object)=>{
-    const blob=new Blob([JSON.stringify(data,null,2)],{type:'application/json'});
+  const downloadFile=(content:string,type:string,name:string)=>{
+    const blob=new Blob([content],{type});
     const url=URL.createObjectURL(blob);
     const anchor=document.createElement('a');
-    anchor.href=url;anchor.download='Zenox-bai-lam-chua-nop.json';anchor.click();
+    anchor.href=url;anchor.download=name;anchor.click();
     setTimeout(()=>URL.revokeObjectURL(url),1000);
   };
+  const exportAnswers=(data:object)=>downloadFile(JSON.stringify(data,null,2),'application/json','Zenox-bai-lam-chua-nop.json');
   const downloadDraft = () => exportAnswers({examId:exam.id,examVersion:version.current,attemptId:pendingAttempt.current,answers});
   const downloadSavedDraft=async()=>{
     try{
       const name=user?.fullName||studentName.trim();
       if(!name){setAccessError('Nhập đúng họ tên đã dùng lúc làm bài để tìm bản nháp.');return;}
       const identity=user?.id?'account:'+user.id:'guest:'+JSON.stringify([name,studentPhone.trim()]);
-      const key=sessionStorage.getItem(await draftIndexKey(examId,identity,isRetryParam));
-      const raw=key&&key.startsWith('zenox:attempt:1:')?sessionStorage.getItem(key):null;
-      if(!raw){setAccessError('Không tìm thấy bản nháp trong thẻ này.');return;}
-      const draft=JSON.parse(raw);
-      if(!draft||typeof draft.attemptId!=='string'||!draft.answers||typeof draft.answers!=='object')throw new Error();
-      exportAnswers({examId,examVersion:draft.examVersion,attemptId:draft.attemptId,answers:draft.answers});
+      const index=await draftIndexKey(examId,identity,isRetryParam);
+      const currentKey=draftCandidate.current?.identity===identity ? draftCandidate.current.key :
+        readyId===examId && !locked && displayQuestions.length ? await draftKey(examId,identity,isRetryParam,displayQuestions) : undefined;
+      const raw=findDraftBackup(sessionStorage,index,currentKey);
+      if(raw===null){setAccessError('Không tìm thấy bản nháp trong thẻ này.');return;}
+      const backup=prepareDraftBackup(examId,raw);
+      if(backup.kind==='answers')exportAnswers(backup.data);
+      else {
+        downloadFile(backup.raw,'text/plain;charset=utf-8','Zenox-ban-nhap-goc.txt');
+        setAccessError('Không đọc được cấu trúc bản nháp; hãy giữ tệp gốc vừa tải. Không chia sẻ công khai vì tệp có thể chứa thông tin của lượt thi.');
+      }
     }catch{setAccessError('Không đọc được bản nháp đã lưu.');}
   };
 
@@ -854,6 +876,7 @@ function ExamSession() {
 
             {scheduleBlocked && <button type="button" onClick={()=>window.location.reload()} className="w-full rounded-xl border border-gray-300 py-2.5 text-sm font-semibold">Kiểm tra lại giờ mở đề</button>}
             {!isPreview && <button type="button" onClick={downloadSavedDraft} className="w-full rounded-xl border border-gray-300 py-2.5 text-sm font-semibold">Tải bản nháp đã lưu</button>}
+            {protectedDraft && <a href={`/exam/${encodeURIComponent(examId)}`} target="_blank" rel="noopener noreferrer" className="block w-full rounded-xl border border-amber-300 bg-amber-50 py-2.5 text-sm font-semibold text-amber-900">Mở lượt khác trong thẻ mới (giữ bản nháp cũ)</a>}
             <Link
               href={`/exam/${exam.id}/print`}
               target="_blank"
@@ -1085,6 +1108,7 @@ function ExamSession() {
           {!isPreview && <div role="status" className={`lg:col-span-4 flex flex-wrap items-center gap-2 rounded-xl px-3 py-2 text-xs font-medium ${offline || saveFailed ? 'bg-amber-50 text-amber-900' : 'bg-emerald-50 text-emerald-900'}`}>
             {saveFailed ? 'Không lưu được bản nháp. Hãy giữ nguyên thẻ này.' : restored ? 'Đã khôi phục bài trong thẻ này' : 'Tự lưu trong thẻ này'}
             {offline && <strong>Mất kết nối. Hãy kết nối lại để nộp bài.</strong>}
+            {(offline || saveFailed) && <button type="button" onClick={downloadDraft} className="rounded-lg border border-amber-400 bg-white px-2 py-1 font-semibold">Tải bản nháp hiện tại</button>}
           </div>}
           <div className="lg:col-span-4 flex flex-wrap gap-2 items-center rounded-2xl border border-indigo-100 bg-white p-3 text-sm">
             <strong className="mr-auto text-indigo-950">Hoàn thành {completedCount}/{displayQuestions.length} câu</strong>
