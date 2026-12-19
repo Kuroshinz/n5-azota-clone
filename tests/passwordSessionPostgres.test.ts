@@ -1,10 +1,10 @@
+import { mainPostgresTestEnabled } from '../qa/testDbGuard';
 import { describe, expect, it } from 'vitest';
 import { NextRequest } from 'next/server';
 import { authService,getAuthUser } from '@/server/authService';
 import { issueRecoveryCode,recoverPassword } from '@/server/recoveryCodes';
 
-const enabled=process.env.ZENOX_QA_LOCAL_DB==='1' &&
-  /^postgresql:\/\/[^/]+@127\.0\.0\.1:\d+\/zenox_qa_delete(?:\?|$)/.test(process.env.DATABASE_URL||'');
+const enabled = mainPostgresTestEnabled(process.env);
 const tokenRequest=(token:string)=>new NextRequest('http://localhost/api/test',{headers:{Authorization:'Bearer '+token}});
 const oldPassword='LocalFixture-123';
 const newPassword='LocalFixture-456';

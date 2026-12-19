@@ -1,3 +1,4 @@
+import { mainPostgresTestEnabled } from '../qa/testDbGuard';
 import { describe, it, expect } from 'vitest';
 import { prisma } from '../src/server/prisma';
 import { examService } from '../src/server/examService';
@@ -5,8 +6,7 @@ import { examVersion, ExamEditConflict, ExamVersionChanged } from '../src/server
 import { ExamScheduleConflict } from '../src/server/examAttempt';
 import { type Exam } from '../src/types/exam';
 
-const enabled = process.env.ZENOX_QA_LOCAL_DB === '1' &&
-  /^postgresql:\/\/[^/]+@127\.0\.0\.1:\d+\/zenox_qa_delete(?:\?|$)/.test(process.env.DATABASE_URL || '');
+const enabled = mainPostgresTestEnabled(process.env);
 const delay = (ms:number) => new Promise(resolve => setTimeout(resolve,ms));
 const create = async () => {
   const exam:Exam = {id:crypto.randomUUID(),title:'Local version QA',durationMinutes:20,totalQuestions:1,createdAt:new Date().toISOString(),isPublic:true,questions:[{id:1,type:'multiple_choice',content:'QA?',rawText:'QA',score:10,options:[{key:'A',content:'Yes'},{key:'B',content:'No'}],correctAnswer:'A'}]};

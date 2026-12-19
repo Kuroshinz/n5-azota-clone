@@ -1,10 +1,10 @@
+import { mainPostgresTestEnabled } from '../qa/testDbGuard';
 import { describe, it, expect } from 'vitest';
 import { prisma } from '@/server/prisma';
 import { deleteUnusedAccounts } from '@/server/accountDeletion';
 
 // Disposable localhost DB only. No production schema or data is accessed.
-const enabled=process.env.ZENOX_QA_LOCAL_DB==='1' &&
-  /^postgresql:\/\/[^/]+@127\.0\.0\.1:\d+\/zenox_qa_delete(?:\?|$)/.test(process.env.DATABASE_URL||'');
+const enabled = mainPostgresTestEnabled(process.env);
 
 describe.skipIf(!enabled)('Account deletion PostgreSQL concurrency',()=>{
   const user=(role='USER')=>prisma.user.create({data:{fullName:'Local user QA',phone:'qa-'+crypto.randomUUID(),passwordHash:'fake',role}});
