@@ -112,18 +112,16 @@ const route='/api/qa/classroom';
    // Prior hidden and visible assignments remain submitted after cancellation of a distinct assignment.
    await s.getByText('Đã nộp. Điểm chưa được công bố.',{exact:true}).waitFor();
    await s.getByText('Đã nộp: 10/10 điểm',{exact:true}).waitFor();
-   // Expire another attempt using a disposable DB fixture, not the client clock.
-   assert.equal(process.env.ZENOX_QA_LOCAL_DB,'1');
-   assert.equal(process.env.DATABASE_URL,process.env.ZENOX_CLASSROOM_QA_URL);
-   assert.match(process.env.DATABASE_URL,/^postgresql:\/\/[^/]+@127\.0\.0\.1:\d+\/zenox_qa_classroom$/);
-   r=await teacher.request.post(base+route,{data:{action:'assign',classId,examId:id,opensAt:new Date(Date.now()-60000).toISOString(),closesAt:new Date(Date.now()+600000).toISOString()}});
+   // Let the immutable deadline expire on the DB clock; freeze only the display clock
+   // so we can assert that a stale browser cannot bypass the server gate.
+   r=await teacher.request.post(base+route,{data:{action:'assign',classId,examId:id,opensAt:new Date(Date.now()-60000).toISOString(),closesAt:new Date(Date.now()+12000).toISOString()}});
    assert.equal(r.status(),200,await r.text());const expiryAssignment=(await r.json()).id;
    await s.reload();pending=wait(s,'start');
    await s.getByRole('button',{name:'Bắt đầu bài giao'}).click();
-   r=await pending;const expiring=(await r.json()).attempt;
+   r=await pending;assert.equal(r.status(),200,await r.text());const expiring=(await r.json()).attempt;
    await s.getByRole('radio',{name:'B. Chọn B'}).check();
-   const {PrismaClient}=require('@prisma/client');const db=new PrismaClient({datasourceUrl:process.env.DATABASE_URL});
-   try{await db.$executeRaw`UPDATE qa_assignment_attempts SET started_at=now()-interval '2 minutes',deadline=now()-interval '1 minute' WHERE id=${expiring.id}`;}finally{await db.$disconnect();}
+   await s.evaluate(()=>{const frozen=performance.now();performance.now=()=>frozen;});
+   await new Promise(resolve=>setTimeout(resolve,Math.max(0,Date.parse(expiring.deadline)-Date.now()+600)));
    pending=wait(s,'submit');await s.getByRole('button',{name:'Nộp bài giao'}).click();
    r=await pending;assert.equal(r.status(),409);assert.equal((await r.json()).code,'ASSIGNMENT_EXPIRED');
    await s.getByText('Lượt thi đã hết hạn. Bạn vẫn có thể tải bản nháp.',{exact:true}).waitFor();

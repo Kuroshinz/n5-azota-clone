@@ -34,7 +34,13 @@ CREATE TABLE qa_assignment_roster (
   user_id text NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
   PRIMARY KEY (assignment_id,user_id)
 );
--- One-way per-student access revocation; preserve the roster, attempts and grades.
+-- Snapshot roster sealing audit, set once in assignment creation transaction.
+CREATE TABLE qa_assignment_roster_seals (
+  assignment_id text PRIMARY KEY REFERENCES qa_assignments(id) ON DELETE RESTRICT,
+  creation_txid bigint NOT NULL DEFAULT txid_current(),
+  sealed_at timestamptz NOT NULL DEFAULT clock_timestamp()
+);
+-- One-way per-student access revocation; preserve roster, attempts and grades.
 CREATE TABLE qa_assignment_revocations (
   assignment_id text NOT NULL,
   user_id text NOT NULL,
@@ -56,7 +62,8 @@ CREATE TABLE qa_assignment_attempts (
   UNIQUE (assignment_id,user_id),
   FOREIGN KEY (assignment_id,user_id) REFERENCES qa_assignment_roster(assignment_id,user_id) ON DELETE RESTRICT,
   CHECK ((submitted_at IS NULL AND answers IS NULL AND score IS NULL AND total_score IS NULL) OR
-         (submitted_at IS NOT NULL AND answers IS NOT NULL AND score IS NOT NULL AND total_score IS NOT NULL))
+         (submitted_at IS NOT NULL AND answers IS NOT NULL AND score IS NOT NULL AND total_score IS NOT NULL)),
+  CHECK (submitted_at IS NULL OR (score>=0 AND total_score>=0 AND score<=total_score AND total_score<'Infinity'::double precision))
 );
 -- Makeup window for a rostered student who has never started this assignment.
 CREATE TABLE qa_makeup_grants (
@@ -97,3 +104,41 @@ CREATE TRIGGER qa_makeup_immutable BEFORE UPDATE OR DELETE ON qa_makeup_grants
 
 CREATE TRIGGER qa_revocation_immutable BEFORE UPDATE OR DELETE ON qa_assignment_revocations
   FOR EACH ROW EXECUTE FUNCTION qa_reject_assignment_mutation();
+
+-- Seal the roster in the same transaction as the assignment snapshot. A deferred
+-- check also rejects concurrent or later INSERTs that might otherwise race a seal.
+CREATE FUNCTION qa_require_roster_seal() RETURNS trigger LANGUAGE plpgsql AS $$
+DECLARE parent_id text;
+BEGIN
+  IF TG_TABLE_NAME='qa_assignments' THEN parent_id=NEW.id;
+  ELSE parent_id=NEW.assignment_id; END IF;
+  IF NOT EXISTS (SELECT 1 FROM qa_assignment_roster_seals
+    WHERE assignment_id=parent_id AND creation_txid=txid_current()) THEN
+    RAISE EXCEPTION 'Assignment roster must be sealed in the creation transaction';
+  END IF;
+  RETURN NEW;
+END;
+$$;
+CREATE CONSTRAINT TRIGGER qa_assignment_needs_seal AFTER INSERT ON qa_assignments
+  DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION qa_require_roster_seal();
+CREATE CONSTRAINT TRIGGER qa_roster_insert_needs_seal AFTER INSERT ON qa_assignment_roster
+  DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION qa_require_roster_seal();
+CREATE TRIGGER qa_roster_immutable BEFORE UPDATE OR DELETE ON qa_assignment_roster
+  FOR EACH ROW EXECUTE FUNCTION qa_reject_assignment_mutation();
+CREATE TRIGGER qa_roster_seal_immutable BEFORE UPDATE OR DELETE ON qa_assignment_roster_seals
+  FOR EACH ROW EXECUTE FUNCTION qa_reject_assignment_mutation();
+
+CREATE FUNCTION qa_protect_attempt_mutation() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  IF TG_OP='DELETE' THEN RAISE EXCEPTION 'Assignment attempt cannot be deleted'; END IF;
+  IF OLD.submitted_at IS NOT NULL OR NEW.submitted_at IS NULL OR
+    NEW.id IS DISTINCT FROM OLD.id OR NEW.assignment_id IS DISTINCT FROM OLD.assignment_id OR
+    NEW.user_id IS DISTINCT FROM OLD.user_id OR NEW.started_at IS DISTINCT FROM OLD.started_at OR
+    NEW.deadline IS DISTINCT FROM OLD.deadline THEN
+    RAISE EXCEPTION 'Attempt identity, original timing and submitted grade are immutable';
+  END IF;
+  RETURN NEW;
+END;
+$$;
+CREATE TRIGGER qa_attempt_immutable BEFORE UPDATE OR DELETE ON qa_assignment_attempts
+  FOR EACH ROW EXECUTE FUNCTION qa_protect_attempt_mutation();

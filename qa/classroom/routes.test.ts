@@ -138,10 +138,12 @@ describe.skipIf(!enabled)('Classroom API permissions (disposable localhost only)
     expect(rows.find(r=>r.id===active).status).toBe('available');
     const {attempt}=await (await post(student.token,{action:'start',assignmentId:active})).json();
     rows=await getRows();expect(rows.find(r=>r.id===active).status).toBe('in_progress');
-    await db.$executeRaw`UPDATE qa_assignment_attempts SET started_at=now()-interval '2 minutes',deadline=now()-interval '1 minute' WHERE id=${attempt.id}`;
-    rows=await getRows();const expired=rows.find(r=>r.id===active);
-    expect(expired.status).toBe('expired');expect(expired.attempt_id).toBe(attempt.id);
-    expect((await post(student.token,{action:'start',assignmentId:active})).status).toBe(409);
+    const expiredId=crypto.randomUUID();
+    await db.$executeRaw`INSERT INTO qa_assignment_attempts(id,assignment_id,user_id,started_at,deadline) VALUES(${expiredId},${closed},${student.user.id},now()-interval '2 minutes',now()-interval '1 minute')`;
+    rows=await getRows();const expired=rows.find(r=>r.id===closed);
+    expect(expired.status).toBe('expired');expect(expired.attempt_id).toBe(expiredId);
+    expect(rows.find(r=>r.id===active).attempt_id).toBe(attempt.id);
+    expect((await post(student.token,{action:'start',assignmentId:closed})).status).toBe(409);
   });
 
   it('extends only one owned unfinished attempt once, preserving version, sibling attempts and grade',async()=>{
@@ -151,9 +153,10 @@ describe.skipIf(!enabled)('Classroom API permissions (disposable localhost only)
     const {id:classId}=await (await post(teacher.token,{action:'create_class',name:'QA extend'})).json();
     for(const actor of [student,second])await post(teacher.token,{action:'enroll',classId,phone:actor.user.phone});
     const {id:assignmentId}=await (await post(teacher.token,{action:'assign',classId,examId:exam.id,opensAt:new Date(Date.now()-60000).toISOString(),closesAt:new Date(Date.now()+600000).toISOString()})).json();
-    const {attempt}=await (await post(student.token,{action:'start',assignmentId})).json();
+    const ownerWorkspace=(await (await get(teacher.token)).json()).owned.find((a:any)=>a.id===assignmentId);
+    const attempt={id:crypto.randomUUID(),version:ownerWorkspace.version};
+    await db.$executeRaw`INSERT INTO qa_assignment_attempts(id,assignment_id,user_id,started_at,deadline) VALUES(${attempt.id},${assignmentId},${student.user.id},now()-interval '2 minutes',now()-interval '1 minute')`;
     const sibling=(await (await post(second.token,{action:'start',assignmentId})).json()).attempt;
-    await db.$executeRaw`UPDATE qa_assignment_attempts SET started_at=now()-interval '2 minutes',deadline=now()-interval '1 minute' WHERE id=${attempt.id}`;
     const extend={action:'extend_attempt',assignmentId,attemptId:attempt.id,minutes:15};
     for(const actor of [student,outsider])expect((await post(actor.token,extend)).status).toBe(403);
     expect((await post(teacher.token,{...extend,minutes:121})).status).toBe(400);

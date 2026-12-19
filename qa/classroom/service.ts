@@ -117,6 +117,7 @@ export class ClassroomQA {
         VALUES (${id},${classId},${paper.id},${paper.title},${version},${JSON.stringify(questions)}::jsonb,${policy},${paper.durationMinutes},${opens},${closes})`;
       await tx.$executeRaw`INSERT INTO qa_assignment_roster (assignment_id,user_id)
         SELECT ${id},user_id FROM qa_class_members WHERE classroom_id=${classId} AND active=true`;
+      await tx.$executeRaw`INSERT INTO qa_assignment_roster_seals(assignment_id) VALUES(${id})`;
       return id;
     });
   }

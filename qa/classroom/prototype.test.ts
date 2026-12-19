@@ -71,8 +71,8 @@ describe.skipIf(!enabled)('Classroom and immutable assignments — isolated Post
     await expect(service.start(future.student.id,future.assignmentId)).rejects.toThrow('ASSIGNMENT_CLOSED');
     const closed=await fixture(-120000,-60000);
     await expect(service.start(closed.student.id,closed.assignmentId)).rejects.toThrow('ASSIGNMENT_CLOSED');
-    const f=await fixture();const attempt=await service.start(f.student.id,f.assignmentId);
-    await db.$executeRaw`UPDATE qa_assignment_attempts SET started_at=now()-interval '2 minutes',deadline=now()-interval '1 minute' WHERE id=${attempt.id}`;
+    const f=await fixture(-120000,-60000);const attempt={id:randomUUID()};
+    await db.$executeRaw`INSERT INTO qa_assignment_attempts(id,assignment_id,user_id,started_at,deadline) VALUES(${attempt.id},${f.assignmentId},${f.student.id},now()-interval '2 minutes',now()-interval '1 minute')`;
     await expect(service.submit(f.student.id,attempt.id,{1:'A'})).rejects.toThrow('ASSIGNMENT_EXPIRED');
     const [row]=await db.$queryRaw<{score:number|null}[]>`SELECT score FROM qa_assignment_attempts WHERE id=${attempt.id}`;
     expect(row.score).toBeNull();
@@ -109,6 +109,27 @@ describe.skipIf(!enabled)('Classroom and immutable assignments — isolated Post
     }else{
       expect(revoke.reason).toMatchObject({message:'ATTEMPT_ALREADY_SUBMITTED'});expect(submit).toMatchObject({status:'fulfilled',value:{score:10,totalScore:10}});expect(row.score).toBe(10);expect(row.revoked_at).toBeNull();
     }
+  });
+
+  it('enforces immutable roster, original attempt timing and submitted grade even through direct SQL',async()=>{
+    const f=await fixture();
+    const unsealed=randomUUID();
+    await expect(db.$executeRaw`INSERT INTO qa_assignments(id,classroom_id,exam_id,title,questions,result_policy,version,duration_minutes,opens_at,closes_at)
+      SELECT ${unsealed},classroom_id,exam_id,title,questions,result_policy,version,duration_minutes,opens_at,closes_at FROM qa_assignments WHERE id=${f.assignmentId}`).rejects.toThrow();
+    await expect(db.$executeRaw`INSERT INTO qa_assignment_roster(assignment_id,user_id) VALUES(${f.assignmentId},${f.outsider.id})`).rejects.toThrow();
+    await expect(db.$executeRaw`DELETE FROM qa_assignment_roster_seals WHERE assignment_id=${f.assignmentId}`).rejects.toThrow();
+    await expect(db.$executeRaw`DELETE FROM qa_assignment_roster WHERE assignment_id=${f.assignmentId} AND user_id=${f.student.id}`).rejects.toThrow();
+    await expect(db.$executeRaw`UPDATE qa_assignment_roster SET user_id=${f.outsider.id} WHERE assignment_id=${f.assignmentId} AND user_id=${f.student.id}`).rejects.toThrow();
+    const attempt=await service.start(f.student.id,f.assignmentId);
+    await expect(db.$executeRaw`DELETE FROM qa_assignment_attempts WHERE id=${attempt.id}`).rejects.toThrow();
+    await expect(db.$executeRaw`UPDATE qa_assignment_attempts SET deadline=deadline+interval '1 minute' WHERE id=${attempt.id}`).rejects.toThrow();
+    expect(await service.submit(f.student.id,attempt.id,{1:'A'})).toEqual({score:10,totalScore:10});
+    await expect(db.$executeRaw`UPDATE qa_assignment_attempts SET score=0 WHERE id=${attempt.id}`).rejects.toThrow();
+    await expect(db.$executeRaw`UPDATE qa_assignment_attempts SET answers='{}'::jsonb WHERE id=${attempt.id}`).rejects.toThrow();
+    await expect(db.$executeRaw`DELETE FROM qa_assignment_attempts WHERE id=${attempt.id}`).rejects.toThrow();
+    const [row]=await db.$queryRaw<{score:number;answers:object;deadline:Date}[]>`SELECT score,answers,deadline FROM qa_assignment_attempts WHERE id=${attempt.id}`;
+    expect(row).toEqual({score:10,answers:{1:'A'},deadline:attempt.deadline});
+    expect(await service.submit(f.student.id,attempt.id,{1:'B'})).toEqual({score:10,totalScore:10});
   });
 
 });
