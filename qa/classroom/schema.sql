@@ -34,6 +34,15 @@ CREATE TABLE qa_assignment_roster (
   user_id text NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
   PRIMARY KEY (assignment_id,user_id)
 );
+-- One-way per-student access revocation; preserve the roster, attempts and grades.
+CREATE TABLE qa_assignment_revocations (
+  assignment_id text NOT NULL,
+  user_id text NOT NULL,
+  actor_id text NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
+  revoked_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+  PRIMARY KEY (assignment_id,user_id),
+  FOREIGN KEY (assignment_id,user_id) REFERENCES qa_assignment_roster(assignment_id,user_id) ON DELETE RESTRICT
+);
 CREATE TABLE qa_assignment_attempts (
   id text PRIMARY KEY,
   assignment_id text NOT NULL,
@@ -84,4 +93,7 @@ CREATE TRIGGER qa_cancellation_immutable BEFORE UPDATE OR DELETE ON qa_assignmen
 CREATE TRIGGER qa_extension_immutable BEFORE UPDATE OR DELETE ON qa_attempt_extensions
   FOR EACH ROW EXECUTE FUNCTION qa_reject_assignment_mutation();
 CREATE TRIGGER qa_makeup_immutable BEFORE UPDATE OR DELETE ON qa_makeup_grants
+  FOR EACH ROW EXECUTE FUNCTION qa_reject_assignment_mutation();
+
+CREATE TRIGGER qa_revocation_immutable BEFORE UPDATE OR DELETE ON qa_assignment_revocations
   FOR EACH ROW EXECUTE FUNCTION qa_reject_assignment_mutation();

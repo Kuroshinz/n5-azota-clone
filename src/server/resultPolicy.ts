@@ -28,6 +28,7 @@ export function studentResult(submission: Submission, exam: Exam | null, viewer:
     totalScore: submission.totalScore,
     scoreHidden: policy === 'hidden',
     answers: policy === 'score_and_answers' ? submission.answers : {},
+    ...(policy==='score_and_answers'&&submission.answersUnavailable?{answersUnavailable:true}:{}),
     proctoringReport: submission.proctoringReport,
   };
 }

@@ -224,4 +224,35 @@ describe.skipIf(!enabled)('Classroom API permissions (disposable localhost only)
     const existing=await post(teacher.token,{...grant,assignmentId:past});expect(existing.status).toBe(409);expect((await existing.json()).code).toBe('MAKEUP_ATTEMPT_EXISTS');
   });
 
+  it('revokes a single rostered unfinished student without deleting or regrading any attempt',async()=>{
+    const [teacher,student,sibling,outsider]=await Promise.all([account(),account(),account(),account()]);
+    const q={id:1,type:'multiple_choice',rawText:'QA',content:'QA?',score:10,options:[{key:'A',content:'A'},{key:'B',content:'B'}],correctAnswer:'A'};
+    const exam=await db.exam.create({data:{id:crypto.randomUUID(),title:'QA revoke',authorId:teacher.user.id,questionsJson:JSON.stringify([q]),durationMinutes:10,totalQuestions:1}});
+    const {id:classId}=await (await post(teacher.token,{action:'create_class',name:'QA revoke'})).json();
+    for(const user of [student,sibling])expect((await post(teacher.token,{action:'enroll',classId,phone:user.user.phone})).status).toBe(200);
+    const schedule={opensAt:new Date(Date.now()-60000).toISOString(),closesAt:new Date(Date.now()+600000).toISOString()};
+    const {id:assignmentId}=await (await post(teacher.token,{action:'assign',classId,examId:exam.id,...schedule})).json();
+    const {attempt}=await (await post(student.token,{action:'start',assignmentId})).json();
+    const revoke={action:'revoke_student',assignmentId,studentId:student.user.id};
+    expect((await post(outsider.token,revoke)).status).toBe(403);
+    expect((await post(teacher.token,{...revoke,studentId:outsider.user.id})).status).toBe(403);
+    const revoked=await Promise.all([post(teacher.token,revoke),post(teacher.token,revoke)]);
+    for(const r of revoked)expect(r.status).toBe(200);
+    const [a,b]=await Promise.all(revoked.map(r=>r.json()));expect(a.revokedAt).toBe(b.revokedAt);
+    const blocked=await post(student.token,{action:'start',assignmentId});expect(blocked.status).toBe(409);expect((await blocked.json()).code).toBe('ASSIGNMENT_REVOKED');
+    const failed=await post(student.token,{action:'submit',attemptId:attempt.id,answers:{1:'A'}});expect(failed.status).toBe(409);expect((await failed.json()).code).toBe('ASSIGNMENT_REVOKED');
+    expect((await post(teacher.token,{action:'extend_attempt',assignmentId,attemptId:attempt.id,minutes:15})).status).toBe(409);
+    expect((await post(teacher.token,{action:'grant_makeup',assignmentId,studentId:student.user.id,minutes:30})).status).toBe(409);
+    const mine=(await (await get(student.token)).json()).assigned[0];expect(mine).toMatchObject({status:'revoked',attempt_id:attempt.id,score:null,revoked_at:a.revokedAt});
+    const other=await post(sibling.token,{action:'start',assignmentId});expect(other.status).toBe(200);const otherAttempt=(await other.json()).attempt;
+    expect((await (await post(sibling.token,{action:'submit',attemptId:otherAttempt.id,answers:{1:'A'}})).json()).result).toEqual({score:10,totalScore:10});
+    const submitted=await post(teacher.token,{...revoke,studentId:sibling.user.id});expect(submitted.status).toBe(409);expect((await submitted.json()).code).toBe('ATTEMPT_ALREADY_SUBMITTED');
+    const {rows}=await (await post(teacher.token,{action:'gradebook',assignmentId})).json();
+    expect(rows.find((r:any)=>r.user_id===student.user.id)).toMatchObject({revoked_at:a.revokedAt,can_revoke:false,can_extend:false,can_makeup:false,score:null});
+    expect(rows.find((r:any)=>r.user_id===sibling.user.id)).toMatchObject({revoked_at:null,score:10,can_revoke:false});
+    const [raw]=await db.$queryRaw<{score:number|null;submitted_at:Date|null}[]>`SELECT score,submitted_at FROM qa_assignment_attempts WHERE id=${attempt.id}`;expect(raw).toEqual({score:null,submitted_at:null});
+    await expect(db.$executeRaw`DELETE FROM qa_assignment_revocations WHERE assignment_id=${assignmentId}`).rejects.toThrow();
+    const [roster]=await db.$queryRaw<{count:bigint}[]>`SELECT count(*) FROM qa_assignment_roster WHERE assignment_id=${assignmentId}`;expect(roster.count).toBe(2n);
+  });
+
 });

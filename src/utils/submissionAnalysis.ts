@@ -51,7 +51,7 @@ export function gradeRows(rows: Submission[]): (string | number)[][] {
       const phone = s.studentPhone || s.user?.phone || '';
       return [i+1, submissionCode(s.id), s.studentName, /^0\d+$/.test(phone) ? "'" + phone : phone,
         s.score, s.totalScore, Number(scaled(s).toFixed(2)), new Date(s.submittedAt).toLocaleString('vi-VN', {timeZone:'Asia/Ho_Chi_Minh'}),
-        out, fullscreen, out || fullscreen ? 'Có cảnh báo giám sát' : 'Không có cảnh báo'] as (string | number)[];
+        out, fullscreen, s.proctoringReport?.telemetryIncomplete ? 'Nhật ký không đầy đủ' : out || fullscreen ? 'Có cảnh báo giám sát' : 'Không có cảnh báo'] as (string | number)[];
     })
   ];
 }

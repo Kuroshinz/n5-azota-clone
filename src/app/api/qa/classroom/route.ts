@@ -26,12 +26,13 @@ const failure=(error:unknown)=>{
     CLASS_OR_STUDENT_NOT_FOUND:[404,'Không tìm thấy lớp hoặc tài khoản học sinh.'],
     INVALID_EXAM:[409,'Đề nguồn chưa hợp lệ. Hãy kiểm tra câu hỏi và đáp án.'],
     ASSIGNMENT_CLOSED:[409,'Bài giao chưa mở hoặc đã hết hạn.'],
+    ASSIGNMENT_REVOKED:[409,'Bài giao của bạn đã được thu hồi. Bản nháp chưa bị xóa.'],
     ASSIGNMENT_CANCELLED:[409,'Bài giao đã được hủy. Bản nháp và bài đã nộp vẫn được giữ.'],
     MAKEUP_ALREADY_GRANTED:[409,'Học sinh đã được cấp một cửa sổ làm bù.'],
     MAKEUP_ATTEMPT_EXISTS:[409,'Học sinh đã có lượt thi. Hãy dùng gia hạn nếu đủ điều kiện.'],
     MAKEUP_WINDOW_INVALID:[409,'Chỉ cấp làm bù sau hạn giao và trong vòng 7 ngày.'],
     EXTENSION_ALREADY_GRANTED:[409,'Lượt thi này đã được gia hạn một lần.'],
-    ATTEMPT_ALREADY_SUBMITTED:[409,'Bài đã nộp không thể gia hạn.'],
+    ATTEMPT_ALREADY_SUBMITTED:[409,'Bài đã nộp không thể gia hạn hoặc thu hồi.'],
     EXTENSION_WINDOW_CLOSED:[409,'Đã quá 7 ngày kể từ hạn giao đề.'],
     INVALID_EXTENSION:[400,'Thời gian gia hạn phải từ 5 đến 120 phút.'],
     ASSIGNMENT_EXPIRED:[409,'Lượt thi đã hết hạn. Bản nháp chưa bị xóa.'],
@@ -74,6 +75,9 @@ export async function POST(req:NextRequest){
       case 'cancel_assignment':
         if(!id(body.assignmentId))return bad();
         await service.cancel(actorId,body.assignmentId);return reply({success:true});
+      case 'revoke_student':
+        if(!id(body.assignmentId)||!id(body.studentId))return bad();
+        return reply({success:true,revokedAt:await service.revokeStudent(actorId,body.assignmentId,body.studentId)});
       case 'grant_makeup':
         if(!id(body.assignmentId)||!id(body.studentId)||!Number.isInteger(body.minutes)||body.minutes<5||body.minutes>120)return bad();
         return reply({success:true,closesAt:await service.grantMakeup(actorId,body.assignmentId,body.studentId,body.minutes)});

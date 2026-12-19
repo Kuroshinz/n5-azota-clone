@@ -178,10 +178,39 @@ const route='/api/qa/classroom';
    await s.getByRole('radio',{name:'B. Chọn B'}).check();pending=wait(s,'submit');await s.getByRole('button',{name:'Nộp bài giao'}).click();
    r=await pending;assert.equal(r.status(),200,await r.text());assert.deepEqual((await r.json()).result,{score:10,totalScore:10});
    await missed.getByText('Đã nộp: 10/10 điểm',{exact:true}).waitFor();
+   // Revoke only one rostered student's unfinished assignment, while a second student can still submit.
+   const revokeExam=id+'-revoke',otherPhone='09813'+tag;
+   r=await teacher.request.post(base+route,{data:{action:'enroll',classId,phone:otherPhone}});assert.equal(r.status(),200,await r.text());
+   r=await teacher.request.post(base+'/api/exams',{data:{publish:true,exam:{id:revokeExam,title:revokeExam,durationMinutes:10,totalQuestions:1,questions:[question],isPublic:false,createdAt:new Date().toISOString()}}});assert.equal(r.status(),200,await r.text());
+   r=await teacher.request.post(base+route,{data:{action:'assign',classId,examId:revokeExam,opensAt:new Date(Date.now()-60000).toISOString(),closesAt:new Date(Date.now()+600000).toISOString()}});assert.equal(r.status(),200,await r.text());const revokeAssignment=(await r.json()).id;
+   await s.reload();const revokeCard=s.locator('article').filter({has:s.getByText(revokeExam,{exact:true})});
+   pending=wait(s,'start');await revokeCard.getByRole('button',{name:'Bắt đầu bài giao'}).click();r=await pending;assert.equal(r.status(),200,await r.text());const revokeAttempt=(await r.json()).attempt;
+   await s.getByRole('radio',{name:'A. Chọn A'}).check();
+   await t.reload();const teacherRevoke=t.locator('li').filter({has:t.getByText(revokeExam,{exact:true})}).filter({has:t.getByRole('button',{name:'Xem sổ điểm'})});
+   await teacherRevoke.getByRole('button',{name:'Xem sổ điểm'}).click();
+   const studentRow=teacherRevoke.locator('li').filter({has:t.getByText('QA Class Student',{exact:true})});
+   await studentRow.getByRole('button',{name:'Thu hồi bài giao',exact:true}).waitFor();
+   t.once('dialog',d=>d.accept());pending=wait(t,'revoke_student');await studentRow.getByRole('button',{name:'Thu hồi bài giao',exact:true}).click();
+   r=await pending;assert.equal(r.status(),200,await r.text());assert.equal(r.request().postDataJSON().assignmentId,revokeAssignment);
+   await studentRow.getByText('Đã thu hồi',{exact:true}).waitFor();
+   await t.getByText('Đã thu hồi riêng bài giao; không xóa lượt hoặc bản nháp.',{exact:true}).waitFor();
+   pending=wait(s,'submit');await s.getByRole('button',{name:'Nộp bài giao'}).click();r=await pending;assert.equal(r.status(),409);assert.equal((await r.json()).code,'ASSIGNMENT_REVOKED');
+   await s.getByText('Bài giao của bạn đã được thu hồi. Bạn vẫn có thể tải bản nháp.',{exact:true}).waitFor();
+   assert.ok(await s.getByRole('button',{name:'Nộp bài giao'}).isDisabled());
+   await s.reload();await revokeCard.getByText('Đã thu hồi bài giao của bạn',{exact:true}).waitFor();
+   assert.ok(await revokeCard.getByRole('button',{name:'Tiếp tục làm bài'}).isDisabled());
+   const revokedDownload=s.waitForEvent('download');await revokeCard.getByRole('button',{name:'Tải bản nháp đã lưu'}).click();
+   const revokedDraft=JSON.parse(await fs.readFile(await (await revokedDownload).path(),'utf8'));
+   assert.equal(revokedDraft.attemptId,revokeAttempt.id);assert.equal(revokedDraft.version,revokeAttempt.version);assert.deepEqual(revokedDraft.answers,{1:'A'});
+   await o.reload();const siblingCard=o.locator('article').filter({has:o.getByText(revokeExam,{exact:true})});
+   pending=wait(o,'start');await siblingCard.getByRole('button',{name:'Bắt đầu bài giao'}).click();r=await pending;assert.equal(r.status(),200,await r.text());
+   await o.getByRole('radio',{name:'A. Chọn A'}).check();pending=wait(o,'submit');await o.getByRole('button',{name:'Nộp bài giao'}).click();r=await pending;assert.equal(r.status(),200,await r.text());assert.deepEqual((await r.json()).result,{score:10,totalScore:10});
+   await teacherRevoke.getByRole('button',{name:'Xem sổ điểm'}).click();await teacherRevoke.getByText('10/10 điểm',{exact:true}).waitFor();
+   await teacherRevoke.getByText('Đã thu hồi',{exact:true}).waitFor();
    for(const page of [t,s,o]){
     const dims=await page.evaluate(()=>[document.documentElement.scrollWidth,innerWidth]);assert.ok(dims[0]<=dims[1]+1,'Class page overflow '+dims);
    }
-   console.log('PASS',viewport,'teacher class enrollment/assignment, outsider denied, durable attempt/draft reload, frozen roster and key, score retained, hidden result policy, owner-only gradebook, cancellation, expired status, draft retention and individual extension and one makeup window');
+   console.log('PASS',viewport,'teacher class enrollment/assignment, outsider denied, durable attempt/draft reload, frozen roster and key, score retained, hidden result policy, owner-only gradebook, cancellation, expired status, draft retention and individual extension, one makeup window and selective revocation preserving draft and sibling grade');
    await Promise.all(contexts.map(c=>c.close()));
   }
  }finally{await browser.close();}

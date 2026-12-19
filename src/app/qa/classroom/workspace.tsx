@@ -7,11 +7,11 @@ import type { StudentAnswerValue } from '@/types/exam';
 type ClassRow={id:string;name:string};
 type Member={class_id:string;user_id:string;full_name:string;phone:string};
 type ExamRow={id:string;title:string};
-type Assignment={id:string;class_id:string;class_name:string;title:string;opens_at:string;closes_at:string;duration_minutes:number;cancelled_at:string|null;status?:'submitted'|'cancelled'|'expired'|'in_progress'|'not_open'|'closed'|'available';attempt_deadline?:string|null;extended_minutes?:number|null;makeup_closes_at?:string|null;attempt_id?:string|null;submitted_at?:string|null;score?:number|null;total_score?:number|null;assigned_count?:number;submitted_count?:number};
+type Assignment={id:string;class_id:string;class_name:string;title:string;opens_at:string;closes_at:string;duration_minutes:number;cancelled_at:string|null;status?:'submitted'|'cancelled'|'expired'|'in_progress'|'not_open'|'closed'|'available'|'revoked';revoked_at?:string|null;revoked_count?:number;attempt_deadline?:string|null;extended_minutes?:number|null;makeup_closes_at?:string|null;attempt_id?:string|null;submitted_at?:string|null;score?:number|null;total_score?:number|null;assigned_count?:number;submitted_count?:number};
 type Workspace={actorId:string;classes:ClassRow[];members:Member[];exams:ExamRow[];owned:Assignment[];assigned:Assignment[]};
 type Question={id:number;type?:string;content:string;score:number;options:{key:string;content:string}[];subItems?:{key:'a'|'b'|'c'|'d';content:string}[]};
 type Attempt={id:string;deadline:string;serverNow:number;version:string;submitted:boolean;questions:Question[]};
-type GradeRow={user_id:string;attempt_id:string|null;extended_minutes:number|null;can_extend:boolean;can_makeup:boolean;makeup_closes_at:string|null;full_name:string;started_at:string|null;deadline:string|null;submitted_at:string|null;score:number|null;total_score:number|null};
+type GradeRow={user_id:string;attempt_id:string|null;extended_minutes:number|null;can_extend:boolean;can_makeup:boolean;can_revoke:boolean;revoked_at:string|null;makeup_closes_at:string|null;full_name:string;started_at:string|null;deadline:string|null;submitted_at:string|null;score:number|null;total_score:number|null};
 type Answers=Record<number,StudentAnswerValue>;
 const field='w-full min-w-0 rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm';
 const button='rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 px-4 py-2 text-sm font-semibold text-white';
@@ -36,6 +36,7 @@ export default function ClassroomWorkspace(){
   const activeStatus=activeAssignment?.status;
   const activeCancelled=activeStatus==='cancelled';
   const activeExpired=activeStatus==='expired';
+  const activeRevoked=activeStatus==='revoked';
 
   async function refresh(){
     const r=await fetch(api,{cache:'no-store'});const body=await r.json();
@@ -60,7 +61,7 @@ export default function ClassroomWorkspace(){
       const r=await fetch(api,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});
       const body=await r.json();
       if(!r.ok||!body.success){
-        if(['ASSIGNMENT_CANCELLED','ASSIGNMENT_EXPIRED','ASSIGNMENT_CLOSED'].includes(body.code))await refresh().catch(()=>undefined);
+        if(['ASSIGNMENT_CANCELLED','ASSIGNMENT_EXPIRED','ASSIGNMENT_CLOSED','ASSIGNMENT_REVOKED'].includes(body.code))await refresh().catch(()=>undefined);
         throw new Error(body.error||'Thao tác thất bại.');
       }
       await after?.(body);
@@ -123,6 +124,7 @@ export default function ClassroomWorkspace(){
           </div>
           <p className="text-xs text-slate-600">Hạn nộp: {display(attempt.deadline)}</p>
           {activeCancelled&&<p role="status" className="text-sm text-rose-800">Bài giao đã hủy. Bạn vẫn có thể tải bản nháp.</p>}
+          {activeRevoked&&<p role="status" className="text-sm text-rose-800">Bài giao của bạn đã được thu hồi. Bạn vẫn có thể tải bản nháp.</p>}
           {activeExpired&&<p role="status" className="text-sm text-rose-800">Lượt thi đã hết hạn. Bạn vẫn có thể tải bản nháp.</p>}
           {draftFailed&&<p role="alert" className="text-sm text-amber-800">Không lưu được bản nháp trên thiết bị. Hãy tải bản nháp.</p>}
           {attempt.questions.map((q,index)=><fieldset key={q.id} className="min-w-0 rounded-xl border p-3 space-y-2">
@@ -137,7 +139,7 @@ export default function ClassroomWorkspace(){
              q.options.map(opt=><label key={opt.key} className="flex min-w-0 gap-2 items-start rounded-xl border p-2 cursor-pointer"><input type="radio" name={'q'+q.id} checked={answers[q.id]===opt.key} onChange={()=>changed(q.id,opt.key)}/><span className="break-words min-w-0">{opt.key}. {opt.content}</span></label>)}
           </fieldset>)}
           <div className="flex flex-wrap gap-2">
-            <button disabled={busy||remaining===0||attempt.submitted||activeCancelled||activeExpired} className={button} onClick={submit}>Nộp bài giao</button>
+            <button disabled={busy||remaining===0||attempt.submitted||activeCancelled||activeExpired||activeRevoked} className={button} onClick={submit}>Nộp bài giao</button>
             {activeAssignment?.status==='in_progress'&&activeAssignment.attempt_deadline!==attempt.deadline&&<button disabled={busy} className="rounded-xl border px-4 py-2 text-sm" onClick={()=>begin(activeAssignment.id)}>Đồng bộ thời gian lượt thi</button>}
             <button className="rounded-xl border px-4 py-2 text-sm" onClick={download}>Tải bản nháp</button>
             <button className="rounded-xl border px-4 py-2 text-sm" onClick={()=>setAttempt(null)}>Về danh sách</button>
@@ -152,6 +154,7 @@ export default function ClassroomWorkspace(){
               <h3 className="font-semibold break-words">{a.title}</h3><p className="text-sm break-words">{a.class_name}</p>
               <p className="text-xs text-slate-600">Mở: {display(a.opens_at)} · Hạn: {display(a.closes_at)} · {a.duration_minutes} phút</p>
               {a.cancelled_at&&<p className="text-sm font-semibold text-rose-700">Bài giao đã hủy</p>}
+              {a.revoked_at&&<p className="text-sm font-semibold text-rose-700">Đã thu hồi bài giao của bạn</p>}
               {a.status==='not_open'&&<p className="text-sm font-semibold text-slate-600">Chưa đến giờ mở bài</p>}
               {a.status==='closed'&&<p className="text-sm font-semibold text-rose-700">Đã hết hạn giao đề</p>}
               {a.makeup_closes_at&&<p className="text-xs font-semibold text-indigo-700">Cửa sổ làm bù đến {display(a.makeup_closes_at)}</p>}
@@ -193,7 +196,7 @@ export default function ClassroomWorkspace(){
             </div>
             <button disabled={busy||!examId} className={button}>Giao đề</button>
           </form>
-          <ul className="divide-y text-sm">{data.owned.filter(a=>a.class_id===selected).map(a=><li key={a.id} className="py-3"><p className="font-bold break-words">{a.title}</p><p className="text-slate-600">{a.submitted_count}/{a.assigned_count} đã nộp · Hạn {display(a.closes_at)}</p>
+          <ul className="divide-y text-sm">{data.owned.filter(a=>a.class_id===selected).map(a=><li key={a.id} className="py-3"><p className="font-bold break-words">{a.title}</p><p className="text-slate-600">{a.submitted_count}/{a.assigned_count} đã nộp{Boolean(a.revoked_count)&&' · '+a.revoked_count+' đã thu hồi'} · Hạn {display(a.closes_at)}</p>
             {a.cancelled_at&&<p className="text-rose-700 font-semibold">Đã hủy · {display(a.cancelled_at)}</p>}
             <div className="flex flex-wrap gap-2 mt-2">
               <button disabled={busy} className="rounded-lg border px-3 py-2" onClick={()=>void action({action:'gradebook',assignmentId:a.id},body=>setGradebook({id:a.id,rows:body.rows}))}>Xem sổ điểm</button>
@@ -207,7 +210,15 @@ export default function ClassroomWorkspace(){
               {gradebook.rows.some(row=>row.can_extend)&&!a.cancelled_at&&<label className="block text-sm">Số phút gia hạn (mỗi lượt một lần)<select aria-label="Số phút gia hạn" className={field} value={extensionMinutes} onChange={e=>setExtensionMinutes(Number(e.target.value))}>{[5,10,15,30,60,120].map(m=><option key={m} value={m}>{m} phút</option>)}</select></label>}
               {gradebook.rows.some(row=>row.can_makeup)&&!a.cancelled_at&&<label className="block text-sm">Thời lượng cửa sổ làm bù<select className={field} aria-label="Số phút mở làm bù" value={makeupMinutes} onChange={e=>setMakeupMinutes(Number(e.target.value))}>{[5,10,15,30,60,120].map(m=><option key={m} value={m}>{m} phút</option>)}</select></label>}
               <ul className="divide-y">{gradebook.rows.map(row=><li className="py-2 space-y-1" key={row.user_id}>
-                <div className="flex flex-wrap justify-between gap-2"><span className="break-words min-w-0">{row.full_name}</span><span>{row.submitted_at?row.score+'/'+row.total_score+' điểm':row.started_at?'Chưa nộp':'Chưa bắt đầu'}</span></div>
+                <div className="flex flex-wrap justify-between gap-2"><span className="break-words min-w-0">{row.full_name}</span><span>{row.submitted_at?row.score+'/'+row.total_score+' điểm':row.revoked_at?'Đã thu hồi':row.started_at?'Chưa nộp':'Chưa bắt đầu'}</span></div>
+                {row.revoked_at&&<p className="text-xs text-rose-700">Thu hồi lúc {display(row.revoked_at)}</p>}
+                {row.can_revoke&&!a.cancelled_at&&<button disabled={busy} className="rounded-lg border px-3 py-2 font-semibold text-rose-700" onClick={()=>{
+                  if(window.confirm('Thu hồi riêng bài giao của '+row.full_name+'? Không thể bắt đầu hoặc nộp lượt chưa hoàn thành. Bản nháp và các bài đã nộp khác vẫn được giữ. Không thể hoàn tác.'))
+                    void action({action:'revoke_student',assignmentId:a.id,studentId:row.user_id},async body=>{
+                      setGradebook(previous=>previous?.id===a.id?{...previous,rows:previous.rows.map(item=>item.user_id===row.user_id?{...item,revoked_at:body.revokedAt,can_revoke:false,can_makeup:false,can_extend:false}:item)}:previous);
+                      await refresh();setNotice('Đã thu hồi riêng bài giao; không xóa lượt hoặc bản nháp.');
+                    });
+                }}>Thu hồi bài giao</button>}
                 {row.makeup_closes_at&&<p className="text-xs text-indigo-700">Cửa sổ làm bù đến {display(row.makeup_closes_at)}</p>}
                 {row.deadline&&<p className="text-xs text-slate-600">Hạn lượt: {display(row.deadline)}{row.extended_minutes?' · Đã gia hạn '+row.extended_minutes+' phút':''}</p>}
                 {row.can_makeup&&!a.cancelled_at&&<button disabled={busy} className="rounded-lg border px-3 py-2 font-semibold text-indigo-700" onClick={()=>{

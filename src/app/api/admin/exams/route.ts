@@ -1,3 +1,4 @@
+import {buildExamAnalytics} from '@/server/adminExamAnalytics';
 import { authErrorResponse } from '@/server/authErrors';
 import { ExamEditConflict, validEditRevision, checkEditRevision } from '@/server/examVersion';
 import { examCode, normalizeExamCode } from '@/utils/examCode';
@@ -39,100 +40,13 @@ export async function GET(req: NextRequest) {
       }
 
       if (isAnalytics) {
-        let subs: any[] = [];
-
-            subs = await prisma.submission.findMany({
-              where: { examId: examDetailId },
-              select: {
-                id: true,
-                score: true,
-                totalScore: true,
-                answersJson: true,
-                submittedAt: true,
-              }
-            });
-
-
-        const totalSubmissions = subs.length;
-        const scores = subs.map(s => Number(s.score) || 0);
-        const averageScore = totalSubmissions > 0
-          ? Number((scores.reduce((a, b) => a + b, 0) / totalSubmissions).toFixed(2))
-          : 0;
-        const highestScore = totalSubmissions > 0 ? Math.max(...scores) : 0;
-        const lowestScore = totalSubmissions > 0 ? Math.min(...scores) : 0;
-
-        // Score Distribution: 0-2, 2-4, 4-6, 6-8, 8-10
-        const scoreDistribution = {
-          '0-2': scores.filter(s => s >= 0 && s < 2).length,
-          '2-4': scores.filter(s => s >= 2 && s < 4).length,
-          '4-6': scores.filter(s => s >= 4 && s < 6).length,
-          '6-8': scores.filter(s => s >= 6 && s < 8).length,
-          '8-10': scores.filter(s => s >= 8 && s <= 10).length,
-        };
-
-        // Per-question accuracy analytics
-        const questions = exam.questions || [];
-        const questionStats = questions.map((q: any, idx: number) => {
-          let correctCount = 0;
-          let answeredCount = 0;
-
-          for (const s of subs) {
-            let answers: Record<string, any> = {};
-            if (typeof s.answersJson === 'string') {
-              try { answers = JSON.parse(s.answersJson); } catch {}
-            } else if (s.answers) {
-              answers = s.answers;
-            }
-
-            const studentAns = answers[q.id];
-            if (studentAns !== undefined && studentAns !== null && studentAns !== '') {
-              answeredCount++;
-              if (q.type === 'multiple_choice') {
-                if (studentAns === q.correctAnswer) correctCount++;
-              } else if (q.type === 'short_answer') {
-                const cleanAns = String(studentAns).trim().toLowerCase();
-                const matched = (q.acceptedAnswers || []).some(
-                  (acc: string) => acc.trim().toLowerCase() === cleanAns
-                );
-                if (matched) correctCount++;
-              } else if (q.type === 'true_false') {
-                if (typeof studentAns === 'object' && q.subItems && Array.isArray(q.subItems)) {
-                  const allMatch = q.subItems.every((item: any) => studentAns[item.key] === item.correctAnswer);
-                  if (allMatch) correctCount++;
-                }
-              }
-            }
-          }
-
-          const accuracy = totalSubmissions > 0
-            ? Math.round((correctCount / totalSubmissions) * 100)
-            : 0;
-          const wrongCount = totalSubmissions - correctCount;
-
-          return {
-            questionId: q.id,
-            displayNumber: idx + 1,
-            type: q.type,
-            content: q.content,
-            correctCount,
-            wrongCount,
-            accuracy,
-            isDifficult: totalSubmissions >= 2 && accuracy < 50,
-          };
+        const subs=await prisma.submission.findMany({
+          where:{examId:examDetailId},
+          select:{score:true,totalScore:true,answersJson:true},
         });
-
         return NextResponse.json({
-          success: true,
-          exam,
-          analytics: {
-            totalSubmissions,
-            averageScore,
-            highestScore,
-            lowestScore,
-            scoreDistribution,
-            questionStats,
-          }
-        });
+          success:true,exam,analytics:buildExamAnalytics(exam.questions,subs),
+        },{headers:{'Cache-Control':'private, no-store'}});
       }
 
       return NextResponse.json({ success: true, exam });

@@ -1,3 +1,5 @@
+import { readStoredAnswers } from './submissionPayload';
+import { normalizeProctoringReport, readProctoringReport } from './proctoringPayload';
 import { protect, visibleSettings, migratePin, storeLocalPin, permitsStoredPin, ExamAccessChanged } from './examPin';
 import { Exam, OptionKey, StudentAnswerValue, Submission, DEFAULT_EXAM_SETTINGS, ExamSettings } from '../types/exam';
 import { ProctoringReport } from '../types/proctoring';
@@ -21,13 +23,6 @@ export interface SubmitExamParams {
   answers: Record<number, StudentAnswerValue>;
   proctoringReport: ProctoringReport;
 }
-
-const DEFAULT_PROCTORING_REPORT: ProctoringReport = {
-  outScreenCount: 0,
-  fullscreenExitCount: 0,
-  totalOutDurationSeconds: 0,
-  events: [],
-};
 
 // In-memory fallback submissions when PostgreSQL is unavailable (stored on globalThis for Next.js webpack consistency)
 const globalForExamService = globalThis as unknown as {
@@ -290,7 +285,7 @@ export class ExamService {
         id:submissionId, examId:params.examId, userId:params.userId ?? null,
         studentName:params.studentName || 'Học sinh', studentPhone:params.studentPhone || null,
         answers:params.answers || {}, score, totalScore, submittedAt:new Date().toISOString(),
-        proctoringReport:params.proctoringReport || DEFAULT_PROCTORING_REPORT,
+        proctoringReport:normalizeProctoringReport(params.proctoringReport),
       };
     };
     if (!isDatabaseConfigured) {
@@ -317,7 +312,7 @@ export class ExamService {
       if (prior) {
         return {id:prior.id,examId:prior.examId,userId:prior.userId,studentName:prior.studentName,
           studentPhone:prior.studentPhone,score:prior.score,totalScore:prior.totalScore,
-          answers:JSON.parse(prior.answersJson),proctoringReport:JSON.parse(prior.proctoringReportJson),
+          ...readStoredAnswers(prior.answersJson),proctoringReport:readProctoringReport(prior.proctoringReportJson),
           submittedAt:prior.submittedAt.toISOString(),user:prior.user};
       }
       const submission = grade({id:row.id,questions:JSON.parse(row.questionsJson),settings});
@@ -346,20 +341,10 @@ export class ExamService {
           },
         });
         if (record) {
-          let answers: Record<number, StudentAnswerValue> = {};
-          let proctoringReport: ProctoringReport = { ...DEFAULT_PROCTORING_REPORT };
+          const storedAnswers=readStoredAnswers(record.answersJson);
+          const proctoringReport=readProctoringReport(record.proctoringReportJson);
 
-          try {
-            answers = JSON.parse(record.answersJson);
-          } catch (e) {
-            console.error('Failed to parse answersJson for submission', id, e);
-          }
 
-          try {
-            proctoringReport = JSON.parse(record.proctoringReportJson);
-          } catch (e) {
-            console.error('Failed to parse proctoringReportJson for submission', id, e);
-          }
 
           return {
             id: record.id,
@@ -367,7 +352,7 @@ export class ExamService {
             userId: record.userId,
             studentName: record.studentName,
             studentPhone: record.studentPhone,
-            answers,
+            ...storedAnswers,
             score: record.score,
             totalScore: record.totalScore,
             submittedAt: record.submittedAt.toISOString(),
@@ -398,20 +383,10 @@ export class ExamService {
         });
 
         return records.map(record => {
-          let answers: Record<number, StudentAnswerValue> = {};
-          let proctoringReport: ProctoringReport = { ...DEFAULT_PROCTORING_REPORT };
+          const storedAnswers=readStoredAnswers(record.answersJson);
+          const proctoringReport=readProctoringReport(record.proctoringReportJson);
 
-          try {
-            answers = JSON.parse(record.answersJson);
-          } catch (e) {
-            console.error('Failed to parse answersJson', record.id, e);
-          }
 
-          try {
-            proctoringReport = JSON.parse(record.proctoringReportJson);
-          } catch (e) {
-            console.error('Failed to parse proctoringReportJson', record.id, e);
-          }
 
           return {
             id: record.id,
@@ -419,7 +394,7 @@ export class ExamService {
             userId: record.userId,
             studentName: record.studentName,
             studentPhone: record.studentPhone,
-            answers,
+            ...storedAnswers,
             score: record.score,
             totalScore: record.totalScore,
             submittedAt: record.submittedAt.toISOString(),

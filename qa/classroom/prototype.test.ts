@@ -93,4 +93,22 @@ describe.skipIf(!enabled)('Classroom and immutable assignments — isolated Post
     await expect(db.$executeRaw`DELETE FROM qa_assignment_cancellations WHERE assignment_id=${f.assignmentId}`).rejects.toThrow();
   });
 
+  it('prevents creation of an attempt after an individual revocation before start',async()=>{
+    const f=await fixture();
+    await service.revokeStudent(f.teacher.id,f.assignmentId,f.student.id);
+    await expect(service.start(f.student.id,f.assignmentId)).rejects.toThrow('ASSIGNMENT_REVOKED');
+    const [counts]=await db.$queryRaw<{count:bigint}[]>`SELECT count(*) FROM qa_assignment_attempts WHERE assignment_id=${f.assignmentId}`;
+    expect(counts.count).toBe(0n);
+  });
+  it('serializes an individual revocation against submit, never both a new grade and revocation',async()=>{
+    const f=await fixture();const attempt=await service.start(f.student.id,f.assignmentId);
+    const [revoke,submit]=await Promise.allSettled([service.revokeStudent(f.teacher.id,f.assignmentId,f.student.id),service.submit(f.student.id,attempt.id,{1:'A'})]);
+    const [row]=await db.$queryRaw<{score:number|null;revoked_at:Date|null}[]>`SELECT t.score,r.revoked_at FROM qa_assignment_attempts t LEFT JOIN qa_assignment_revocations r ON r.assignment_id=t.assignment_id AND r.user_id=t.user_id WHERE t.id=${attempt.id}`;
+    if(revoke.status==='fulfilled'){
+      expect(submit).toMatchObject({status:'rejected',reason:{message:'ASSIGNMENT_REVOKED'}});expect(row.score).toBeNull();expect(row.revoked_at).toBeInstanceOf(Date);
+    }else{
+      expect(revoke.reason).toMatchObject({message:'ATTEMPT_ALREADY_SUBMITTED'});expect(submit).toMatchObject({status:'fulfilled',value:{score:10,totalScore:10}});expect(row.score).toBe(10);expect(row.revoked_at).toBeNull();
+    }
+  });
+
 });
