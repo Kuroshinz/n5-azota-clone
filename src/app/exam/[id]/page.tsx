@@ -12,6 +12,7 @@ import {
 import { draftIndexKey, draftKey, questionOrder, readAttempt, secondsLeft } from '@/utils/attemptDraft';
 import { shuffleExamQuestions, validateExamAccess } from '../../../utils/examSettings';
 import { useProctoring } from '../../../hooks/useProctoring';
+import { countedViolation, shouldCollectExam } from '@/proctoring/violationPolicy';
 import { QuestionCard } from '../../../components/QuestionCard';
 import { isComplete, missingParts } from '@/utils/answerProgress';
 import { QuestionNavGrid } from '../../../components/QuestionNavGrid';
@@ -201,6 +202,8 @@ function ExamSession() {
   const pendingAttempt = useRef<string | null>(null);
   const submitInFlight = useRef(false);
   const [isAutoSubmitting, setIsAutoSubmitting] = useState(false);
+  const autoCollect = useRef(false);
+  const autoCollectTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const [answers, setAnswers] = useState<Record<number, StudentAnswerValue>>({});
   const unfinished = displayQuestions.filter(q => !isComplete(q, answers[q.id]));
@@ -217,15 +220,17 @@ function ExamSession() {
   // Proctoring telemetry sensor
   const { report, latestViolation, requestFullscreen, getReport } = useProctoring({
     enabled: hasStarted && isProctoringEnabled,
-    onViolation: () => {
-      if (!isProctoringEnabled) return;
+    onViolation: (event, currentReport) => {
+      if (!isProctoringEnabled || !countedViolation(event) || autoCollect.current ||
+          submitInFlight.current || submitError || finished.current) return;
       setShowWarningModal(true);
-
-      const currentCount = report.outScreenCount + report.fullscreenExitCount + 1;
-      if (maxViolations > 0 && currentCount >= maxViolations) {
+      if (shouldCollectExam(event, currentReport, maxViolations)) {
+        autoCollect.current = true;
         setIsAutoSubmitting(true);
-        setTimeout(() => {
-          handleSubmitExam(true);
+        // Use the latest committed answers, and schedule collection only once.
+        autoCollectTimer.current = setTimeout(() => {
+          autoCollectTimer.current = null;
+          latestSubmit.current();
         }, 1500);
       }
     },
@@ -241,6 +246,9 @@ function ExamSession() {
   const [offline, setOffline] = useState(false);
   function handleTimeout() { void handleSubmitExam(); }
   useEffect(() => { latestSubmit.current = handleTimeout; });
+  useEffect(() => () => {
+    if (autoCollectTimer.current !== null) clearTimeout(autoCollectTimer.current);
+  }, []);
   useEffect(() => {
     const refresh = () => setOffline(!navigator.onLine);
     refresh();
@@ -352,7 +360,7 @@ function ExamSession() {
   }, [hasStarted]);
 
   const handleSelectOption = (questionId: number, val: StudentAnswerValue) => {
-    if (isAutoSubmitting || submitInFlight.current || submitError || finished.current || serverTime() >= deadline.current) return;
+    if (autoCollect.current || submitInFlight.current || submitError || finished.current || serverTime() >= deadline.current) return;
     setAnswers(prev => ({ ...prev, [questionId]: val }));
   };
 
@@ -520,9 +528,13 @@ function ExamSession() {
     }
   };
 
-  const handleSubmitExam = async (forced = false) => {
+  const handleSubmitExam = async () => {
     if (!exam || versionConflict || deadlineConflict || submitInFlight.current || finished.current) return;
     setShowConfirmSubmit(false);
+    if (autoCollectTimer.current !== null) {
+      clearTimeout(autoCollectTimer.current);
+      autoCollectTimer.current = null;
+    }
     persist(true);
     pendingAttempt.current ??= crypto.randomUUID();
     submitInFlight.current = true;
@@ -531,13 +543,6 @@ function ExamSession() {
     setPayloadError(null);
     try {
       const finalReport = getReport();
-      if (forced) {
-        finalReport.events.push({
-          type: 'out_screen',
-          timestamp: Date.now(),
-          details: 'Tự động thu bài do vượt giới hạn vi phạm',
-        });
-      }
       const response = await fetch('/api/submissions', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -887,7 +892,10 @@ function ExamSession() {
           {versionConflict || deadlineConflict || payloadError ? (
             <button type="button" onClick={downloadDraft} className="zenox-primary rounded-lg px-3 py-2 font-semibold">Tải bản nháp</button>
           ) : (
-            <button type="button" onClick={() => handleSubmitExam(isAutoSubmitting)} className="zenox-primary rounded-lg px-3 py-2 font-semibold">Thử nộp lại</button>
+            <div className="flex flex-wrap gap-2">
+              <button type="button" onClick={() => handleSubmitExam()} className="zenox-primary rounded-lg px-3 py-2 font-semibold">Thử nộp lại</button>
+              <button type="button" onClick={downloadDraft} className="rounded-lg border border-amber-400 px-3 py-2 font-semibold">Tải bản nháp</button>
+            </div>
           )}
         </div>
       )}
@@ -1252,7 +1260,7 @@ function ExamSession() {
 
       {/* Warning Modal for Proctoring Violations */}
       <ProctoringModal
-        isOpen={showWarningModal}
+        isOpen={showWarningModal && !submitError}
         violationCount={report.outScreenCount + report.fullscreenExitCount}
         maxViolations={maxViolations}
         isAutoSubmitting={isAutoSubmitting}

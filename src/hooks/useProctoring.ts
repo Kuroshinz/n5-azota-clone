@@ -6,11 +6,14 @@ import { ProctoringEvent, ProctoringReport } from '../types/proctoring';
 
 export interface UseProctoringOptions extends ProctoringSensorOptions {
   enabled?: boolean;
-  onViolation?: (event: ProctoringEvent) => void;
+  onViolation?: (event: ProctoringEvent, report: ProctoringReport) => void;
 }
 
 export function useProctoring(options?: UseProctoringOptions) {
-  const { enabled = true, onViolation, ...sensorOptions } = options || {};
+  const { enabled = true, onViolation, targetWindow, targetDocument, inactivityTimeoutMs } = options || {};
+  // A render may change handlers every second; the sensor is per active session.
+  const violationHandler = useRef(onViolation);
+  useEffect(() => { violationHandler.current = onViolation; }, [onViolation]);
 
   const sensorRef = useRef<ProctoringSensor | null>(null);
   const [report, setReport] = useState<ProctoringReport>({
@@ -48,16 +51,16 @@ export function useProctoring(options?: UseProctoringOptions) {
   useEffect(() => {
     if (!enabled || typeof window === 'undefined') return;
 
-    const sensor = new ProctoringSensor(sensorOptions);
+    const sensor = new ProctoringSensor({ targetWindow, targetDocument, inactivityTimeoutMs });
     sensorRef.current = sensor;
 
     const unsubscribe = sensor.onViolation(event => {
-      setLatestViolation(event);
+      if (event.type !== 'inactivity') setLatestViolation(event);
       if (event.type === 'out_screen') {
         setIsOutScreen(true);
       }
       updateState();
-      onViolation?.(event);
+      violationHandler.current?.(event, sensor.getReport());
     });
 
     sensor.start();
@@ -68,14 +71,15 @@ export function useProctoring(options?: UseProctoringOptions) {
       updateState();
     };
 
-    window.addEventListener('focus', handleFocusReturn);
+    const focusTarget = targetWindow ?? window;
+    focusTarget.addEventListener('focus', handleFocusReturn);
 
     return () => {
       unsubscribe();
-      window.removeEventListener('focus', handleFocusReturn);
+      focusTarget.removeEventListener('focus', handleFocusReturn);
       sensor.stop();
     };
-  }, [enabled, onViolation, updateState]);
+  }, [enabled, targetWindow, targetDocument, inactivityTimeoutMs, updateState]);
 
   return {
     report,
