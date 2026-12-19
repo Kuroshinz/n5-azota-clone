@@ -53,6 +53,11 @@ jobs:
           test "$DATABASE_URL" = 'postgresql://qa:QA_fixture_only@127.0.0.1:55438/zenox_qa_delete'
           unset DIRECT_URL SHADOW_DATABASE_URL EXAM_PIN_SECRET ZENOX_CLASSROOM_QA_URL
           npx prisma db push --skip-generate
+          # Existing recovery-code SQL is outside Prisma. Create only fake local
+          # service roles and apply the existing SQL to the disposable instance.
+          printf '%s\n' 'CREATE ROLE anon NOLOGIN; CREATE ROLE authenticated NOLOGIN;' | npx prisma db execute --url "$DATABASE_URL" --stdin
+          npx prisma db execute --url "$DATABASE_URL" --file prisma/recovery-codes.sql
+          npx prisma db execute --url "$DATABASE_URL" --file prisma/owner-recovery-codes.sql
           npx vitest run tests/accountDeletionPostgres.test.ts tests/examDeletionPostgres.test.ts tests/examVersionPostgres.test.ts tests/passwordSessionPostgres.test.ts --reporter=verbose
       - name: Install isolated Chromium test tooling
         shell: bash
