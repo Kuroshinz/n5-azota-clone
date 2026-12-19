@@ -28,7 +28,7 @@ const prisma=new PrismaClient();
    const stats=await owner.request.get(base+'/api/admin/stats');assert.equal(stats.status(),200,await stats.text());
    const p=await owner.newPage();await p.goto(base+'/admin');await p.getByRole('button',{name:/Bài nộp/}).first().click();
    await p.getByText(name,{exact:false}).filter({visible:true}).first().waitFor();
-   
+
    await p.locator('button[title^="Xem chi tiết bài làm"]:visible').first().click();
    await p.getByText('Chưa đọc được dữ liệu câu trả lời đã lưu. Điểm đã ghi nhận không thay đổi.',{exact:true}).waitFor();
    const [sw,w]=await p.evaluate(()=>[document.documentElement.scrollWidth,innerWidth]);assert.ok(sw<=w+1,'Admin overflow '+sw+' '+w);
