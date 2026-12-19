@@ -26,7 +26,7 @@ export class ClassroomQA {
         FROM qa_class_members m JOIN qa_classrooms c ON c.id=m.classroom_id JOIN users u ON u.id=m.user_id
         WHERE c.owner_id=${actorId} AND m.active=true ORDER BY u."fullName",u.id`,
       this.db.$queryRaw`SELECT id,title FROM exams WHERE "authorId"=${actorId} ORDER BY "createdAt" DESC`,
-      this.db.$queryRaw`SELECT a.id,a.classroom_id AS class_id,c.name AS class_name,a.title,a.opens_at,a.closes_at,a.duration_minutes,cancel.cancelled_at,
+      this.db.$queryRaw`SELECT a.id,a.classroom_id AS class_id,c.name AS class_name,a.title,a.version,a.opens_at,a.closes_at,a.duration_minutes,cancel.cancelled_at,
         (SELECT count(*)::int FROM qa_assignment_roster r WHERE r.assignment_id=a.id) AS assigned_count,
         (SELECT count(*)::int FROM qa_assignment_revocations r WHERE r.assignment_id=a.id) AS revoked_count,
         (SELECT count(*)::int FROM qa_assignment_attempts t WHERE t.assignment_id=a.id AND t.submitted_at IS NOT NULL) AS submitted_count
@@ -58,6 +58,14 @@ export class ClassroomQA {
     const found=await this.db.$queryRaw<{id:string}[]>`SELECT a.id FROM qa_assignments a JOIN qa_classrooms c ON c.id=a.classroom_id WHERE a.id=${assignmentId} AND c.owner_id=${ownerId}`;
     if(!found.length)throw new Error('CLASS_ACCESS_DENIED');
     return this.db.$queryRaw`SELECT r.user_id,u."fullName" AS full_name,t.id AS attempt_id,t.started_at,COALESCE(ext.deadline,t.deadline) AS deadline,t.submitted_at,t.score,t.total_score,ext.minutes AS extended_minutes,makeup.closes_at AS makeup_closes_at,rev.revoked_at,
+      CASE WHEN t.submitted_at IS NOT NULL THEN 'submitted'
+        WHEN cancel.cancelled_at IS NOT NULL THEN 'cancelled'
+        WHEN rev.revoked_at IS NOT NULL THEN 'revoked'
+        WHEN t.id IS NOT NULL AND now()>COALESCE(ext.deadline,t.deadline) THEN 'expired'
+        WHEN t.id IS NOT NULL THEN 'in_progress'
+        WHEN now()<COALESCE(makeup.opens_at,a.opens_at) THEN 'not_open'
+        WHEN now()>=COALESCE(makeup.closes_at,a.closes_at) THEN 'closed'
+        ELSE 'available' END AS status,
       (t.submitted_at IS NULL AND rev.revoked_at IS NULL AND cancel.assignment_id IS NULL) AS can_revoke,
       (t.id IS NULL AND makeup.assignment_id IS NULL AND rev.revoked_at IS NULL AND cancel.assignment_id IS NULL AND now()>=a.closes_at AND now()<=a.closes_at+interval '7 days') AS can_makeup,
       (t.id IS NOT NULL AND t.submitted_at IS NULL AND ext.attempt_id IS NULL AND rev.revoked_at IS NULL AND cancel.assignment_id IS NULL AND now()<=a.closes_at+interval '7 days') AS can_extend

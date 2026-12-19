@@ -248,8 +248,10 @@ describe.skipIf(!enabled)('Classroom API permissions (disposable localhost only)
     expect((await (await post(sibling.token,{action:'submit',attemptId:otherAttempt.id,answers:{1:'A'}})).json()).result).toEqual({score:10,totalScore:10});
     const submitted=await post(teacher.token,{...revoke,studentId:sibling.user.id});expect(submitted.status).toBe(409);expect((await submitted.json()).code).toBe('ATTEMPT_ALREADY_SUBMITTED');
     const {rows}=await (await post(teacher.token,{action:'gradebook',assignmentId})).json();
-    expect(rows.find((r:any)=>r.user_id===student.user.id)).toMatchObject({revoked_at:a.revokedAt,can_revoke:false,can_extend:false,can_makeup:false,score:null});
-    expect(rows.find((r:any)=>r.user_id===sibling.user.id)).toMatchObject({revoked_at:null,score:10,can_revoke:false});
+    expect(rows.find((r:any)=>r.user_id===student.user.id)).toMatchObject({revoked_at:a.revokedAt,status:'revoked',can_revoke:false,can_extend:false,can_makeup:false,score:null});
+    expect(rows.find((r:any)=>r.user_id===sibling.user.id)).toMatchObject({revoked_at:null,status:'submitted',score:10,can_revoke:false});
+    const teacherWorkspace=(await (await get(teacher.token)).json()).owned.find((r:any)=>r.id===assignmentId);
+    expect(teacherWorkspace.version).toBe(attempt.version);expect(mine).not.toHaveProperty('version');
     const [raw]=await db.$queryRaw<{score:number|null;submitted_at:Date|null}[]>`SELECT score,submitted_at FROM qa_assignment_attempts WHERE id=${attempt.id}`;expect(raw).toEqual({score:null,submitted_at:null});
     await expect(db.$executeRaw`DELETE FROM qa_assignment_revocations WHERE assignment_id=${assignmentId}`).rejects.toThrow();
     const [roster]=await db.$queryRaw<{count:bigint}[]>`SELECT count(*) FROM qa_assignment_roster WHERE assignment_id=${assignmentId}`;expect(roster.count).toBe(2n);

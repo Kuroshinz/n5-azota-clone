@@ -1,4 +1,5 @@
 'use client';
+import {adminExamCsv,adminUserCsv,adminSubmissionCsv} from '@/utils/adminCsv';
 import { examCode, examSharePath, examEntryPath, normalizeExamCode } from '@/utils/examCode';
 import { submissionCode } from '@/utils/submissionCode';
 
@@ -625,20 +626,7 @@ export default function AdminDashboardPage() {
       showToast('Không có đề thi nào để xuất', 'error');
       return;
     }
-    const headers = ['Mã đề thi', 'Tiêu đề đề thi', 'Tác giả', 'Số điện thoại', 'Số câu hỏi', 'Thời gian (phút)', 'Trạng thái', 'Số lượt nộp', 'Ngày tạo'];
-    const rows = examsList.map(e => [
-      `"${examCode(e.id)}"`,
-      `"${(e.title || '').replace(/"/g, '""')}"`,
-      `"${(e.author?.fullName || 'Ẩn danh').replace(/"/g, '""')}"`,
-      `"${e.author?.phone || ''}"`,
-      e.totalQuestions,
-      e.durationMinutes,
-      e.isPublic ? 'Công khai' : 'Riêng tư',
-      e._count?.submissions || 0,
-      `"${new Date(e.createdAt).toLocaleString('vi-VN')}"`
-    ]);
-
-    const csvContent = '\uFEFF' + [headers.join(','), ...rows.map(r => r.join(','))].join('\r\n');
+    const csvContent = adminExamCsv(examsList);
     const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
@@ -655,18 +643,7 @@ export default function AdminDashboardPage() {
       showToast('Không có người dùng nào để xuất', 'error');
       return;
     }
-    const headers = ['Mã người dùng', 'Họ và tên', 'Số điện thoại', 'Email', 'Vai trò', 'Số đề đã tạo', 'Ngày đăng ký'];
-    const rows = usersList.map(u => [
-      `"${u.id}"`,
-      `"${(u.fullName || '').replace(/"/g, '""')}"`,
-      `"${u.phone || ''}"`,
-      `"${u.email || ''}"`,
-      u.role === 'ADMIN' ? 'Quản trị viên' : u.role === 'OWNER' ? 'Chủ sở hữu' : 'Tài khoản thường',
-      u._count?.exams || 0,
-      `"${new Date(u.createdAt).toLocaleString('vi-VN')}"`
-    ]);
-
-    const csvContent = '\uFEFF' + [headers.join(','), ...rows.map(r => r.join(','))].join('\r\n');
+    const csvContent = adminUserCsv(usersList);
     const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
@@ -807,21 +784,7 @@ export default function AdminDashboardPage() {
       showToast('Không có bài nộp nào để xuất', 'error');
       return;
     }
-    const headers = ['Mã bài thi', 'Tên học sinh', 'Số điện thoại', 'Tên đề thi', 'Điểm số', 'Thang điểm', 'Rời màn hình (lần)', 'Thoát Fullscreen (lần)', 'Có vi phạm', 'Thời gian nộp'];
-    const rows = submissionsList.map(s => [
-      `"${submissionCode(s.id)}"`,
-      `"${(s.studentName || '').replace(/"/g, '""')}"`,
-      `"${s.studentPhone || ''}"`,
-      `"${(s.examTitle || '').replace(/"/g, '""')}"`,
-      s.score,
-      s.totalScore,
-      s.proctoringReport?.outScreenCount || 0,
-      s.proctoringReport?.fullscreenExitCount || 0,
-      s.proctoringReport?.telemetryIncomplete ? 'Thiếu nhật ký' : s.hasViolation ? 'Có cảnh báo' : 'Không có cảnh báo',
-      `"${new Date(s.submittedAt).toLocaleString('vi-VN')}"`
-    ]);
-
-    const csvContent = '\uFEFF' + [headers.join(','), ...rows.map(r => r.join(','))].join('\r\n');
+    const csvContent = adminSubmissionCsv(submissionsList);
     const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');

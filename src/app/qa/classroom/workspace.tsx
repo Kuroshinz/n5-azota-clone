@@ -1,4 +1,5 @@
 'use client';
+import {classroomGradeCsv,gradeStatusLabel,type GradeStatus} from '../../../../qa/classroom/gradeExport';
 import { useEffect,useRef,useState } from 'react';
 import { Navbar } from '@/components/Navbar';
 import { fromLocalDateTime,toLocalDateTime } from '@/utils/examSettings';
@@ -7,11 +8,11 @@ import type { StudentAnswerValue } from '@/types/exam';
 type ClassRow={id:string;name:string};
 type Member={class_id:string;user_id:string;full_name:string;phone:string};
 type ExamRow={id:string;title:string};
-type Assignment={id:string;class_id:string;class_name:string;title:string;opens_at:string;closes_at:string;duration_minutes:number;cancelled_at:string|null;status?:'submitted'|'cancelled'|'expired'|'in_progress'|'not_open'|'closed'|'available'|'revoked';revoked_at?:string|null;revoked_count?:number;attempt_deadline?:string|null;extended_minutes?:number|null;makeup_closes_at?:string|null;attempt_id?:string|null;submitted_at?:string|null;score?:number|null;total_score?:number|null;assigned_count?:number;submitted_count?:number};
+type Assignment={id:string;class_id:string;class_name:string;title:string;version?:string;opens_at:string;closes_at:string;duration_minutes:number;cancelled_at:string|null;status?:'submitted'|'cancelled'|'expired'|'in_progress'|'not_open'|'closed'|'available'|'revoked';revoked_at?:string|null;revoked_count?:number;attempt_deadline?:string|null;extended_minutes?:number|null;makeup_closes_at?:string|null;attempt_id?:string|null;submitted_at?:string|null;score?:number|null;total_score?:number|null;assigned_count?:number;submitted_count?:number};
 type Workspace={actorId:string;classes:ClassRow[];members:Member[];exams:ExamRow[];owned:Assignment[];assigned:Assignment[]};
 type Question={id:number;type?:string;content:string;score:number;options:{key:string;content:string}[];subItems?:{key:'a'|'b'|'c'|'d';content:string}[]};
 type Attempt={id:string;deadline:string;serverNow:number;version:string;submitted:boolean;questions:Question[]};
-type GradeRow={user_id:string;attempt_id:string|null;extended_minutes:number|null;can_extend:boolean;can_makeup:boolean;can_revoke:boolean;revoked_at:string|null;makeup_closes_at:string|null;full_name:string;started_at:string|null;deadline:string|null;submitted_at:string|null;score:number|null;total_score:number|null};
+type GradeRow={status:GradeStatus;user_id:string;attempt_id:string|null;extended_minutes:number|null;can_extend:boolean;can_makeup:boolean;can_revoke:boolean;revoked_at:string|null;makeup_closes_at:string|null;full_name:string;started_at:string|null;deadline:string|null;submitted_at:string|null;score:number|null;total_score:number|null};
 type Answers=Record<number,StudentAnswerValue>;
 const field='w-full min-w-0 rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm';
 const button='rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 px-4 py-2 text-sm font-semibold text-white';
@@ -97,6 +98,16 @@ export default function ClassroomWorkspace(){
   function exportDraft(attemptId:string,version:string,savedAnswers:Answers){
     const url=URL.createObjectURL(new Blob([JSON.stringify({attemptId,version,answers:savedAnswers},null,2)],{type:'application/json'}));
     const link=document.createElement('a');link.href=url;link.download='zenox-draft-'+attemptId+'.json';link.click();URL.revokeObjectURL(url);
+  }
+  function exportGradebook(assignment:Assignment){
+    if(!assignment.version){setError('Chưa xác nhận được phiên bản đề đã giao. Hãy tải lại danh sách.');return;}
+    void action({action:'gradebook',assignmentId:assignment.id},body=>{
+      const rows:GradeRow[]=body.rows;setGradebook({id:assignment.id,rows});
+      const csv=classroomGradeCsv({...assignment,version:assignment.version!},rows);
+      const url=URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8;'}));
+      const link=document.createElement('a');link.href=url;link.download='Zenox-so-diem-'+assignment.id+'.csv';link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+      setNotice('Đã tải sổ điểm theo danh sách được giao.');
+    });
   }
   function download(){
     if(attempt&&data)exportDraft(attempt.id,attempt.version,answers);
@@ -205,17 +216,17 @@ export default function ClassroomWorkspace(){
                   void action({action:'cancel_assignment',assignmentId:a.id},async()=>{await refresh();setNotice('Đã hủy bài giao; bài đã nộp vẫn được giữ.');});
               }}>Hủy bài giao</button>}
             </div>
-            {gradebook?.id===a.id&&<div className="mt-2 rounded-xl border p-3 space-y-2"><div className="flex justify-between items-center"><h3 className="font-semibold">Sổ điểm bài giao</h3><button className="underline" onClick={()=>setGradebook(null)}>Đóng</button></div>
+            {gradebook?.id===a.id&&<div className="mt-2 rounded-xl border p-3 space-y-2"><div className="flex justify-between items-center"><h3 className="font-semibold">Sổ điểm bài giao</h3><div className="flex flex-wrap gap-2"><button disabled={busy} className="rounded-lg border px-3 py-1.5 text-sm" onClick={()=>exportGradebook(a)}>Xuất sổ điểm (CSV)</button><button className="underline" onClick={()=>setGradebook(null)}>Đóng</button></div></div>
               {!gradebook.rows.length&&<p>Chưa có học sinh được giao.</p>}
               {gradebook.rows.some(row=>row.can_extend)&&!a.cancelled_at&&<label className="block text-sm">Số phút gia hạn (mỗi lượt một lần)<select aria-label="Số phút gia hạn" className={field} value={extensionMinutes} onChange={e=>setExtensionMinutes(Number(e.target.value))}>{[5,10,15,30,60,120].map(m=><option key={m} value={m}>{m} phút</option>)}</select></label>}
               {gradebook.rows.some(row=>row.can_makeup)&&!a.cancelled_at&&<label className="block text-sm">Thời lượng cửa sổ làm bù<select className={field} aria-label="Số phút mở làm bù" value={makeupMinutes} onChange={e=>setMakeupMinutes(Number(e.target.value))}>{[5,10,15,30,60,120].map(m=><option key={m} value={m}>{m} phút</option>)}</select></label>}
               <ul className="divide-y">{gradebook.rows.map(row=><li className="py-2 space-y-1" key={row.user_id}>
-                <div className="flex flex-wrap justify-between gap-2"><span className="break-words min-w-0">{row.full_name}</span><span>{row.submitted_at?row.score+'/'+row.total_score+' điểm':row.revoked_at?'Đã thu hồi':row.started_at?'Chưa nộp':'Chưa bắt đầu'}</span></div>
+                <div className="flex flex-wrap justify-between gap-2"><span className="break-words min-w-0">{row.full_name}</span><span>{row.submitted_at?row.score+'/'+row.total_score+' điểm':gradeStatusLabel[row.status]||'Chưa xác định'}</span></div>
                 {row.revoked_at&&<p className="text-xs text-rose-700">Thu hồi lúc {display(row.revoked_at)}</p>}
                 {row.can_revoke&&!a.cancelled_at&&<button disabled={busy} className="rounded-lg border px-3 py-2 font-semibold text-rose-700" onClick={()=>{
                   if(window.confirm('Thu hồi riêng bài giao của '+row.full_name+'? Không thể bắt đầu hoặc nộp lượt chưa hoàn thành. Bản nháp và các bài đã nộp khác vẫn được giữ. Không thể hoàn tác.'))
                     void action({action:'revoke_student',assignmentId:a.id,studentId:row.user_id},async body=>{
-                      setGradebook(previous=>previous?.id===a.id?{...previous,rows:previous.rows.map(item=>item.user_id===row.user_id?{...item,revoked_at:body.revokedAt,can_revoke:false,can_makeup:false,can_extend:false}:item)}:previous);
+                      setGradebook(previous=>previous?.id===a.id?{...previous,rows:previous.rows.map(item=>item.user_id===row.user_id?{...item,revoked_at:body.revokedAt,status:'revoked',can_revoke:false,can_makeup:false,can_extend:false}:item)}:previous);
                       await refresh();setNotice('Đã thu hồi riêng bài giao; không xóa lượt hoặc bản nháp.');
                     });
                 }}>Thu hồi bài giao</button>}
@@ -224,14 +235,14 @@ export default function ClassroomWorkspace(){
                 {row.can_makeup&&!a.cancelled_at&&<button disabled={busy} className="rounded-lg border px-3 py-2 font-semibold text-indigo-700" onClick={()=>{
                   if(window.confirm('Mở cửa sổ làm bù '+makeupMinutes+' phút cho '+row.full_name+' từ giờ máy chủ? Chỉ một lượt, vẫn giới hạn thời gian theo đề.'))
                     void action({action:'grant_makeup',assignmentId:a.id,studentId:row.user_id,minutes:makeupMinutes},body=>{
-                      setGradebook(previous=>previous?.id===a.id?{...previous,rows:previous.rows.map(item=>item.user_id===row.user_id?{...item,makeup_closes_at:body.closesAt,can_makeup:false}:item)}:previous);
+                      setGradebook(previous=>previous?.id===a.id?{...previous,rows:previous.rows.map(item=>item.user_id===row.user_id?{...item,makeup_closes_at:body.closesAt,status:'available',can_makeup:false}:item)}:previous);
                       setNotice('Đã mở cửa sổ làm bù cho học sinh.');
                     });
                 }}>Mở làm bù</button>}
                 {row.can_extend&&!a.cancelled_at&&row.attempt_id&&<button disabled={busy} className="rounded-lg border px-3 py-2 font-semibold text-indigo-700" onClick={()=>{
                   if(window.confirm('Gia hạn '+extensionMinutes+' phút cho '+row.full_name+'? Lượt hết hạn sẽ được mở lại từ giờ máy chủ. Mỗi lượt chỉ được gia hạn một lần.'))
                     void action({action:'extend_attempt',assignmentId:a.id,attemptId:row.attempt_id,minutes:extensionMinutes},body=>{
-                      setGradebook(previous=>previous?.id===a.id?{...previous,rows:previous.rows.map(item=>item.attempt_id===row.attempt_id?{...item,deadline:body.deadline,extended_minutes:extensionMinutes,can_extend:false}:item)}:previous);
+                      setGradebook(previous=>previous?.id===a.id?{...previous,rows:previous.rows.map(item=>item.attempt_id===row.attempt_id?{...item,deadline:body.deadline,status:'in_progress',extended_minutes:extensionMinutes,can_extend:false}:item)}:previous);
                       setNotice('Đã gia hạn lượt thi. Học sinh có thể làm mới và tiếp tục.');
                     });
                 }}>Gia hạn lượt thi</button>}
