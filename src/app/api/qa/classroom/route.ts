@@ -30,6 +30,7 @@ const failure=(error:unknown)=>{
     CLASS_MEMBERSHIP_CHANGED:[409,'Tư cách thành viên đã thay đổi. Hãy kiểm tra danh sách lớp trước khi thao tác lại.'],
     CLASS_JOIN_CODE_CHANGED:[409,'Mã tham gia đã đổi ở phiên khác. Hãy kiểm tra mã mới trước khi thực hiện lại.'],
     CLASS_JOIN_LIMIT:[429,'Đã đạt giới hạn yêu cầu tham gia. Hãy thử lại sau.'],
+    ASSIGNMENT_REQUEST_CHANGED:[409,'Yêu cầu giao đề này đã được dùng cho thông tin khác. Hãy kiểm tra bài giao trước khi tạo yêu cầu mới.'],
     EMPTY_ASSIGNMENT_ROSTER:[409,'Lớp chưa có học sinh đang hoạt động. Hãy thêm học sinh trước khi giao đề.'],
     INVALID_ASSIGNMENT_SCORE:[409,'Cấu hình điểm của bài giao không hợp lệ. Chưa ghi điểm; hãy tải bản nháp và liên hệ giáo viên.'],
     INVALID_ASSIGNMENT_ANSWERS:[400,'Câu trả lời không khớp phiên bản đề đã giao; chưa lưu điểm. Bản nháp vẫn được giữ.'],
@@ -101,8 +102,9 @@ export async function POST(req:NextRequest){
         await service.removeMember(actorId,body.classId,body.studentId);return reply({success:true});
       case 'assign':
         if(!id(body.classId)||!id(body.examId)||typeof body.opensAt!=='string'||typeof body.closesAt!=='string'||
-          !body.opensAt||!body.closesAt||examScheduleError({startTime:body.opensAt,endTime:body.closesAt}))return bad();
-        return reply({success:true,id:await service.assign(actorId,body.classId,body.examId,new Date(body.opensAt),new Date(body.closesAt))});
+          !body.opensAt||!body.closesAt||examScheduleError({startTime:body.opensAt,endTime:body.closesAt})||
+          (body.requestId!==undefined&&!joinCode(body.requestId)))return reply({success:false,code:'INVALID_ASSIGNMENT_REQUEST',error:'Thông tin giao đề không hợp lệ.'},400);
+        return reply({success:true,id:await service.assign(actorId,body.classId,body.examId,new Date(body.opensAt),new Date(body.closesAt),body.requestId)});
       case 'cancel_assignment':
         if(!id(body.assignmentId))return bad();
         await service.cancel(actorId,body.assignmentId);return reply({success:true});

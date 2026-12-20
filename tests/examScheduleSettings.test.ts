@@ -23,3 +23,16 @@ describe('Exam schedule input', () => {
     expect(examScheduleError({startTime:'2026-12-17T07:30Z',endTime:'2026-12-17T15:00+07:00'})).toBeNull();
   });
 });
+
+describe('strict calendar scheduling',()=>{
+  it.each(['2026-02-29T08:00Z','2026-02-30T08:00+07:00','2026-04-31T08:00Z','2026-12-20T24:00Z','2026-00-01T08:00Z','2026-13-01T08:00Z','2026-01-00T08:00Z','2026-12-20T08:60Z','2026-12-20T08:00:60Z'])('rejects impossible calendar or clock %s instead of rolling over',time=>{
+    expect(examScheduleError({startTime:time})).not.toBeNull();
+    expect(examScheduleError({endTime:time})).not.toBeNull();
+  });
+  it.each(['2024-02-29T08:00:00.123+07:00','2000-02-29T23:59Z','2026-04-30T23:59:59-05:30'])('accepts real calendar and explicit offsets %s',time=>{
+    expect(examScheduleError({endTime:time})).toBeNull();
+  });
+  it('rejects non-leap century years without rejecting valid ones',()=>{
+    expect(examScheduleError({startTime:'2100-02-29T08:00Z'})).not.toBeNull();
+  });
+});

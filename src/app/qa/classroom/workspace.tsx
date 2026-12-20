@@ -1,4 +1,5 @@
 'use client';
+import {assignmentIntentKey,readAssignmentIntent,definiteAssignmentRefusal,type AssignmentIntent} from '../../../../qa/classroom/assignmentIntent';
 import {classroomGradeCsv,gradeStatusLabel,type GradeStatus} from '../../../../qa/classroom/gradeExport';
 import {inspectClassroomDraft,parseClassroomDraft,writeClassroomDraft,removeClassroomDraft} from '../../../../qa/classroom/draft';
 import { useEffect,useRef,useState } from 'react';
@@ -32,6 +33,7 @@ export default function ClassroomWorkspace(){
   const [data,setData]=useState<Workspace|null>(null),[selected,setSelected]=useState('');
   const [name,setName]=useState(''),[joinCode,setJoinCode]=useState(''),[examId,setExamId]=useState('');
   const [opens,setOpens]=useState(''),[closes,setCloses]=useState('');
+  const [assignPending,setAssignPending]=useState<AssignmentIntent|null>(null),[assignStorageBlocked,setAssignStorageBlocked]=useState(false);
   const [busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState('');
   const [attempt,setAttempt]=useState<Attempt|null>(null),[answers,setAnswers]=useState<Answers>({});
   const [duplicateReceipt,setDuplicateReceipt]=useState<{actorId:string;attemptId:string;version:string;answers:Answers}|null>(null);
@@ -60,6 +62,11 @@ export default function ClassroomWorkspace(){
     if(!r.ok||!body.success)throw new Error(body.error||'Không tải được lớp.');
     setReview(last=>last?.actorId===body.actorId?last:null);
     setDuplicateReceipt(last=>last?.actorId===body.actorId?last:null);
+    try{
+      const raw=sessionStorage.getItem(assignmentIntentKey(body.actorId));
+      const saved=raw===null?null:readAssignmentIntent(raw,body.actorId);
+      setAssignPending(saved);setAssignStorageBlocked(raw!==null&&!saved);
+    }catch{setAssignPending(null);setAssignStorageBlocked(true);}
     setData(body);setSelected(last=>body.classes.some((c:ClassRow)=>c.id===last)?last:body.classes[0]?.id||'');
     setExamId(last=>body.exams.some((e:ExamRow)=>e.id===last)?last:body.exams[0]?.id||'');
   }
@@ -96,6 +103,44 @@ export default function ClassroomWorkspace(){
       await after?.(body);
     }catch(e){setError(e instanceof Error?e.message:'Không kết nối được máy chủ.');}
     finally{busyRef.current=false;setBusy(false);}
+  }
+  function assignPaper(){
+    if(!data||busyRef.current||assignStorageBlocked)return;
+    const actorId=data.actorId,key=assignmentIntentKey(actorId);
+    let intent:AssignmentIntent,raw:string;
+    try{
+      const saved=sessionStorage.getItem(key);
+      if(saved!==null){
+        const parsed=readAssignmentIntent(saved,actorId);
+        if(!parsed||!assignPending||JSON.stringify(parsed)!==JSON.stringify(assignPending)){
+          setAssignStorageBlocked(true);return;
+        }
+        intent=parsed;raw=saved;
+      }else{
+        if(assignPending){setAssignStorageBlocked(true);return;}
+        const fresh={actorId,requestId:crypto.randomUUID(),classId:selected,examId,opensAt:fromLocalDateTime(opens),closesAt:fromLocalDateTime(closes)};
+        raw=JSON.stringify(fresh);
+        const parsed=readAssignmentIntent(raw,actorId);
+        if(!parsed){setError('Kiểm tra đề, lớp và thời gian giao bài.');return;}
+        sessionStorage.setItem(key,raw);intent=parsed;setAssignPending(intent);
+      }
+    }catch{setAssignStorageBlocked(true);return;}
+    const clear=()=>{
+      try{
+        if(sessionStorage.getItem(key)!==raw){setAssignStorageBlocked(true);return;}
+        sessionStorage.removeItem(key);setAssignPending(null);
+      }catch{setAssignStorageBlocked(true);}
+    };
+    const {actorId:expectedActorId,...payload}=intent;
+    void action({action:'assign',...payload,expectedActorId},async body=>{
+      if(typeof body.id!=='string'||!body.id)throw new Error('Chưa xác nhận được mã bài giao; hãy kiểm tra lại cùng yêu cầu.');
+      clear();await refresh();setNotice('Đã giao đề và lưu phiên bản cố định.');
+    },body=>{if(definiteAssignmentRefusal(body.code))clear();});
+  }
+  function discardAssignmentIntent(){
+    if(!data||busyRef.current||!window.confirm('Bỏ yêu cầu chờ trên thẻ này? Nếu máy chủ đã giao bài, thao tác này không hủy bài đó. Hãy kiểm tra danh sách trước khi giao lại.'))return;
+    try{sessionStorage.removeItem(assignmentIntentKey(data.actorId));setAssignPending(null);setAssignStorageBlocked(false);}
+    catch{setAssignStorageBlocked(true);}
   }
   function writeDraft(next:Answers,pending=false,allowUnsaved=false){
     const current=draft.current;
@@ -343,13 +388,22 @@ export default function ClassroomWorkspace(){
           <h2 className="font-bold text-lg">Giao đề cho lớp</h2>
           <p className="text-sm text-slate-600">Học sinh trong danh sách lớp tại lúc giao bài được quyền làm; thời gian mở/hạn nộp dưới đây thay cho giờ và mã PIN của đề nguồn. Thời lượng, câu hỏi, đáp án và chế độ xem kết quả được giữ cố định.</p>
           <p className="text-sm text-amber-800">Chưa hỗ trợ đề bật giám sát, đảo câu/phương án hoặc audio. Các đề này sẽ không được giao.</p>
-          <form className="space-y-3" onSubmit={e=>{e.preventDefault();void action({action:'assign',classId:selected,examId,opensAt:fromLocalDateTime(opens),closesAt:fromLocalDateTime(closes)},async()=>{await refresh();setNotice('Đã giao đề và lưu phiên bản cố định.');});}}>
-            <label className="block text-sm font-semibold">Đề của tôi<select aria-label="Đề của tôi" className={field} value={examId} onChange={e=>setExamId(e.target.value)} required><option value="">Chọn đề</option>{data.exams.map(e=><option key={e.id} value={e.id}>{e.title}</option>)}</select></label>
-            <div className="grid sm:grid-cols-2 gap-3">
-              <label className="min-w-0 text-sm font-semibold">Mở bài (giờ địa phương)<input type="datetime-local" aria-label="Mở bài" className={field} value={opens} onChange={e=>setOpens(e.target.value)} required/></label>
-              <label className="min-w-0 text-sm font-semibold">Hạn nộp (giờ địa phương)<input type="datetime-local" aria-label="Hạn nộp" className={field} value={closes} onChange={e=>setCloses(e.target.value)} required/></label>
+          {(assignPending||assignStorageBlocked)&&<div role="status" className="rounded-xl border border-amber-300 bg-amber-50 p-3 space-y-2 text-sm text-amber-950">
+            <p className="font-semibold">{assignStorageBlocked?'Không xác minh được yêu cầu giao đề đã lưu.':'Chưa xác nhận yêu cầu giao đề.'}</p>
+            {assignPending&&<p className="break-words">{data.classes.find(c=>c.id===assignPending.classId)?.name??assignPending.classId} · {data.exams.find(e=>e.id===assignPending.examId)?.title??assignPending.examId} · {display(assignPending.opensAt)} – {display(assignPending.closesAt)}</p>}
+            <p>Kiểm tra lại cùng yêu cầu để tránh giao bài trùng, không tạo bài giao mới.</p>
+            <div className="flex flex-wrap gap-2">
+              <button disabled={busy||assignStorageBlocked} className={button} onClick={assignPaper}>Kiểm tra lại giao đề</button>
+              <button disabled={busy} className="rounded-lg border px-3 py-2 font-semibold" onClick={discardAssignmentIntent}>Bỏ yêu cầu chờ</button>
             </div>
-            <button disabled={busy||!examId} className={button}>Giao đề</button>
+          </div>}
+          <form className="space-y-3" onSubmit={e=>{e.preventDefault();assignPaper();}}>
+            <label className="block text-sm font-semibold">Đề của tôi<select aria-label="Đề của tôi" disabled={busy||!!assignPending||assignStorageBlocked} className={field} value={examId} onChange={e=>setExamId(e.target.value)} required><option value="">Chọn đề</option>{data.exams.map(e=><option key={e.id} value={e.id}>{e.title}</option>)}</select></label>
+            <div className="grid sm:grid-cols-2 gap-3">
+              <label className="min-w-0 text-sm font-semibold">Mở bài (giờ địa phương)<input type="datetime-local" aria-label="Mở bài" disabled={busy||!!assignPending||assignStorageBlocked} className={field} value={opens} onChange={e=>setOpens(e.target.value)} required/></label>
+              <label className="min-w-0 text-sm font-semibold">Hạn nộp (giờ địa phương)<input type="datetime-local" aria-label="Hạn nộp" disabled={busy||!!assignPending||assignStorageBlocked} className={field} value={closes} onChange={e=>setCloses(e.target.value)} required/></label>
+            </div>
+            <button disabled={busy||!examId||!!assignPending||assignStorageBlocked} className={button}>Giao đề</button>
           </form>
           <ul className="divide-y text-sm">{data.owned.filter(a=>a.class_id===selected).map(a=><li key={a.id} className="py-3"><p className="font-bold break-words">{a.title}</p><p className="text-slate-600">{a.submitted_count}/{a.assigned_count} đã nộp{Boolean(a.revoked_count)&&' · '+a.revoked_count+' đã thu hồi'} · Hạn {display(a.closes_at)}</p>
             {a.cancelled_at&&<p className="text-rose-700 font-semibold">Đã hủy · {display(a.cancelled_at)}</p>}

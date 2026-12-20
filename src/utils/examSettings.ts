@@ -96,13 +96,25 @@ export function fromLocalDateTime(value: string): string | undefined {
   return date.toISOString();
 }
 
+/** Date.parse alone silently rolls impossible dates (Feb 30, Apr 31, 24:00)
+ * into other instants. Validate the represented local calendar before the offset.
+ */
+function validScheduleInstant(value:unknown):value is string {
+  if(typeof value!=='string')return false;
+  const match=/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2})(?:\.\d{1,3})?)?(?:Z|[+-]\d{2}:\d{2})$/.exec(value);
+  if(!match)return false;
+  const [year,month,day,hour,minute,second]=match.slice(1).map(v=>Number(v??0));
+  const leap=year%4===0&&(year%100!==0||year%400===0);
+  const days=[31,leap?29:28,31,30,31,30,31,31,30,31,30,31];
+  return month>=1&&month<=12&&day>=1&&day<=days[month-1]&&hour<24&&minute<60&&second<60&&Number.isFinite(Date.parse(value));
+}
+
 /** Validate optional time bounds on both client and server before saving configuration. */
 export function examScheduleError(settings: unknown): string | null {
   if (settings === undefined) return null;
   if (!settings || typeof settings !== 'object' || Array.isArray(settings)) return 'Cấu hình đề thi không hợp lệ.';
   const { startTime, endTime } = settings as Record<string, unknown>;
-  const valid = (value: unknown) => value === undefined || value === '' ||
-    (typeof value === 'string' && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,3})?)?(?:Z|[+-]\d{2}:\d{2})$/.test(value) && Number.isFinite(Date.parse(value)));
+  const valid = (value: unknown) => value === undefined || value === '' || validScheduleInstant(value);
   if (!valid(startTime) || !valid(endTime)) return 'Giờ mở đề hoặc hạn nộp không hợp lệ.';
   if (typeof startTime === 'string' && startTime && typeof endTime === 'string' && endTime &&
       Date.parse(endTime) <= Date.parse(startTime)) return 'Hạn chót nộp bài phải sau thời gian mở đề.';

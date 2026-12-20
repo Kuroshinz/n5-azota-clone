@@ -208,6 +208,36 @@ describe.skipIf(!enabled)('Classroom API permissions (disposable localhost only)
     expect(own.submitted_count).toBe(1);expect(own.assigned_count).toBe(1);
     expect((await (await get(student.token)).json()).assigned[0].score).toBe(10);
   });
+  it('deduplicates concurrent assignment requests and safely retries sealed roster and paper after changes',async()=>{
+    const [teacher,student,sibling,outsider]=await Promise.all([account(),account(),account(),account()]);
+    const q={id:1,type:'multiple_choice',rawText:'QA',content:'QA?',score:10,options:[{key:'A',content:'A'},{key:'B',content:'B'}],correctAnswer:'A'};
+    const exam=await db.exam.create({data:{id:crypto.randomUUID(),title:'QA assignment request',authorId:teacher.user.id,questionsJson:JSON.stringify([q]),totalQuestions:1,durationMinutes:10}});
+    const {id:classId}=await (await post(teacher.token,{action:'create_class',name:'QA idempotent class'})).json();
+    const {id:otherClass}=await (await post(teacher.token,{action:'create_class',name:'QA other class'})).json();
+    await enroll(teacher,student,classId);await enroll(teacher,sibling,otherClass);
+    const opensAt=new Date(Date.now()-60000).toISOString(),closesAt=new Date(Date.now()+600000).toISOString();
+    const intent={action:'assign',requestId:crypto.randomUUID(),classId,examId:exam.id,opensAt,closesAt};
+    expect((await post(teacher.token,{...intent,requestId:'bad'})).status).toBe(400);
+    const [a,b]=await Promise.all([post(teacher.token,intent),post(teacher.token,intent)]);
+    expect(a.status).toBe(200);expect(b.status).toBe(200);const first=(await a.json()).id;
+    expect((await b.json()).id).toBe(first);
+    await db.exam.update({where:{id:exam.id},data:{questionsJson:JSON.stringify([{...q,correctAnswer:'B'}])}});
+    await enroll(teacher,sibling,classId);
+    const retry=await post(teacher.token,intent);expect(retry.status).toBe(200);expect((await retry.json()).id).toBe(first);
+    for(const changed of [{classId:otherClass},{closesAt:new Date(Date.now()+900000).toISOString()}]){
+      const conflict=await post(teacher.token,{...intent,...changed});expect(conflict.status).toBe(409);expect((await conflict.json()).code).toBe('ASSIGNMENT_REQUEST_CHANGED');
+    }
+    expect((await post(outsider.token,intent)).status).toBe(403);
+    const list=(await (await get(teacher.token)).json()).owned;expect(list).toHaveLength(1);expect(list[0]).toMatchObject({id:first,assigned_count:1});
+    expect((await post(sibling.token,{action:'start',assignmentId:first})).status).toBe(403);
+    const {attempt}=await (await post(student.token,{action:'start',assignmentId:first})).json();
+    expect((await (await post(student.token,{action:'submit',attemptId:attempt.id,answers:{1:'A'}})).json()).result.score).toBe(10);
+    // Competing classes with one request key yield exactly one new assignment.
+    const second={...intent,requestId:crypto.randomUUID()};
+    const race=await Promise.all([post(teacher.token,second),post(teacher.token,{...second,classId:otherClass})]);
+    expect(race.map(r=>r.status).sort()).toEqual([200,409]);
+    expect((await (await get(teacher.token)).json()).owned).toHaveLength(2);
+  });
   it('rejects invalid historical assignment score without writing a grade or changing the immutable snapshot',async()=>{
     const [teacher,student]=await Promise.all([account(),account()]);
     const invalid=[{id:1,type:'multiple_choice',rawText:'QA',content:'Invalid historical QA?',score:0.001,options:[{key:'A',content:'A'},{key:'B',content:'B'}],correctAnswer:'A'}];

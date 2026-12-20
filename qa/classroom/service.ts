@@ -1,6 +1,6 @@
 /** Isolated QA prototype only; never import this module from the production application. */
 import { PrismaClient } from '@prisma/client';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { classroomQaEnabled } from './guard';
 import { classroomAssignmentContract } from './assignmentContract';
 import { answersFitQuestions, readStoredAnswers } from '../../src/server/submissionPayload';
@@ -186,10 +186,25 @@ export class ClassroomQA {
       if(member.active)await tx.$executeRaw`UPDATE qa_class_members SET active=false WHERE classroom_id=${classId} AND user_id=${studentId}`;
     });
   }
-  async assign(ownerId:string,classId:string,examId:string,opens:Date,closes:Date) {
+  async assign(ownerId:string,classId:string,examId:string,opens:Date,closes:Date,requestId?:string) {
+    // Existing ID column supplies durable idempotency without a schema change.
+    // The key is scoped to the authenticated owner, not supplied as a raw row ID.
+    const id=requestId?'assignment-'+createHash('sha256').update(JSON.stringify(['qa-assignment-v1',ownerId,requestId.toLowerCase()])).digest('hex'):randomUUID();
     return this.db.$transaction(async tx=>{
       const classes=await tx.$queryRaw<{id:string}[]>`SELECT id FROM qa_classrooms WHERE id=${classId} AND owner_id=${ownerId} FOR UPDATE`;
       if(!classes.length)throw new Error('CLASS_ACCESS_DENIED');
+      const confirmPrior=async()=>{
+        if(!requestId)return false;
+        const [prior]=await tx.$queryRaw<{owner_id:string;classroom_id:string;exam_id:string;opens_at:Date;closes_at:Date}[]>`
+          SELECT c.owner_id,a.classroom_id,a.exam_id,a.opens_at,a.closes_at FROM qa_assignments a JOIN qa_classrooms c ON c.id=a.classroom_id WHERE a.id=${id}`;
+        if(!prior)return false;
+        if(prior.owner_id!==ownerId||prior.classroom_id!==classId||prior.exam_id!==examId||
+          prior.opens_at.getTime()!==opens.getTime()||prior.closes_at.getTime()!==closes.getTime())throw new Error('ASSIGNMENT_REQUEST_CHANGED');
+        return true;
+      };
+      // A retry must return the original sealed paper/roster even if the source
+      // has since been edited or students subsequently joined/left the class.
+      if(await confirmPrior())return id;
       const rows=await tx.$queryRaw<{id:string;title:string;durationMinutes:number;questionsJson:string;settingsJson:string}[]>`SELECT id,title,"durationMinutes","questionsJson","settingsJson" FROM exams WHERE id=${examId} AND "authorId"=${ownerId} FOR SHARE`;
       const paper=rows[0];if(!paper)throw new Error('EXAM_ACCESS_DENIED');
       let questions:unknown;
@@ -198,9 +213,15 @@ export class ClassroomQA {
       const contract=classroomAssignmentContract(paper.settingsJson,questions,paper.durationMinutes);
       if(!contract.ok)throw new Error(contract.code);
       const policy=contract.policy;
-      const version=examVersion({id:paper.id,questions}),id=randomUUID();
-      await tx.$executeRaw`INSERT INTO qa_assignments (id,classroom_id,exam_id,title,version,questions,result_policy,duration_minutes,opens_at,closes_at)
-        VALUES (${id},${classId},${paper.id},${paper.title},${version},${JSON.stringify(questions)}::jsonb,${policy},${paper.durationMinutes},${opens},${closes})`;
+      const version=examVersion({id:paper.id,questions});
+      const inserted=await tx.$executeRaw`INSERT INTO qa_assignments (id,classroom_id,exam_id,title,version,questions,result_policy,duration_minutes,opens_at,closes_at)
+        VALUES (${id},${classId},${paper.id},${paper.title},${version},${JSON.stringify(questions)}::jsonb,${policy},${paper.durationMinutes},${opens},${closes}) ON CONFLICT (id) DO NOTHING`;
+      if(!inserted){
+        // Different classes can race on the same owner-scoped key. The
+        // unique primary key serializes insertion; re-check the winner.
+        if(await confirmPrior())return id;
+        throw new Error('ASSIGNMENT_REQUEST_CHANGED');
+      }
       const rosterSize=await tx.$executeRaw`INSERT INTO qa_assignment_roster (assignment_id,user_id)
         SELECT ${id},user_id FROM qa_class_members WHERE classroom_id=${classId} AND active=true`;
       if(!rosterSize)throw new Error('EMPTY_ASSIGNMENT_ROSTER');

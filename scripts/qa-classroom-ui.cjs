@@ -75,9 +75,27 @@ assert.equal(dbUrl.search,'');assert.equal(dbUrl.hash,'');
    await t.getByText('Bài giao lớp chưa hỗ trợ giám sát thi. Hãy chọn đề không bật giám sát.',{exact:true}).waitFor();
    assert.equal((await (await teacher.request.get(base+route)).json()).owned.length,0);
    await t.getByLabel('Đề của tôi').selectOption(id);
+   let originalIntent,committedAssignment;
+   const lostAssign=async intercepted=>{
+    if(intercepted.request().method()==='POST'&&intercepted.request().postDataJSON().action==='assign'){
+     originalIntent=intercepted.request().postDataJSON();
+     const actual=await intercepted.fetch();assert.equal(actual.status(),200,await actual.text());committedAssignment=(await actual.json()).id;
+     return intercepted.fulfill({status:503,json:{success:false,error:'QA lost assignment acknowledgement'}});
+    }
+    return intercepted.continue();
+   };
+   await t.route('**/api/qa/classroom',lostAssign);
    pending=wait(t,'assign');await t.getByRole('button',{name:'Giao đề',exact:true}).click();
+   r=await pending;assert.equal(r.status(),503);await t.getByText('Chưa xác nhận yêu cầu giao đề.',{exact:true}).waitFor();
+   assert.ok(await t.getByRole('button',{name:'Giao đề',exact:true}).isDisabled());
+   assert.equal((await (await teacher.request.get(base+route)).json()).owned.length,1);
+   await t.unroute('**/api/qa/classroom',lostAssign);
+   await t.reload();await t.getByRole('button',{name:'Kiểm tra lại giao đề',exact:true}).waitFor();
+   pending=wait(t,'assign');await t.getByRole('button',{name:'Kiểm tra lại giao đề',exact:true}).click();
    r=await pending;assert.equal(r.status(),200,await r.text());const assignmentId=(await r.json()).id;
+   assert.equal(assignmentId,committedAssignment);assert.deepEqual(r.request().postDataJSON(),originalIntent);
    await t.getByText('Đã giao đề và lưu phiên bản cố định.',{exact:true}).waitFor();
+   assert.equal((await (await teacher.request.get(base+route)).json()).owned.length,1);
    assert.ok(await t.getByText('0/1 đã nộp',{exact:false}).isVisible());
    // The normal teacher dashboard must retain a paper already assigned to a class,
    // even though there are no public submissions yet.
@@ -365,7 +383,7 @@ assert.equal(dbUrl.search,'');assert.equal(dbUrl.hash,'');
    for(const page of [t,s,o]){
     const dims=await page.evaluate(()=>[document.documentElement.scrollWidth,innerWidth]);assert.ok(dims[0]<=dims[1]+1,'Class page overflow '+dims);
    }
-   console.log('PASS',viewport,'duplicate hidden receipt retains divergent answer downloads after reload, rotatable invitation/disable/reopen, learner self-leave and rejoin with old attempt retained, teacher class enrollment/assignment, outsider denied, durable attempt/draft reload, frozen roster and key, score retained, hidden result policy, owner-only gradebook, cancellation, expired status, draft retention and individual extension, one makeup window and selective revocation preserving draft and sibling grade, verified CSV export');
+   console.log('PASS',viewport,'assignment acknowledgement lost, same ID and one sealed roster after reload; duplicate hidden receipt retains divergent answer downloads after reload, rotatable invitation/disable/reopen, learner self-leave and rejoin with old attempt retained, teacher class enrollment/assignment, outsider denied, durable attempt/draft reload, frozen roster and key, score retained, hidden result policy, owner-only gradebook, cancellation, expired status, draft retention and individual extension, one makeup window and selective revocation preserving draft and sibling grade, verified CSV export');
    await Promise.all(contexts.map(c=>c.close()));
   }
  }finally{await browser.close();}
