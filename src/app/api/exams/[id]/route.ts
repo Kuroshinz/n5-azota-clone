@@ -152,7 +152,11 @@ export async function DELETE(
       );
     }
 
-    const success = await examService.deleteExam(id);
+    const confirmed=request.headers.get('x-exam-edit-revision');
+    if(confirmed!==null&&!validEditRevision(confirmed))return NextResponse.json({success:false,error:'Phiên bản xác nhận xóa đề không hợp lệ.'},{status:400});
+    checkEditRevision(confirmed??undefined,existing);
+    if(!existing.editRevision)throw new ExamEditConflict();
+    const success = await examService.deleteExam(id,existing.editRevision);
     if (!success) {
       return NextResponse.json({ success: false, error: 'Không thể xóa đề thi' }, { status: 400 });
     }
@@ -161,6 +165,7 @@ export async function DELETE(
     const authFailure = authErrorResponse(error);
     if (authFailure) return authFailure;
     if (error instanceof ExamHasSubmissions) return NextResponse.json({success:false,error:examDeletionBlocked}, {status:409});
+    if(error instanceof ExamEditConflict)return NextResponse.json({success:false,code:'EXAM_EDIT_CONFLICT',error:'Đề đã thay đổi kể từ lúc xác nhận. Tải lại danh sách và kiểm tra trước khi xóa.'},{status:409});
     return NextResponse.json({ success: false, error: 'Máy chủ chưa xác nhận xóa đề.' }, { status: 503 });
   }
 }

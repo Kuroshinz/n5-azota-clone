@@ -46,6 +46,7 @@ export default function TeacherExamsPage() {
   const [isLoading, setIsLoading] = useState(true);
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [examToDelete, setExamToDelete] = useState<Exam | null>(null);
+  const [deleteError,setDeleteError]=useState('');
   const [period, setPeriod] = useState<Period>('all');
   const [byTime, setByTime] = useState(false);
   const [now, setNow] = useState(Date.now);
@@ -128,24 +129,26 @@ export default function TeacherExamsPage() {
   };
 
   const handleDeleteExam = async () => {
-    if (!examToDelete) return;
+    if (!examToDelete || deletingId) return;
+    if(!examToDelete.editRevision){setDeleteError('Chưa xác nhận phiên bản đề. Hãy tải lại danh sách.');return;}
     const id = examToDelete.id;
+    setDeleteError('');
     setDeletingId(id);
 
     try {
       const res = await fetch(`/api/exams/${id}`, {
         method: 'DELETE',
+        headers:{'x-exam-edit-revision':examToDelete.editRevision},
       });
       const data = await res.json();
-      if (data.success) {
+      if (res.ok && data.success) {
         setExams(prev => prev.filter(e => e.id !== id));
         setExamToDelete(null);
       } else {
-        alert(data.error || 'Không thể xóa đề thi');
+        setDeleteError(data.error || 'Chưa xác nhận xóa đề thi. Hãy tải lại danh sách.');
       }
     } catch (e) {
-      console.error('Delete exam error', e);
-      alert('Đã xảy ra lỗi khi xóa đề thi');
+      setDeleteError('Chưa xác nhận được việc xóa. Tải lại danh sách trước khi thao tác tiếp.');
     } finally {
       setDeletingId(null);
     }
@@ -512,7 +515,7 @@ export default function TeacherExamsPage() {
                     </Link>
                     <button
                       type="button"
-                      onClick={() => setExamToDelete(exam)}
+                      onClick={() => {setDeleteError('');setExamToDelete(exam);}}
                       disabled={(exam.submissionCount ?? 0) > 0}
                       className="flex h-8 w-8 items-center justify-center rounded-xl border border-rose-200 bg-rose-50/50 text-rose-600 hover:bg-rose-100 transition cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
                       title={(exam.submissionCount ?? 0) > 0 ? "Đề có bài nộp — hãy chuyển sang riêng tư" : "Xóa đề thi"}
@@ -552,12 +555,12 @@ export default function TeacherExamsPage() {
       {/* Delete Confirmation Modal */}
       {examToDelete && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-xs">
-          <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-xl animate-in fade-in zoom-in-95 duration-150">
+          <div role="dialog" aria-modal="true" aria-labelledby="delete-exam-title" className="w-full max-w-md rounded-2xl bg-white p-6 shadow-xl animate-in fade-in zoom-in-95 duration-150">
             <div className="mb-4 flex h-12 w-12 items-center justify-center rounded-full bg-rose-100 text-rose-600">
               <AlertTriangle className="h-6 w-6" />
             </div>
 
-            <h3 className="text-base font-bold text-gray-900 mb-2">
+            <h3 id="delete-exam-title" className="text-base font-bold text-gray-900 mb-2">
               Xác nhận xóa đề thi?
             </h3>
             <p className="text-xs text-gray-500 mb-6 leading-relaxed">
@@ -566,9 +569,14 @@ export default function TeacherExamsPage() {
               Chỉ đề chưa có bài nộp mới được xóa. Nếu đã có bài nộp, hãy chuyển đề sang riêng tư để giữ lịch sử.
             </p>
 
-            <div className="flex items-center justify-end gap-3">
+            {deleteError&&<div role="alert" className="mb-4 rounded-lg bg-rose-50 p-3 text-xs text-rose-900">
+              <p>{deleteError}</p>
+              <button type="button" className="mt-2 font-bold underline" onClick={()=>{setExamToDelete(null);loadExams();}}>Tải lại danh sách</button>
+            </div>}
+            <div className="flex flex-wrap items-center justify-end gap-3">
               <button
                 type="button"
+                disabled={deletingId!==null}
                 onClick={() => setExamToDelete(null)}
                 className="rounded-xl border border-gray-200 px-4 py-2 text-xs font-semibold text-gray-600 hover:bg-gray-50 transition cursor-pointer"
               >
