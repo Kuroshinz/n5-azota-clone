@@ -1,5 +1,6 @@
 'use client';
 import {classroomGradeCsv,gradeStatusLabel,type GradeStatus} from '../../../../qa/classroom/gradeExport';
+import {inspectClassroomDraft,parseClassroomDraft,writeClassroomDraft,removeClassroomDraft} from '../../../../qa/classroom/draft';
 import { useEffect,useRef,useState } from 'react';
 import { Navbar } from '@/components/Navbar';
 import { fromLocalDateTime,toLocalDateTime } from '@/utils/examSettings';
@@ -30,6 +31,10 @@ export default function ClassroomWorkspace(){
   const [remaining,setRemaining]=useState(0),[result,setResult]=useState<{score:number|null;totalScore:number|null}|null>(null);
   const [gradebook,setGradebook]=useState<{id:string;rows:GradeRow[]}|null>(null);
   const [draftFailed,setDraftFailed]=useState(false);
+  const [protectedDraft,setProtectedDraft]=useState(false);
+  const [pendingSubmission,setPendingSubmission]=useState(false);
+  const draft=useRef<{key:string;actor:string;raw:string|null;blocked:boolean;pending:boolean}|null>(null);
+  const busyRef=useRef(false);
   const [extensionMinutes,setExtensionMinutes]=useState(15);
   const [makeupMinutes,setMakeupMinutes]=useState(30);
   const receivedAt=useRef(0);
@@ -38,6 +43,7 @@ export default function ClassroomWorkspace(){
   const activeCancelled=activeStatus==='cancelled';
   const activeExpired=activeStatus==='expired';
   const activeRevoked=activeStatus==='revoked';
+  const identityChanged=Boolean(attempt&&data&&draft.current&&draft.current.actor!==data.actorId);
 
   async function refresh(){
     const r=await fetch(api,{cache:'no-store'});const body=await r.json();
@@ -56,48 +62,100 @@ export default function ClassroomWorkspace(){
     tick();const timer=setInterval(tick,1000);return()=>clearInterval(timer);
   },[attempt]);
 
-  async function action(payload:object,after?:(body:any)=>void|Promise<void>){
-    if(busy)return;setBusy(true);setError('');setNotice('');
+  useEffect(()=>{
+    const changedElsewhere=(event:StorageEvent)=>{
+      const active=draft.current;
+      if(active&&event.storageArea===localStorage&&(event.key===null||event.key===active.key)){
+        if(event.key===null||event.newValue!==active.raw){active.blocked=true;setProtectedDraft(true);}
+      }
+    };
+    window.addEventListener('storage',changedElsewhere);return()=>window.removeEventListener('storage',changedElsewhere);
+  },[]);
+  async function action(payload:object,after?:(body:any)=>void|Promise<void>,rejected?:(body:any)=>void){
+    if(busyRef.current)return;busyRef.current=true;setBusy(true);setError('');setNotice('');
     try{
-      const r=await fetch(api,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});
+      const r=await fetch(api,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...payload,expectedActorId:data?.actorId})});
       const body=await r.json();
       if(!r.ok||!body.success){
+        rejected?.(body);
         if(['ASSIGNMENT_CANCELLED','ASSIGNMENT_EXPIRED','ASSIGNMENT_CLOSED','ASSIGNMENT_REVOKED'].includes(body.code))await refresh().catch(()=>undefined);
         throw new Error(body.error||'Thao tác thất bại.');
       }
       await after?.(body);
     }catch(e){setError(e instanceof Error?e.message:'Không kết nối được máy chủ.');}
-    finally{setBusy(false);}
+    finally{busyRef.current=false;setBusy(false);}
+  }
+  function writeDraft(next:Answers,pending=false,allowUnsaved=false){
+    const current=draft.current;
+    if(!current||current.blocked||!attempt)return false;
+    try{
+      const result=writeClassroomDraft(localStorage,current.key,current.raw,{version:attempt.version,answers:next,pending});
+      if(result.kind==='conflict'){
+        current.blocked=true;setProtectedDraft(true);return false;
+      }
+      current.raw=result.raw;setDraftFailed(false);return true;
+    }catch{
+      setDraftFailed(true);
+      // A full storage quota must not prevent a valid in-memory submission.
+      // Still refuse if we cannot establish that the previous draft is intact.
+      if(allowUnsaved)try{
+        if(localStorage.getItem(current.key)===current.raw)return true;
+        current.blocked=true;setProtectedDraft(true);
+      }catch{}
+      return false;
+    }
   }
   function changed(qid:number,value:StudentAnswerValue){
-    if(!attempt||!data)return;
+    if(!attempt||!data||busyRef.current||draft.current?.blocked||draft.current?.pending||identityChanged||remaining===0||activeCancelled||activeExpired||activeRevoked)return;
     const next={...answers,[qid]:value};setAnswers(next);
-    try{localStorage.setItem(draftKey(data.actorId,attempt.id),JSON.stringify({version:attempt.version,answers:next}));setDraftFailed(false);}
-    catch{setDraftFailed(true);}
+    writeDraft(next);
   }
   function begin(assignmentId:string){
     setResult(null);
     void action({action:'start',assignmentId},body=>{
       const current:Attempt=body.attempt;receivedAt.current=performance.now();setAttempt(current);
-      if(attempt?.id===current.id)return; // preserve unsaved in-memory answers on clock refresh
-      setDraftFailed(false);
+      if(attempt?.id===current.id)return; // retain unsaved in-memory answers or blocked draft
+      setDraftFailed(false);setProtectedDraft(false);setPendingSubmission(false);
+      const actor=data!.actorId,key=draftKey(actor,current.id);
+      const active={actor,key,raw:null as string|null,blocked:false,pending:false};
+      draft.current=active;
       try{
-        const saved=JSON.parse(localStorage.getItem(draftKey(data!.actorId,current.id))||'null');
-        setAnswers(saved?.version===current.version&&saved.answers&&typeof saved.answers==='object'?saved.answers:{});
-      }catch{setAnswers({});setDraftFailed(true);}
+        active.raw=localStorage.getItem(key);
+        const saved=inspectClassroomDraft(active.raw,current.version,current.questions);
+        if(saved.kind==='protected'){active.blocked=true;setProtectedDraft(true);setAnswers({});return;}
+        setAnswers(saved.kind==='resume'?saved.answers:{});
+        active.pending=saved.kind==='resume'&&saved.pending;
+        setPendingSubmission(active.pending);
+      }catch{active.blocked=true;setProtectedDraft(true);setAnswers({});setDraftFailed(true);}
     });
   }
   function submit(){
-    if(!attempt||!data)return;
+    const current=draft.current;
+    if(!attempt||!data||!current||current.blocked||busyRef.current||identityChanged||remaining===0||activeCancelled||activeExpired||activeRevoked)return;
+    // Persist the pending state before requesting a grade. An unconfirmed
+    // response may already have committed; retry the same immutable answers.
+    if(!writeDraft(answers,true,true))return;
+    current.pending=true;setPendingSubmission(true);
     void action({action:'submit',attemptId:attempt.id,answers},async body=>{
       setResult(body.result);setAttempt(null);
-      try{localStorage.removeItem(draftKey(data.actorId,attempt.id));}catch{}
+      try{if(!removeClassroomDraft(localStorage,current.key,current.raw))setNotice('Đã nộp bài; bản nháp khác đã được giữ lại.');}catch{}
+      draft.current=null;
       await refresh();
+    },body=>{
+      // These explicit server decisions occur only when no grade was stored.
+      // A later approved extension may allow answering again. Unknown failures
+      // remain frozen so retry never modifies an already accepted submission.
+      if(['ASSIGNMENT_EXPIRED','ASSIGNMENT_CANCELLED','ASSIGNMENT_REVOKED'].includes(body.code)){
+        current.pending=false;setPendingSubmission(false);writeDraft(answers,false);
+      }
     });
   }
   function exportDraft(attemptId:string,version:string,savedAnswers:Answers){
-    const url=URL.createObjectURL(new Blob([JSON.stringify({attemptId,version,answers:savedAnswers},null,2)],{type:'application/json'}));
-    const link=document.createElement('a');link.href=url;link.download='zenox-draft-'+attemptId+'.json';link.click();URL.revokeObjectURL(url);
+    downloadText(JSON.stringify({attemptId,version,answers:savedAnswers},null,2),'application/json','zenox-draft-'+attemptId+'.json');
+  }
+  function downloadText(content:string,type:string,name:string){
+    const url=URL.createObjectURL(new Blob([content],{type}));
+    const link=document.createElement('a');link.href=url;link.download=name;link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
   }
   function exportGradebook(assignment:Assignment){
     if(!assignment.version){setError('Chưa xác nhận được phiên bản đề đã giao. Hãy tải lại danh sách.');return;}
@@ -115,10 +173,13 @@ export default function ClassroomWorkspace(){
   function downloadSaved(attemptId:string){
     if(!data)return;
     try{
-      const saved=JSON.parse(localStorage.getItem(draftKey(data.actorId,attemptId))||'null');
-      if(!saved||typeof saved.version!=='string'||!saved.answers||typeof saved.answers!=='object'||Array.isArray(saved.answers))throw new Error();
-      exportDraft(attemptId,saved.version,saved.answers);
-    }catch{setError('Chưa tìm thấy bản nháp đã lưu cho lượt thi này trên thiết bị.');}
+      const key=draft.current&&attempt?.id===attemptId?draft.current.key:draftKey(data.actorId,attemptId);
+      const raw=localStorage.getItem(key);
+      if(raw===null){setError('Chưa tìm thấy bản nháp đã lưu cho lượt thi này trên thiết bị.');return;}
+      const saved=parseClassroomDraft(raw);
+      if(saved)exportDraft(attemptId,saved.version,saved.answers);
+      else downloadText(raw,'text/plain;charset=utf-8','zenox-draft-'+attemptId+'-goc.txt');
+    }catch{setError('Không đọc được bản nháp trên thiết bị.');}
   }
   return <div className="zenox-workspace min-w-0 min-h-screen pb-24">
     <Navbar/>
@@ -137,8 +198,11 @@ export default function ClassroomWorkspace(){
           {activeCancelled&&<p role="status" className="text-sm text-rose-800">Bài giao đã hủy. Bạn vẫn có thể tải bản nháp.</p>}
           {activeRevoked&&<p role="status" className="text-sm text-rose-800">Bài giao của bạn đã được thu hồi. Bạn vẫn có thể tải bản nháp.</p>}
           {activeExpired&&<p role="status" className="text-sm text-rose-800">Lượt thi đã hết hạn. Bạn vẫn có thể tải bản nháp.</p>}
+          {protectedDraft&&<p role="alert" className="text-sm text-amber-900">Bản nháp đã lưu bị lỗi, khác phiên bản hoặc đã thay đổi ở thẻ khác. Không ghi đè hoặc nộp bài từ thẻ này; hãy tải bản nháp.</p>}
+          {identityChanged&&<p role="alert" className="text-sm text-rose-800">Phiên đăng nhập đã thay đổi. Hãy dùng lại đúng tài khoản để tiếp tục.</p>}
+          {pendingSubmission&&<p role="status" className="text-sm text-amber-900">Chưa xác nhận kết quả nộp bài; câu trả lời được giữ nguyên để thử lại.</p>}
           {draftFailed&&<p role="alert" className="text-sm text-amber-800">Không lưu được bản nháp trên thiết bị. Hãy tải bản nháp.</p>}
-          {attempt.questions.map((q,index)=><fieldset key={q.id} className="min-w-0 rounded-xl border p-3 space-y-2">
+          {attempt.questions.map((q,index)=><fieldset disabled={protectedDraft||identityChanged||pendingSubmission||busy||remaining===0||activeCancelled||activeExpired||activeRevoked} key={q.id} className="min-w-0 rounded-xl border p-3 space-y-2">
             <legend className="font-semibold text-sm px-1">Câu {index+1} ({q.score} điểm)</legend>
             <p className="break-words whitespace-pre-wrap">{q.content}</p>
             {q.type==='short_answer'?<input className={field} aria-label={'Trả lời câu '+(index+1)} value={typeof answers[q.id]==='string'?answers[q.id] as string:''} onChange={e=>changed(q.id,e.target.value)}/>:
@@ -150,10 +214,11 @@ export default function ClassroomWorkspace(){
              q.options.map(opt=><label key={opt.key} className="flex min-w-0 gap-2 items-start rounded-xl border p-2 cursor-pointer"><input type="radio" name={'q'+q.id} checked={answers[q.id]===opt.key} onChange={()=>changed(q.id,opt.key)}/><span className="break-words min-w-0">{opt.key}. {opt.content}</span></label>)}
           </fieldset>)}
           <div className="flex flex-wrap gap-2">
-            <button disabled={busy||remaining===0||attempt.submitted||activeCancelled||activeExpired||activeRevoked} className={button} onClick={submit}>Nộp bài giao</button>
+            <button disabled={busy||protectedDraft||identityChanged||remaining===0||attempt.submitted||activeCancelled||activeExpired||activeRevoked} className={button} onClick={submit}>{pendingSubmission?'Thử nộp lại bài giao':'Nộp bài giao'}</button>
             {activeAssignment?.status==='in_progress'&&activeAssignment.attempt_deadline!==attempt.deadline&&<button disabled={busy} className="rounded-xl border px-4 py-2 text-sm" onClick={()=>begin(activeAssignment.id)}>Đồng bộ thời gian lượt thi</button>}
-            <button className="rounded-xl border px-4 py-2 text-sm" onClick={download}>Tải bản nháp</button>
-            <button className="rounded-xl border px-4 py-2 text-sm" onClick={()=>setAttempt(null)}>Về danh sách</button>
+            {(!protectedDraft||Object.keys(answers).length>0)&&<button className="rounded-xl border px-4 py-2 text-sm" onClick={download}>Tải bản nháp</button>}
+            {protectedDraft&&<button className="rounded-xl border px-4 py-2 text-sm" onClick={()=>downloadSaved(attempt.id)}>Tải bản nháp gốc đã lưu</button>}
+            <button className="rounded-xl border px-4 py-2 text-sm" onClick={()=>{setAttempt(null);draft.current=null;}}>Về danh sách</button>
           </div>
         </section>}
         {result&&<p role="status" className="rounded-xl border border-emerald-200 bg-emerald-50 p-3 font-bold">{result.score===null?'Đã nộp bài. Điểm chưa được công bố.':'Đã nộp bài: '+result.score+'/'+result.totalScore+' điểm'}</p>}

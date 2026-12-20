@@ -58,6 +58,7 @@ export async function POST(req:NextRequest){
     const body=await req.json().catch(()=>null);
     if(!body||typeof body!=='object'||Array.isArray(body))return reply({success:false,error:'Dữ liệu không hợp lệ.'},400);
     const bad=()=>reply({success:false,error:'Thông tin thao tác không hợp lệ.'},400);
+    if(body.expectedActorId!==undefined&&body.expectedActorId!==actorId)return reply({success:false,code:'ATTEMPT_IDENTITY_CHANGED',error:'Phiên đăng nhập đã thay đổi. Hãy tải lại và dùng đúng tài khoản.'},409);
     switch(body.action){
       case 'create_class':
         if(typeof body.name!=='string'||!body.name.trim()||body.name.trim().length>120)return bad();
