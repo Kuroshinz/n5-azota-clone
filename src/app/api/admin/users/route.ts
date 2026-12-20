@@ -1,4 +1,5 @@
 import { AccountDeletionConflict, deleteUnusedAccounts } from '@/server/accountDeletion';
+import {accountEditRevision,parseAccountRevisions,validAccountRevision} from '@/server/accountRevision';
 import { authErrorResponse } from '@/server/authErrors';
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma, isDatabaseConfigured } from '@/server/prisma';
@@ -76,6 +77,7 @@ export async function GET(req: NextRequest) {
           email: true,
           role: true,
           createdAt: true,
+          updatedAt: true,
           _count: {
             select: {
               exams: true,
@@ -85,7 +87,7 @@ export async function GET(req: NextRequest) {
         }
       });
 
-      const normalizedUsers = users.map(normalizeAdminUser);
+      const normalizedUsers = users.map(row=>{const editRevision=accountEditRevision(row);const {updatedAt,...user}=row;return {...normalizeAdminUser(user),editRevision};});
       return NextResponse.json({ success: true, users: role ? normalizedUsers.filter(user => user.role === role) : normalizedUsers });
     } catch {
       return NextResponse.json({ success: false, error: 'Không tải được dữ liệu tài khoản.' }, { status: 503 });
@@ -203,8 +205,10 @@ export async function DELETE(req: NextRequest) {
       return NextResponse.json({ success: false, error: 'Cần kết nối PostgreSQL để kiểm tra liên kết dữ liệu trước khi xóa.' }, { status: 503 });
     }
 
+    const revision=req.headers.get('x-account-edit-revision');
+    if(revision!==null&&!validAccountRevision(revision))return NextResponse.json({success:false,error:'Phiên bản tài khoản không hợp lệ.'},{status:400});
     try {
-      const count = await deleteUnusedAccounts(auth!.userId, [userId]);
+      const count = await deleteUnusedAccounts(auth!.userId, [userId],revision===null?undefined:[{id:userId,revision}]);
       return NextResponse.json({ success: true, count, message: 'Đã xóa người dùng thành công' });
     } catch (error) {
       return accountDeleteFailure(error);
@@ -259,8 +263,10 @@ export async function POST(req: NextRequest) {
       if (!isDatabaseConfigured) {
         return NextResponse.json({ success: false, error: 'Cần kết nối PostgreSQL để kiểm tra liên kết dữ liệu trước khi xóa.' }, { status: 503 });
       }
+      const revisions=body.editRevisions===undefined?undefined:parseAccountRevisions(body.editRevisions,userIds);
+      if(revisions===null)return NextResponse.json({success:false,error:'Phiên bản danh sách tài khoản không hợp lệ.'},{status:400});
       try {
-        const count = await deleteUnusedAccounts(auth!.userId, userIds);
+        const count = await deleteUnusedAccounts(auth!.userId, userIds,revisions);
         return NextResponse.json({ success: true, count, message: `Đã xóa thành công ${count} người dùng` });
       } catch (error) {
         return accountDeleteFailure(error);
