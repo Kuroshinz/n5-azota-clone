@@ -4,7 +4,8 @@ import { protect, visibleSettings, migratePin, storeLocalPin, permitsStoredPin, 
 import { Exam, OptionKey, StudentAnswerValue, Submission, DEFAULT_EXAM_SETTINGS, ExamSettings } from '../types/exam';
 import { ProctoringReport } from '../types/proctoring';
 import { parseExamText } from '../parser/examParser';
-import { calculateScore, getExam as getLocalExam, saveExam as saveLocalExam, listExams as listLocalExams, getSubmissions as getLocalSubmissions, saveSubmission as saveLocalSubmission, deleteExam as deleteLocalExam } from '../storage/examStorage';
+import { calculateSubmissionScore } from './submissionScore';
+import { getExam as getLocalExam, saveExam as saveLocalExam, listExams as listLocalExams, getSubmissions as getLocalSubmissions, saveSubmission as saveLocalSubmission, deleteExam as deleteLocalExam } from '../storage/examStorage';
 import { prisma, isDatabaseConfigured } from './prisma';
 import { deleteEmptyExams, ExamHasSubmissions } from './examDeletion';
 import { randomUUID, randomBytes } from 'node:crypto';
@@ -281,7 +282,7 @@ export class ExamService {
       checkSubmissionWindow(exam.settings,receivedAt,binding,params.attemptToken);
       if (params.examVersion !== undefined && params.examVersion !== examVersion(exam)) throw new ExamVersionChanged();
       if(!answersFitQuestions(exam.questions,params.answers||{}))throw new InvalidAnswersForExam();
-      const { score, totalScore } = calculateScore(exam as Exam, params.answers || {});
+      const { score, totalScore } = calculateSubmissionScore(exam, params.answers || {});
       return {
         id:submissionId, examId:params.examId, userId:params.userId ?? null,
         studentName:params.studentName || 'Học sinh', studentPhone:params.studentPhone || null,

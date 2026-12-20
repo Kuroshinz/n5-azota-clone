@@ -1,6 +1,7 @@
 import { mainPostgresTestEnabled } from '../qa/testDbGuard';
 import { describe, it, expect } from 'vitest';
 import { prisma } from '../src/server/prisma';
+import { InvalidExamScore } from '../src/server/submissionScore';
 import { examService } from '../src/server/examService';
 import { examVersion, ExamEditConflict, ExamVersionChanged } from '../src/server/examVersion';
 import { ExamScheduleConflict } from '../src/server/examAttempt';
@@ -56,6 +57,18 @@ describe.skipIf(!enabled)('PostgreSQL exam version concurrency (disposable local
     expect([Boolean(a.alreadySubmitted),Boolean(b.alreadySubmitted)].sort()).toEqual([false,true]);
     const retry=await examService.submitExam({...data,answers:{1:'B'}},{durable:true});
     expect(retry.alreadySubmitted).toBe(true);expect(retry.answers).toEqual({1:'A'});expect(retry.score).toBe(10);
+    expect(await prisma.submission.count({where:{examId:exam.id}})).toBe(1);
+  });
+  it('rejects invalid stored scoring without writing a new grade or changing an existing receipt',async()=>{
+    const exam=await create();
+    const data=params(exam);
+    const first=await examService.submitExam(data,{durable:true});
+    const invalid={...exam,questions:[{...exam.questions[0],score:0.001}]};
+    // Synthetic historical paper corruption, disposable DB guard above.
+    await prisma.exam.update({where:{id:exam.id},data:{questionsJson:JSON.stringify(invalid.questions)}});
+    await expect(examService.submitExam(params(invalid),{durable:true})).rejects.toBeInstanceOf(InvalidExamScore);
+    const retry=await examService.submitExam(data,{durable:true});
+    expect(retry).toMatchObject({id:first.id,score:10,totalScore:10,alreadySubmitted:true});
     expect(await prisma.submission.count({where:{examId:exam.id}})).toBe(1);
   });
   it('checks the committed schedule under the same lock as grading',async()=>{

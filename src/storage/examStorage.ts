@@ -433,7 +433,9 @@ export function calculateScore(
           correctCount += 1;
         }
 
-        score += Number((ratio * q.score).toFixed(2));
+        // Full credit must contribute the original weight, not a separately rounded
+        // amount that can accumulate above the paper maximum. Keep partial-credit rounding.
+        score += ratio === 1 ? q.score : Number((ratio * q.score).toFixed(2));
       }
     } else if (qType === 'short_answer' && q.acceptedAnswers && q.acceptedAnswers.length > 0) {
       if (typeof studentAns === 'string') {

@@ -653,7 +653,7 @@ function ExamSession() {
       const submission: Submission | undefined = data.submission;
       if (!response.ok || !data.success || !submission?.id) {
         if(data.code==='ATTEMPT_IDENTITY_CHANGED')setIdentityError(data.error||'Phiên đăng nhập đã thay đổi. Hãy dùng lại đúng tài khoản ban đầu.');
-        if(data.code==='INVALID_SUBMISSION_PAYLOAD')setPayloadError(data.error||'Dữ liệu bài nộp không hợp lệ. Hãy tải bản nháp.');
+        if(['INVALID_SUBMISSION_PAYLOAD','INVALID_EXAM_SCORE'].includes(data.code))setPayloadError(data.error||'Dữ liệu bài nộp không hợp lệ. Hãy tải bản nháp.');
         if (data.code === 'EXAM_VERSION_CHANGED') { setVersionConflict(true); timeoutSent.current = true; }
         if(['EXAM_NOT_STARTED','EXAM_ENDED','EXAM_ATTEMPT_EXPIRED','EXAM_ATTEMPT_INVALID','EXAM_ACCESS_CHANGED','AUTH_SESSION_INVALID'].includes(data.code)){setDeadlineConflict(data.error||'Đã hết thời gian làm bài.');timeoutSent.current=true;}
         setSubmitError(true);
