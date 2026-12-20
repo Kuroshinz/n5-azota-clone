@@ -85,7 +85,7 @@ jobs:
             sleep 1
           done
           curl -fsS --noproxy '*' "http://127.0.0.1:$QA_PORT/login" >/dev/null
-          for test in qa-settings-patch qa-attempt-recovery qa-semantic-answers qa-exam-attempt-identity qa-proctoring-lifecycle qa-draft-protection qa-exam-clock qa-exam-schedule qa-submission-payload qa-submission-access qa-exam-version qa-proctoring-safety qa-submission-reads qa-exam-reads qa-result-publication qa-submission-corruption qa-admin-analytics-integrity qa-admin-csv-safety; do
+          for test in qa-settings-patch qa-attempt-storage qa-attempt-recovery qa-semantic-answers qa-exam-attempt-identity qa-proctoring-lifecycle qa-draft-protection qa-exam-clock qa-exam-schedule qa-submission-payload qa-submission-access qa-exam-version qa-proctoring-safety qa-submission-reads qa-exam-reads qa-result-publication qa-submission-corruption qa-admin-analytics-integrity qa-admin-csv-safety; do
             echo "::group::$test"
             timeout 75s node "scripts/$test.cjs"
             echo '::endgroup::'
