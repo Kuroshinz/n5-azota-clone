@@ -11,22 +11,25 @@ export class ExamHasSubmissions extends Error {
 // FOR UPDATE (not NO KEY UPDATE) before counting, so a concurrent submission
 // either commits before the count, or fails after the exam is deleted.
 // Read committed ensures the count sees submissions committed while waiting.
-export async function deleteEmptyExams(ids: string[],expected?:{id:string;revision:string}): Promise<number> {
+export type ExamDeletionRevision = {id:string;revision:string};
+export async function deleteEmptyExams(ids: string[],expected?:ExamDeletionRevision|ExamDeletionRevision[]): Promise<number> {
   const unique = [...new Set(ids)].sort();
+  const revisions=expected===undefined?null:new Map((Array.isArray(expected)?expected:[expected]).map(entry=>[entry.id,entry.revision]));
+  if(revisions&&(revisions.size!==unique.length||unique.some(id=>!revisions.has(id))))throw new ExamEditConflict();
   if (!unique.length) return 0;
   return prisma.$transaction(async tx => {
     const locked = await tx.$queryRaw<{id: string}[]>(
       Prisma.sql`SELECT id FROM exams WHERE id IN (${Prisma.join(unique)}) ORDER BY id FOR UPDATE`
     );
     const existingIds = locked.map(row => row.id);
-    if (!existingIds.length) return 0;
-    // Re-check the exact authorized/confirmed row after locking it. This
-    // closes the gap where ownership or content changes during the request.
-    if(expected){
-      if(existingIds.length!==1||existingIds[0]!==expected.id)throw new ExamEditConflict();
-      const row=await tx.exam.findUnique({where:{id:expected.id}});
-      if(!row||rowEditRevision(row)!==expected.revision)throw new ExamEditConflict();
+    // Every confirmed row must still exist and match under the same locks.
+    // A missing/edited sibling aborts the entire confirmed bulk deletion.
+    if(revisions){
+      if(existingIds.length!==unique.length||existingIds.some(id=>!revisions.has(id)))throw new ExamEditConflict();
+      const rows=await tx.exam.findMany({where:{id:{in:existingIds}}});
+      if(rows.length!==existingIds.length||rows.some(row=>rowEditRevision(row)!==revisions.get(row.id)))throw new ExamEditConflict();
     }
+    if (!existingIds.length) return 0;
     const count = await tx.submission.count({where:{examId:{in:existingIds}}});
     if (count > 0) throw new ExamHasSubmissions();
     const result = await tx.exam.deleteMany({where:{id:{in:existingIds}}});
