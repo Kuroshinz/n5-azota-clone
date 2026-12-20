@@ -1,3 +1,4 @@
+import {ExamMutationForbidden} from '@/server/examAuthority';
 import {updateExamVisibility,InvalidExamPublication} from '@/server/examVisibility';
 import {examPublicationError} from '@/utils/examPublication';
 import {privateExamClone} from '@/server/examClone';
@@ -156,8 +157,8 @@ export async function POST(req: NextRequest) {
         revisions=entries.map(({id,revision})=>({id,revision}));
       }
       const result = action === 'bulk_delete'
-        ? {count: await deleteEmptyExams(ids,revisions)}
-        : await updateExamVisibility(ids,isPublic,revisions);
+        ? {count: await deleteEmptyExams(ids,revisions,{actorId:auth!.userId,adminOnly:true})}
+        : await updateExamVisibility(ids,isPublic,revisions,{actorId:auth!.userId,adminOnly:true});
       const verb = action === 'bulk_delete' ? 'xóa' : 'cập nhật';
       return NextResponse.json({success:true, count:result.count,
         message: `Đã ${verb} ${result.count}/${ids.length} đề thi.`});
@@ -175,7 +176,7 @@ export async function POST(req: NextRequest) {
       }
 
       const cloned=privateExamClone(original,original.authorId||auth!.userId,'[Bản sao] '+original.title);
-      await examService.saveExam(cloned,{source:examId,sourceRevision:original.editRevision,durable:true,createOnly:true});
+      await examService.saveExam(cloned,{source:examId,sourceRevision:original.editRevision,durable:true,createOnly:true,authority:{actorId:auth!.userId,adminOnly:true}});
       return NextResponse.json({
         success: true,
         message: 'Đã nhân bản đề thi thành công',
@@ -187,6 +188,7 @@ export async function POST(req: NextRequest) {
   } catch (err: any) {
     const authFailure = authErrorResponse(err);
     if (authFailure) return authFailure;
+    if(err instanceof ExamMutationForbidden)return NextResponse.json({success:false,code:err.code,error:err.message},{status:403});
     if (err instanceof InvalidExamPublication) return NextResponse.json({success:false,error:err.message},{status:400});
     if (err instanceof ExamHasSubmissions) return NextResponse.json({success:false,error:examDeletionBlocked}, {status:409});
     if (err instanceof ExamHasAssignments) return NextResponse.json({success:false,code:'EXAM_HAS_ASSIGNMENTS',error:examAssignmentDeletionBlocked}, {status:409});
@@ -249,7 +251,7 @@ export async function PUT(req: NextRequest) {
     if(existing.isPublic===false&&updated.isPublic===true){
       const issue=examPublicationError(updated);if(issue)return invalid(issue);
     }
-    await examService.saveExam(updated, {durable:true,expected:existing});
+    await examService.saveExam(updated, {durable:true,expected:existing,authority:{actorId:auth!.userId,adminOnly:true}});
     return NextResponse.json({
       success: true,
       message: 'Cập nhật thông tin đề thi thành công',
@@ -258,6 +260,7 @@ export async function PUT(req: NextRequest) {
   } catch (err: any) {
     const authFailure = authErrorResponse(err);
     if (authFailure) return authFailure;
+    if(err instanceof ExamMutationForbidden)return NextResponse.json({success:false,code:err.code,error:err.message},{status:403});
     if (err instanceof ExamEditConflict) return NextResponse.json({success:false,code:'EXAM_EDIT_CONFLICT',error:err.message},{status:409});
     return unavailable();
   }
@@ -284,12 +287,13 @@ export async function PATCH(req: NextRequest) {
       body.editRevision!==undefined&&!validEditRevision(body.editRevision))
       return NextResponse.json({success:false,error:'Dữ liệu hoặc phiên bản xác nhận không hợp lệ.'},{status:400});
     const {examId,isPublic,editRevision}=body;
-    const updated=await updateExamVisibility([examId],isPublic,editRevision===undefined?undefined:[{id:examId,revision:editRevision}]);
+    const updated=await updateExamVisibility([examId],isPublic,editRevision===undefined?undefined:[{id:examId,revision:editRevision}],{actorId:auth!.userId,adminOnly:true});
     if(!updated.count)return NextResponse.json({success:false,error:'Không tìm thấy đề thi'},{status:404});
     return NextResponse.json({success:true,exam:updated.exam});
   } catch (err: any) {
     const authFailure=authErrorResponse(err);
     if(authFailure)return authFailure;
+    if(err instanceof ExamMutationForbidden)return NextResponse.json({success:false,code:err.code,error:err.message},{status:403});
     if(err instanceof InvalidExamPublication)return NextResponse.json({success:false,error:err.message},{status:400});
     if(err instanceof ExamEditConflict)return NextResponse.json({success:false,code:'EXAM_EDIT_CONFLICT',error:'Đề đã thay đổi. Hãy tải lại danh sách trước khi đổi trạng thái.'},{status:409});
     return unavailable();
@@ -325,12 +329,13 @@ export async function DELETE(req: NextRequest) {
 
     const revision=req.headers.get('x-exam-edit-revision');
     if(revision!==null&&!validEditRevision(revision))return NextResponse.json({success:false,error:'Phiên bản xác nhận không hợp lệ.'},{status:400});
-    const count = await deleteEmptyExams([examId],revision===null?undefined:{id:examId,revision});
+    const count = await deleteEmptyExams([examId],revision===null?undefined:{id:examId,revision},{actorId:auth!.userId,adminOnly:true});
     if (!count) return NextResponse.json({success:false,error:'Không tìm thấy đề thi'}, {status:404});
     return NextResponse.json({ success: true, message: 'Đã xóa đề thi thành công' });
   } catch (err: any) {
     const authFailure = authErrorResponse(err);
     if (authFailure) return authFailure;
+    if(err instanceof ExamMutationForbidden)return NextResponse.json({success:false,code:err.code,error:err.message},{status:403});
     if (err instanceof ExamHasSubmissions) return NextResponse.json({success:false,error:examDeletionBlocked}, {status:409});
     if (err instanceof ExamHasAssignments) return NextResponse.json({success:false,code:'EXAM_HAS_ASSIGNMENTS',error:examAssignmentDeletionBlocked}, {status:409});
     if (err instanceof ExamEditConflict) return NextResponse.json({success:false,code:'EXAM_EDIT_CONFLICT',error:'Đề đã thay đổi kể từ lúc xác nhận. Tải lại danh sách và kiểm tra trước khi xóa.'},{status:409});

@@ -1,3 +1,4 @@
+import {ExamMutationForbidden} from '@/server/examAuthority';
 import {examPublicationError} from '@/utils/examPublication';
 import { authErrorResponse } from '@/server/authErrors';
 import { ExamEditConflict, validEditRevision } from '@/server/examVersion';
@@ -70,7 +71,7 @@ export async function POST(request: NextRequest) {
       exam.settings=mergeExamSettings(undefined,body.settings);
       exam.authorId=authorId;
       exam.isPublic=body.isPublic??true;
-      await examService.saveExam(exam,{durable:true,createOnly:true});
+      await examService.saveExam(exam,{durable:true,createOnly:true,authority:{actorId:authorId}});
       return NextResponse.json({ success: true, exam });
     }
 
@@ -130,7 +131,7 @@ export async function POST(request: NextRequest) {
       if(existing?.isPublic===false&&exam.isPublic===true){
         const issue=examPublicationError(exam);if(issue)return NextResponse.json({success:false,error:issue},{status:400});
       }
-      await examService.saveExam(exam,{durable:true,expected:existing??undefined,createOnly:!existing});
+      await examService.saveExam(exam,{durable:true,expected:existing??undefined,createOnly:!existing,authority:{actorId:authorId}});
       return NextResponse.json({ success: true, exam });
     }
 
@@ -138,6 +139,7 @@ export async function POST(request: NextRequest) {
   } catch (error: any) {
     const authFailure = authErrorResponse(error);
     if (authFailure) return authFailure;
+    if(error instanceof ExamMutationForbidden)return NextResponse.json({success:false,code:error.code,error:error.message},{status:403});
     if(error instanceof ExamReadUnavailable)return NextResponse.json({success:false,error:error.message},{status:503,headers:{'Cache-Control':'private, no-store'}});
     if(error instanceof ExamEditConflict)return NextResponse.json({success:false,code:'EXAM_EDIT_CONFLICT',error:error.message},{status:409});
     return NextResponse.json({success:false,error:'Máy chủ chưa xác nhận lưu đề. Kiểm tra kết nối rồi thử lại.'},{status:503});

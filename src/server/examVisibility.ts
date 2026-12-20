@@ -1,3 +1,4 @@
+import {requireExamAuthority,type ExamMutationAuthority} from './examAuthority';
 import {Prisma} from '@prisma/client';
 import {prisma} from './prisma';
 import {ExamEditConflict,rowEditRevision} from './examVersion';
@@ -11,13 +12,14 @@ export class InvalidExamPublication extends Error {
 
 /** Serialize visibility changes with paper edits, clone, deletion and grading.
  * Do not rewrite questions, settings, PIN or historic submissions. */
-export async function updateExamVisibility(ids:string[],isPublic:boolean,expected?:ExamDeletionRevision[]){
+export async function updateExamVisibility(ids:string[],isPublic:boolean,expected?:ExamDeletionRevision[],authority?:ExamMutationAuthority){
  const unique=[...new Set(ids)].sort();
  const revisions=expected&&new Map(expected.map(e=>[e.id,e.revision]));
  if(revisions&&(revisions.size!==unique.length||unique.some(id=>!revisions.has(id))))throw new ExamEditConflict();
  return prisma.$transaction(async tx=>{
   const locked=await tx.$queryRaw<{id:string}[]>(Prisma.sql`SELECT id FROM exams WHERE id IN (${Prisma.join(unique)}) ORDER BY id FOR UPDATE`);
   const lockedIds=locked.map(r=>r.id);
+  if(authority)await requireExamAuthority(tx,{...authority,adminOnly:true});
   if(revisions&&(lockedIds.length!==unique.length||lockedIds.some(id=>!revisions.has(id))))throw new ExamEditConflict();
   if(!lockedIds.length)return {count:0,exam:undefined};
   const rows=await tx.exam.findMany({where:{id:{in:lockedIds}}});

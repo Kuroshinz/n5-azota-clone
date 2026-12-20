@@ -17,7 +17,7 @@ const remove=(rev:string)=>DELETE(new NextRequest('http://localhost/api/admin/ex
 const bulk=(revisions:unknown)=>POST(request({action:'bulk_delete',examIds:['one','two'],editRevisions:revisions}));
 beforeEach(()=>{
  vi.resetAllMocks();db.$transaction.mockImplementation(async fn=>fn(db));
- db.$queryRaw.mockResolvedValue([{id:'one'},{id:'two'}]);
+ db.$queryRaw.mockImplementation(async q=>String(q.strings).includes('FROM users')?[{id:'owner',role:'OWNER'}]:[{id:'one'},{id:'two'}]);
  db.exam.findMany.mockResolvedValue([first,second]);db.exam.findUnique.mockResolvedValue(first);
  db.exam.deleteMany.mockResolvedValue({count:2});db.submission.count.mockResolvedValue(0);
 });
@@ -45,7 +45,7 @@ describe('admin confirmed revision deletion',()=>{
   expect(JSON.stringify(data)).not.toContain('local-pin');expect(JSON.stringify(data)).not.toContain(JSON.parse(upgraded).pinDigest);
  });
  it('rejects stale single delete after locking the selected row',async()=>{
-  db.$queryRaw.mockResolvedValue([{id:'one'}]);db.exam.findMany.mockResolvedValue([{...first,title:'Changed'}]);
+  db.$queryRaw.mockImplementation(async q=>String(q.strings).includes('FROM users')?[{id:'owner',role:'OWNER'}]:[{id:'one'}]);db.exam.findMany.mockResolvedValue([{...first,title:'Changed'}]);
   db.exam.findUnique.mockResolvedValue({...first,title:'Changed'});
   const res=await remove(rowEditRevision(first));expect(res.status).toBe(409);expect((await res.json()).code).toBe('EXAM_EDIT_CONFLICT');expect(db.exam.deleteMany).not.toHaveBeenCalled();
  });
@@ -57,7 +57,7 @@ describe('admin confirmed revision deletion',()=>{
   const res=await bulk([revision(first),revision(second)]);expect(res.status).toBe(409);expect((await res.json()).code).toBe('EXAM_EDIT_CONFLICT');expect(db.exam.deleteMany).not.toHaveBeenCalled();
  });
  it('rejects missing selected row rather than deleting a subset',async()=>{
-  db.$queryRaw.mockResolvedValue([{id:'one'}]);db.exam.findMany.mockResolvedValue([first]);
+  db.$queryRaw.mockImplementation(async q=>String(q.strings).includes('FROM users')?[{id:'owner',role:'OWNER'}]:[{id:'one'}]);db.exam.findMany.mockResolvedValue([first]);
   expect((await bulk([revision(first),revision(second)])).status).toBe(409);expect(db.exam.deleteMany).not.toHaveBeenCalled();
  });
  it('rejects partial, duplicate, extra, and malformed confirmation lists',async()=>{

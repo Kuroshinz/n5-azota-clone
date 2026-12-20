@@ -1,3 +1,4 @@
+import {requireExamAuthority,type ExamMutationAuthority} from './examAuthority';
 import { Prisma } from '@prisma/client';
 import { prisma } from './prisma';
 import { hasClassroomExamDependencies } from '../../qa/classroom/deletionDependencies';
@@ -18,7 +19,7 @@ export class ExamHasAssignments extends Error {
 // either commits before the count, or fails after the exam is deleted.
 // Read committed ensures the count sees submissions committed while waiting.
 export type ExamDeletionRevision = {id:string;revision:string};
-export async function deleteEmptyExams(ids: string[],expected?:ExamDeletionRevision|ExamDeletionRevision[]): Promise<number> {
+export async function deleteEmptyExams(ids: string[],expected?:ExamDeletionRevision|ExamDeletionRevision[],authority?:ExamMutationAuthority): Promise<number> {
   const unique = [...new Set(ids)].sort();
   const revisions=expected===undefined?null:new Map((Array.isArray(expected)?expected:[expected]).map(entry=>[entry.id,entry.revision]));
   if(revisions&&(revisions.size!==unique.length||unique.some(id=>!revisions.has(id))))throw new ExamEditConflict();
@@ -30,11 +31,11 @@ export async function deleteEmptyExams(ids: string[],expected?:ExamDeletionRevis
     const existingIds = locked.map(row => row.id);
     // Every confirmed row must still exist and match under the same locks.
     // A missing/edited sibling aborts the entire confirmed bulk deletion.
-    if(revisions){
-      if(existingIds.length!==unique.length||existingIds.some(id=>!revisions.has(id)))throw new ExamEditConflict();
-      const rows=await tx.exam.findMany({where:{id:{in:existingIds}}});
-      if(rows.length!==existingIds.length||rows.some(row=>rowEditRevision(row)!==revisions.get(row.id)))throw new ExamEditConflict();
-    }
+    if(revisions&&(existingIds.length!==unique.length||existingIds.some(id=>!revisions.has(id))))throw new ExamEditConflict();
+    const rows=revisions||authority&&!authority.adminOnly ? await tx.exam.findMany({where:{id:{in:existingIds}}}) : [];
+    if(authority)await requireExamAuthority(tx,authority,rows.map(row=>row.authorId));
+    if(revisions&&(rows.length!==existingIds.length||rows.some(row=>rowEditRevision(row)!==revisions.get(row.id))))throw new ExamEditConflict();
+    if(authority&&!authority.adminOnly&&rows.length!==existingIds.length)throw new ExamEditConflict();
     if (!existingIds.length) return 0;
     const count = await tx.submission.count({where:{examId:{in:existingIds}}});
     if (count > 0) throw new ExamHasSubmissions();

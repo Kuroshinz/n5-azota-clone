@@ -3,7 +3,7 @@ import {NextRequest} from 'next/server';
 import {PATCH,POST,PUT} from '@/app/api/admin/users/route';
 import {authService} from '@/server/authService';
 import {accountEditRevision} from '@/server/accountRevision';
-const db=vi.hoisted(()=>({user:{findUnique:vi.fn(),update:vi.fn(),updateMany:vi.fn()},$transaction:vi.fn(),$queryRaw:vi.fn()}));
+const db=vi.hoisted(()=>({user:{findUnique:vi.fn(),update:vi.fn(),updateMany:vi.fn(),create:vi.fn()},$transaction:vi.fn(),$queryRaw:vi.fn()}));
 vi.mock('@/server/prisma',()=>({isDatabaseConfigured:true,prisma:db}));
 const base={createdAt:new Date('2026-01-01'),updatedAt:new Date('2026-01-01'),email:null,passwordHash:'fake'};
 const actor={...base,id:'qa-actor',role:'OWNER',phone:'0999111100',fullName:'QA Owner'};
@@ -51,4 +51,37 @@ it('updates valid combined credentials and metadata atomically and only returns 
  const body=await response.json();
  expect(body.user.fullName).toBe('Updated Name');
  expect(body.user).not.toHaveProperty('passwordHash');
+});
+
+const newAccount={fullName:'QA New Account',phone:'0999111199',email:'QA@example.test',password:'FakeQA-12345',role:'ADMIN'};
+it('refuses creating an administrator after the actor loses owner authority',async()=>{
+ db.$queryRaw.mockResolvedValue([{...actor,role:'ADMIN'}]);
+ expect((await POST(req('POST',newAccount))).status).toBe(403);
+ expect(db.user.create).not.toHaveBeenCalled();
+});
+it('refuses creating an ordinary account after the actor loses all management authority',async()=>{
+ db.$queryRaw.mockResolvedValue([{...actor,role:'USER'}]);
+ expect((await POST(req('POST',{...newAccount,role:'USER'}))).status).toBe(403);
+ expect(db.user.create).not.toHaveBeenCalled();
+});
+it('validates creation metadata and returns explicit duplicate or unavailable responses',async()=>{
+ expect((await POST(req('POST',{...newAccount,email:'not an email'}))).status).toBe(400);
+ expect(db.user.create).not.toHaveBeenCalled();
+ db.user.create.mockRejectedValueOnce({code:'P2002'});
+ expect((await POST(req('POST',newAccount))).status).toBe(409);
+ db.user.create.mockRejectedValueOnce(new Error('private DB detail'));
+ const response=await POST(req('POST',newAccount));
+ expect(response.status).toBe(503);
+ expect(await response.text()).not.toContain('private DB detail');
+});
+it('creates only under an authorized locked actor and returns safe normalized metadata',async()=>{
+ db.user.create.mockImplementation(async ({data})=>({...base,...data,id:'new-account'}));
+ db.$queryRaw.mockResolvedValue([actor]);
+ const response=await POST(req('POST',newAccount));
+ expect(response.status).toBe(200);
+ const {user}=await response.json();
+ expect(user).toMatchObject({id:'new-account',email:'qa@example.test',role:'ADMIN'});
+ expect(user).not.toHaveProperty('passwordHash');
+ expect(db.$queryRaw.mock.calls.some(([q])=>String(q.strings).includes('FOR UPDATE'))).toBe(true);
+ expect(db.user.create).toHaveBeenCalledTimes(1);
 });

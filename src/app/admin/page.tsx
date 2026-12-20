@@ -95,6 +95,9 @@ export default function AdminDashboardPage() {
 
   // Modals state
   const [addUserModalOpen, setAddUserModalOpen] = useState(false);
+  const [createUserBusy,setCreateUserBusy]=useState(false);
+  const createUserRequest=React.useRef(false);
+  const [createUserError,setCreateUserError]=useState('');
   const [newUserData, setNewUserData] = useState({ fullName: '', phone: '', email: '', password: '', role: 'USER' });
 
   const [resetPassModalOpen, setResetPassModalOpen] = useState(false);
@@ -305,8 +308,15 @@ export default function AdminDashboardPage() {
   }, [activeTab, user]);
 
   // Create User Handler
+  const closeCreateUser=()=>{
+    if(createUserRequest.current)return;
+    setAddUserModalOpen(false);setCreateUserError('');
+    setNewUserData(data=>({...data,password:''}));
+  };
   const handleCreateUser = async (e: React.FormEvent) => {
     e.preventDefault();
+    if(createUserRequest.current)return;
+    createUserRequest.current=true;setCreateUserBusy(true);setCreateUserError('');
     try {
       const res = await fetch('/api/admin/users', {
         method: 'POST',
@@ -320,11 +330,13 @@ export default function AdminDashboardPage() {
         setNewUserData({ fullName: '', phone: '', email: '', password: '', role: 'USER' });
         loadUsers();
       } else {
-        showToast(data.error || 'Tạo người dùng thất bại', 'error');
+        setCreateUserError(data.error || 'Tạo người dùng thất bại');
+        if(res.status===403||res.status===503){setNewUserData(data=>({...data,password:''}));void loadUsers();}
       }
     } catch {
-      showToast('Lỗi máy chủ', 'error');
-    }
+      setCreateUserError('Chưa xác nhận được việc tạo tài khoản. Tải lại danh sách trước khi thử lại.');
+      setNewUserData(data=>({...data,password:''}));void loadUsers();
+    } finally {createUserRequest.current=false;setCreateUserBusy(false);}
   };
 
   // Reset Password Handler
@@ -2368,14 +2380,15 @@ export default function AdminDashboardPage() {
                 Thêm tài khoản người dùng mới
               </h3>
               <button
-                onClick={() => setAddUserModalOpen(false)}
+                onClick={closeCreateUser} disabled={createUserBusy}
                 className="text-gray-400 hover:text-gray-600 p-1"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
 
-            <form onSubmit={handleCreateUser} className="space-y-3.5">
+            <form onSubmit={handleCreateUser}>
+              <fieldset disabled={createUserBusy} className="space-y-3.5 min-w-0">
               <div>
                 <label className="block text-xs font-bold text-gray-700 mb-1">
                   Họ và tên <span className="text-rose-500">*</span>
@@ -2446,10 +2459,11 @@ export default function AdminDashboardPage() {
                 </select>
               </div>
 
+              {createUserError && <p role="alert" className="text-xs text-rose-700 break-words">{createUserError}</p>}
               <div className="pt-3 flex items-center justify-end gap-2 border-t border-gray-100">
                 <button
                   type="button"
-                  onClick={() => setAddUserModalOpen(false)}
+                  onClick={closeCreateUser} disabled={createUserBusy}
                   className="px-4 py-2 rounded-xl text-xs font-bold text-gray-600 hover:bg-gray-100 transition"
                 >
                   Hủy
@@ -2458,9 +2472,10 @@ export default function AdminDashboardPage() {
                   type="submit"
                   className="px-5 py-2 rounded-xl bg-purple-600 hover:bg-purple-700 text-white text-xs font-bold shadow-md shadow-purple-200 transition"
                 >
-                  Tạo người dùng
+                  {createUserBusy ? 'Đang tạo...' : 'Tạo người dùng'}
                 </button>
               </div>
+            </fieldset>
             </form>
           </div>
         </div>
