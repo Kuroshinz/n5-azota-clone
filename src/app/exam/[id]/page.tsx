@@ -9,7 +9,7 @@ import {
   getExam,
   saveExam,
 } from '../../../storage/examStorage';
-import { draftIndexKey, draftKey, questionOrder, readAttempt, secondsLeft, inspectDraftForStart, findDraftBackup, prepareDraftBackup, pendingDraftProof } from '@/utils/attemptDraft';
+import { draftIndexKey, draftKey, questionOrder, readAttempt, secondsLeft, inspectDraftForStart, findDraftBackup, prepareDraftBackup, pendingDraftProof, captureDraftStorage, draftStorageMatches, writeAttemptDraft, clearAttemptDraft, type DraftStorageSnapshot } from '@/utils/attemptDraft';
 import { shuffleExamQuestions, validateExamAccess } from '../../../utils/examSettings';
 import { useProctoring } from '../../../hooks/useProctoring';
 import { countedViolation, shouldCollectExam } from '@/proctoring/violationPolicy';
@@ -232,12 +232,12 @@ function ExamSession() {
   const { report, latestViolation, requestFullscreen, getReport } = useProctoring({
     enabled: hasStarted && isProctoringEnabled,
     onViolation: (event, currentReport) => {
-      if (!isProctoringEnabled || !countedViolation(event) || autoCollect.current ||
+      if (storageConflictRef.current || !isProctoringEnabled || !countedViolation(event) || autoCollect.current ||
           submitInFlight.current || submitError || finished.current) return;
       setShowWarningModal(true);
       if (shouldCollectExam(event, currentReport, maxViolations)) {
         autoCollect.current = true;
-        persist(true);
+        if(!persist(true))return;
         setIsAutoSubmitting(true);
         // Use the latest committed answers, and schedule collection only once.
         autoCollectTimer.current = setTimeout(() => {
@@ -255,6 +255,16 @@ function ExamSession() {
   const latestSubmit = useRef(handleTimeout);
   const [restored, setRestored] = useState(false);
   const [saveFailed, setSaveFailed] = useState(false);
+  const draftSnapshot=useRef<DraftStorageSnapshot|null>(null);
+  const storageConflictRef=useRef(false);
+  const [storageConflict,setStorageConflict]=useState(false);
+  function markStorageConflict(){
+    storageConflictRef.current=true;
+    setStorageConflict(true);
+    setShowConfirmSubmit(false);
+    setShowWarningModal(false);
+    setIsAutoSubmitting(false);
+  }
   const [offline, setOffline] = useState(false);
   function handleTimeout() { void handleSubmitExam(); }
   useEffect(() => { latestSubmit.current = handleTimeout; });
@@ -331,17 +341,35 @@ function ExamSession() {
   }, [examId, isPreview]);
 
   const persist = (pending = false) => {
-    if (!storageKey.current || finished.current || !hasStarted) return;
+    if(storageConflictRef.current)return false;
+    if (!storageKey.current || !indexKey.current || !draftSnapshot.current || finished.current || !hasStarted || isPreview) return true;
     try {
-      sessionStorage.setItem(storageKey.current, JSON.stringify({
+      const raw=JSON.stringify({
         attemptId: pendingAttempt.current, examVersion:version.current || undefined, attemptToken:attemptToken.current, deadline: deadline.current,
         answers, flags: Array.from(flaggedIds), order: questionOrder(displayQuestions),
         current: currentQuestionIndex, mode: viewMode, submitted: pending
-      }));
-      if(indexKey.current)sessionStorage.setItem(indexKey.current,storageKey.current);
-      setSaveFailed(false);
+      });
+      const result=writeAttemptDraft(sessionStorage,storageKey.current,indexKey.current,draftSnapshot.current,raw);
+      draftSnapshot.current=result.snapshot;
+      if(result.kind==='conflict'){markStorageConflict();return false;}
+      setSaveFailed(result.kind==='unavailable');
     } catch { setSaveFailed(true); }
+    // Unavailable storage is not a known conflicting draft: the learner may
+    // still submit the in-memory answers or explicitly export them.
+    return true;
   };
+  useEffect(()=>{
+    if(!hasStarted||isPreview)return;
+    const watch=(event:StorageEvent)=>{
+      if(event.key!==null&&event.key!==storageKey.current&&event.key!==indexKey.current)return;
+      try{
+        if(event.storageArea===sessionStorage&&draftSnapshot.current&&storageKey.current&&indexKey.current&&
+          !draftStorageMatches(sessionStorage,storageKey.current,indexKey.current,draftSnapshot.current))markStorageConflict();
+      }catch{setSaveFailed(true);}
+    };
+    window.addEventListener('storage',watch);
+    return()=>window.removeEventListener('storage',watch);
+  },[hasStarted,isPreview]);
 
   useEffect(() => {
     if (!hasStarted || isPreview) return;
@@ -393,11 +421,12 @@ function ExamSession() {
   }, [hasStarted, examId, isPreview, serverClock]);
 
   const handleSelectOption = (questionId: number, val: StudentAnswerValue) => {
-    if (autoCollect.current || submitInFlight.current || submitError || finished.current || serverTime() >= deadline.current) return;
+    if (storageConflictRef.current || autoCollect.current || submitInFlight.current || submitError || finished.current || serverTime() >= deadline.current) return;
     setAnswers(prev => ({ ...prev, [questionId]: val }));
   };
 
   const handleToggleFlag = (questionId: number) => {
+    if(storageConflictRef.current)return;
     setFlaggedIds(prev => {
       const next = new Set(prev);
       if (next.has(questionId)) {
@@ -503,6 +532,7 @@ function ExamSession() {
         const key = await draftKey(examId, identity, isRetryParam, questionsToDisplay);
         const index = await draftIndexKey(examId,identity,isRetryParam);
         draftCandidate.current = { identity, key };
+        const snapshot=captureDraftStorage(sessionStorage,key,index);
         const decision = inspectDraftForStart(sessionStorage, key, index, questionsToDisplay, duration, serverTime());
         if (decision.kind === 'protected') {
           storageKey.current = '';
@@ -515,11 +545,13 @@ function ExamSession() {
         }
         storageKey.current = key;
         indexKey.current = index;
+        draftSnapshot.current=snapshot;
         resume = decision.kind === 'resume' ? decision.attempt : null;
       } catch {
         // If reading storage failed, do not risk writing over an unseen draft.
         storageKey.current = '';
         indexKey.current = '';
+        draftSnapshot.current=null;
         setSaveFailed(true);
       }
       finally { setChecking(false); }
@@ -583,13 +615,13 @@ function ExamSession() {
   };
 
   const handleSubmitExam = async () => {
-    if (!exam || versionConflict || deadlineConflict || submitInFlight.current || recovering.current || finished.current) return;
+    if (!exam || storageConflictRef.current || versionConflict || deadlineConflict || submitInFlight.current || recovering.current || finished.current) return;
     setShowConfirmSubmit(false);
     if (autoCollectTimer.current !== null) {
       clearTimeout(autoCollectTimer.current);
       autoCollectTimer.current = null;
     }
-    persist(true);
+    if(!persist(true))return;
     pendingAttempt.current ??= crypto.randomUUID();
     submitInFlight.current = true;
     setIsSubmitting(true);
@@ -626,7 +658,7 @@ function ExamSession() {
         return;
       }
       finished.current = true;
-      try { if (storageKey.current) sessionStorage.removeItem(storageKey.current); if(indexKey.current&&sessionStorage.getItem(indexKey.current)===storageKey.current)sessionStorage.removeItem(indexKey.current); } catch {}
+      try { if (storageKey.current&&indexKey.current&&draftSnapshot.current) clearAttemptDraft(sessionStorage,storageKey.current,indexKey.current,draftSnapshot.current); } catch {}
       if (isPreview) {
         setHasStarted(false);
         setPreviewResult(submission);
@@ -672,7 +704,7 @@ function ExamSession() {
     }catch(error){setAccessError(error instanceof Error&&error.message.startsWith('Nhập đúng')?error.message:'Không đọc được bản nháp đã lưu.');}
   };
   const recoverSubmission=async()=>{
-    if(recovering.current||submitInFlight.current||isPreview)return;
+    if(starting.current||recovering.current||submitInFlight.current||isPreview)return;
     recovering.current=true;setIsRecovering(true);setRecoverMessage(null);
     try{
       const proof=hasStarted && pendingAttempt.current&&attemptToken.current&&version.current
@@ -980,8 +1012,8 @@ function ExamSession() {
     <div className="zenox-workspace min-h-screen pb-16">
       {submitError && (
         <div role="alert" className="fixed inset-x-3 top-3 z-[70] mx-auto flex max-w-xl flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950 shadow-md">
-          <p>{versionConflict ? 'Phiên bản đề đã thay đổi. Bài chưa được nộp; hãy tải bản nháp và liên hệ giáo viên.' : deadlineConflict || payloadError || identityError || 'Máy chủ chưa xác nhận nộp bài. Câu trả lời đang được giữ.'}</p>
-          {versionConflict || deadlineConflict || payloadError ? (
+          <p>{storageConflict ? 'Bản nháp đã thay đổi. Không nộp từ màn hình này; hãy tải cả hai bản.' : versionConflict ? 'Phiên bản đề đã thay đổi. Bài chưa được nộp; hãy tải bản nháp và liên hệ giáo viên.' : deadlineConflict || payloadError || identityError || 'Máy chủ chưa xác nhận nộp bài. Câu trả lời đang được giữ.'}</p>
+          {storageConflict || versionConflict || deadlineConflict || payloadError ? (
             <button type="button" onClick={downloadDraft} className="zenox-primary rounded-lg px-3 py-2 font-semibold">Tải bản nháp</button>
           ) : (
             <div className="flex flex-wrap gap-2">
@@ -1066,8 +1098,8 @@ function ExamSession() {
 
             <button
               type="button"
-              disabled={isAutoSubmitting || isSubmitting || submitError}
-              onClick={() => setShowConfirmSubmit(true)}
+              disabled={storageConflict || isAutoSubmitting || isSubmitting || submitError}
+              onClick={() => {if(!storageConflictRef.current)setShowConfirmSubmit(true);}}
               className="rounded-xl bg-indigo-600 px-3 sm:px-4 py-1.5 sm:py-2 text-xs font-bold text-white shadow-md hover:bg-indigo-700 active:scale-95 transition disabled:opacity-50 touch-manipulation cursor-pointer"
             >
               {isSubmitting ? 'Đang nộp...' : 'Nộp bài'}
@@ -1176,10 +1208,14 @@ function ExamSession() {
       {/* Main Examination Layout: 2 Columns */}
       <main className="mx-auto max-w-7xl px-3 sm:px-6 pt-4 sm:pt-6">
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-4">
-          {!isPreview && <div role="status" className={`lg:col-span-4 flex flex-wrap items-center gap-2 rounded-xl px-3 py-2 text-xs font-medium ${offline || saveFailed ? 'bg-amber-50 text-amber-900' : 'bg-emerald-50 text-emerald-900'}`}>
-            {saveFailed ? 'Không lưu được bản nháp. Hãy giữ nguyên thẻ này.' : restored ? 'Đã khôi phục bài trong thẻ này' : 'Tự lưu trong thẻ này'}
+          {!isPreview && <div role="status" className={`lg:col-span-4 flex flex-wrap items-center gap-2 rounded-xl px-3 py-2 text-xs font-medium ${offline || saveFailed || storageConflict ? 'bg-amber-50 text-amber-900' : 'bg-emerald-50 text-emerald-900'}`}>
+            {storageConflict ? 'Bản nháp đã thay đổi trong phiên này. Không ghi đè hoặc nộp từ màn hình này; hãy tải cả hai bản và mở lại.' : saveFailed ? 'Không lưu được bản nháp. Hãy giữ nguyên thẻ này.' : restored ? 'Đã khôi phục bài trong thẻ này' : 'Tự lưu trong thẻ này'}
             {offline && <strong>Mất kết nối. Hãy kết nối lại để nộp bài.</strong>}
-            {(offline || saveFailed) && <button type="button" onClick={downloadDraft} className="rounded-lg border border-amber-400 bg-white px-2 py-1 font-semibold">Tải bản nháp hiện tại</button>}
+            {(offline || saveFailed || storageConflict) && <button type="button" onClick={downloadDraft} className="rounded-lg border border-amber-400 bg-white px-2 py-1 font-semibold">Tải bản nháp hiện tại</button>}
+            {storageConflict&&<><button type="button" onClick={downloadSavedDraft} className="rounded-lg border border-amber-400 bg-white px-2 py-1 font-semibold">Tải bản nháp đã lưu</button>
+              {!submitError&&<button type="button" onClick={recoverSubmission} disabled={isRecovering} className="rounded-lg border bg-white px-2 py-1 font-semibold">Kiểm tra bài đã nộp</button>}
+              {recoverMessage&&!submitError&&<span>{recoverMessage}</span>}
+              {accessError&&<span>{accessError}</span>}</>}
           </div>}
           <div className="lg:col-span-4 flex flex-wrap gap-2 items-center rounded-2xl border border-indigo-100 bg-white p-3 text-sm">
             <strong className="mr-auto text-indigo-950">Hoàn thành {completedCount}/{displayQuestions.length} câu</strong>
@@ -1204,6 +1240,7 @@ function ExamSession() {
                   isFlagged={flaggedIds.has(q.id)}
                   onSelectOption={val => handleSelectOption(q.id, val)}
                   onToggleFlag={() => handleToggleFlag(q.id)}
+                  readOnly={storageConflict}
                   showAnswer={false}
                   fontSize={fontSize}
                 />
@@ -1219,6 +1256,7 @@ function ExamSession() {
                     isFlagged={flaggedIds.has(displayQuestions[currentQuestionIndex].id)}
                     onSelectOption={val => handleSelectOption(displayQuestions[currentQuestionIndex].id, val)}
                     onToggleFlag={() => handleToggleFlag(displayQuestions[currentQuestionIndex].id)}
+                    readOnly={storageConflict}
                     showAnswer={false}
                     fontSize={fontSize}
                   />
