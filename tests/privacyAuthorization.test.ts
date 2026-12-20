@@ -62,7 +62,7 @@ describe('Data Privacy & Authorization Isolation', () => {
       body: JSON.stringify({
         id: 'exam-priv-a',
         title: 'TEST_PRIVACY_EXAM_A',
-        questions: [{ id: 1, type: 'multiple_choice', content: 'Q1', options: [{ key: 'A', content: 'Ans' }], correctAnswer: 'A', score: 10 }]
+        questions: [{ id: 1, type: 'multiple_choice', content: 'Q1', options: [{ key: 'A', content: 'Ans' }, { key: 'B', content: 'Other' }], correctAnswer: 'A', score: 10 }]
       })
     }));
     expect(resCreateA.status).toBe(200);
@@ -77,7 +77,7 @@ describe('Data Privacy & Authorization Isolation', () => {
       body: JSON.stringify({
         id: 'exam-priv-b',
         title: 'TEST_PRIVACY_EXAM_B',
-        questions: [{ id: 1, type: 'multiple_choice', content: 'Q1', options: [{ key: 'A', content: 'Ans' }], correctAnswer: 'A', score: 10 }]
+        questions: [{ id: 1, type: 'multiple_choice', content: 'Q1', options: [{ key: 'A', content: 'Ans' }, { key: 'B', content: 'Other' }], correctAnswer: 'A', score: 10 }]
       })
     }));
     expect(resCreateB.status).toBe(200);
@@ -110,7 +110,7 @@ describe('Data Privacy & Authorization Isolation', () => {
       body: JSON.stringify({
         id: 'exam-priv-a',
         title: 'TEST_PRIVACY_EXAM_A',
-        questions: [{ id: 1, type: 'multiple_choice', content: 'Q1', options: [{ key: 'A', content: 'Ans' }], correctAnswer: 'A', score: 10 }]
+        questions: [{ id: 1, type: 'multiple_choice', content: 'Q1', options: [{ key: 'A', content: 'Ans' }, { key: 'B', content: 'Other' }], correctAnswer: 'A', score: 10 }]
       })
     }));
 
@@ -150,7 +150,7 @@ describe('Data Privacy & Authorization Isolation', () => {
       body: JSON.stringify({
         id: 'exam-priv-a',
         title: 'TEST_PRIVACY_EXAM_A',
-        questions: [{ id: 1, type: 'multiple_choice', content: 'Q1', options: [{ key: 'A', content: 'Ans' }], correctAnswer: 'A', score: 10 }]
+        questions: [{ id: 1, type: 'multiple_choice', content: 'Q1', options: [{ key: 'A', content: 'Ans' }, { key: 'B', content: 'Other' }], correctAnswer: 'A', score: 10 }]
       })
     }));
 
@@ -206,7 +206,7 @@ describe('Data Privacy & Authorization Isolation', () => {
       body: JSON.stringify({
         id: 'exam-priv-owner-test',
         title: 'TEST_PRIVACY_EXAM_OWNER',
-        questions: [{ id: 1, type: 'multiple_choice', content: 'Q1', options: [{ key: 'A', content: 'Ans' }], correctAnswer: 'A', score: 10 }]
+        questions: [{ id: 1, type: 'multiple_choice', content: 'Q1', options: [{ key: 'A', content: 'Ans' }, { key: 'B', content: 'Other' }], correctAnswer: 'A', score: 10 }]
       })
     }));
 
