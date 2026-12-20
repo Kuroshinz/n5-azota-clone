@@ -39,6 +39,8 @@ it('never reports a successful read or write after a database error', async () =
   }
 });
 it('limits bulk edits to visibility and reports actual affected rows', async () => {
+  db.$queryRaw.mockResolvedValue([{id:'1'},{id:'2'}]);
+  db.exam.findMany.mockResolvedValue([{id:'1'},{id:'2'}]);
   db.exam.updateMany.mockResolvedValue({count:1});
   const res = await exams.POST(request('',{action:'bulk_visibility',examIds:['1','2','2'],isPublic:false}));
   expect(db.exam.updateMany).toHaveBeenCalledWith({where:{id:{in:['1','2']}},data:{isPublic:false}});
