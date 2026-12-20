@@ -20,7 +20,7 @@ describe('admin quick edit integrity',()=>{
  });
  it('preserves hidden settings, schedule, PIN and question revision on a valid edit',async()=>{
    expect((await put({examId:'paper',editRevision:revision,title:' Revised ',durationMinutes:30,settings:{shuffleOptions:true},authorId:'other'})).status).toBe(200);
-   expect(mocks.saveExam).toHaveBeenCalledWith(expect.objectContaining({title:'Revised',durationMinutes:30,authorId:'other',isPublic:false,questions:original.questions,settings:expect.objectContaining({...original.settings,shuffleOptions:true})}),{durable:true,expected:original});
+   expect(mocks.saveExam).toHaveBeenCalledWith(expect.objectContaining({title:'Revised',durationMinutes:30,authorId:'other',isPublic:false,questions:original.questions,settings:expect.objectContaining({...original.settings,shuffleOptions:true})}),{durable:true,expected:original,authority:{actorId:'owner',adminOnly:true}});
  });
  it('rejects a stale revision without writing',async()=>{
    expect((await put({examId:'paper',editRevision:'b'.repeat(64),title:'stale'})).status).toBe(409);expect(mocks.saveExam).not.toHaveBeenCalled();
