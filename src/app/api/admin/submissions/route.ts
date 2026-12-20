@@ -1,3 +1,4 @@
+import {deleteConfirmedSubmission,SubmissionDeletionConflict,submissionChanged,submissionEditRevision,validSubmissionRevision} from '@/server/submissionDeletion';
 import { readStoredAnswers } from '@/server/submissionPayload';
 import { readProctoringReport } from '@/server/proctoringPayload';
 import { authErrorResponse } from '@/server/authErrors';
@@ -117,12 +118,13 @@ export async function GET(req: NextRequest) {
           totalScore: s.totalScore,
           submittedAt: s.submittedAt.toISOString(),
           examTitle: s.exam?.title || s.examId,
+          editRevision: submissionEditRevision(s),
           hasViolation,
           proctoringReport,
         };
       }).filter(s => violationsOnly ? s.hasViolation : true);
 
-      return NextResponse.json({ success: true, submissions:code ? submissions.filter(s=>submissionCode(s.id)===code) : submissions });
+      return NextResponse.json({ success: true, submissions:code ? submissions.filter(s=>submissionCode(s.id)===code) : submissions }, {headers:{'Cache-Control':'no-store'}});
     } catch { return unavailable(); }
   } catch (err: any) {
     const authFailure = authErrorResponse(err);
@@ -159,11 +161,15 @@ export async function DELETE(req: NextRequest) {
 
 
     try {
-      await prisma.submission.delete({
-        where: { id: submissionId }
-      });
+      const revision=req.headers.get('x-submission-edit-revision');
+      if(revision===null)throw submissionChanged();
+      if(!validSubmissionRevision(revision))return NextResponse.json({success:false,error:'Phiên bản bài nộp không hợp lệ.'},{status:400});
+      await deleteConfirmedSubmission(auth!.userId,submissionId,revision);
       return NextResponse.json({ success: true, message: 'Đã xóa bài nộp thành công' });
-    } catch { return unavailable(); }
+    } catch(error) {
+      if(error instanceof SubmissionDeletionConflict)return NextResponse.json({success:false,code:error.code,error:error.message},{status:error.status,headers:{'Cache-Control':'no-store'}});
+      return unavailable();
+    }
   } catch (err: any) {
     const authFailure = authErrorResponse(err);
     if (authFailure) return authFailure;
