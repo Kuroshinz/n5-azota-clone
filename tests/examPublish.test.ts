@@ -6,14 +6,16 @@ import { examService } from '../src/server/examService';
 import { parseExamText } from '../src/parser/examParser';
 import type { Exam } from '../src/types/exam';
 
-function publishExam(exam: Exam) {
+function postExam(body: unknown) {
   const token = authService.createToken({ userId: 'review-author', role: 'TEACHER', fullName: 'Giáo viên' });
   return POST(new NextRequest('http://localhost/api/exams', {
     method: 'POST',
     headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ exam, publish: true }),
+    body: JSON.stringify(body),
   }));
 }
+
+const publishExam=(exam:Exam)=>postExam({exam,publish:true});
 
 describe('Publishing reviewed exams', () => {
   afterEach(() => vi.unstubAllEnvs());
@@ -34,6 +36,23 @@ describe('Publishing reviewed exams', () => {
     await expect(examService.listExams()).rejects.toThrow('Chưa thể xác nhận');
     vi.unstubAllEnvs();
     expect(await examService.getExam(exam.id)).toBeNull();
+  });
+
+  it('rejects malformed raw or legacy papers and never reports an in-memory production success',async()=>{
+    const rawText='Câu 1: Chọn A.\nA. Đúng\nB. Sai';
+    const invalid=parseExamText(rawText,{id:'legacy-invalid-review'});
+    expect((await postExam({exam:invalid})).status).toBe(400);
+    expect(await examService.getExam(invalid.id)).toBeNull();
+    expect((await postExam({rawText})).status).toBe(400);
+    const good=rawText+'\nĐáp án: A';
+    const created=await postExam({rawText:good,isPublic:false,durationMinutes:12});
+    expect(created.status).toBe(200);
+    const {exam}=await created.json();
+    expect(exam).toMatchObject({isPublic:false,durationMinutes:12,totalQuestions:1});
+    expect(await examService.getExam(exam.id)).toMatchObject({isPublic:false});
+    vi.stubEnv('NODE_ENV','production');
+    expect((await postExam({rawText:good})).status).toBe(503);
+    expect((await postExam({exam:parseExamText(good,{id:'legacy-no-db'})})).status).toBe(503);
   });
 
   it('returns the confirmed exam and its actual question count', async () => {

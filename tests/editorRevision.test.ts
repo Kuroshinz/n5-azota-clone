@@ -63,6 +63,33 @@ describe('Teacher edit revisions',()=>{
   expect((await legacy({exam:{...current,title:'Fresh legacy edit'},publish:false})).status).toBe(200);
   expect((await get()).exam.title).toBe('Fresh legacy edit');
  });
+ it('requires fresh edit revision for changed questions, but permits narrow metadata updates',async()=>{
+  const {get,put}=await setup();
+  const old=(await get()).exam;
+  const changed=[{...old.questions[0],correctAnswer:'B'}];
+  const missing=await put({questions:changed});
+  expect(missing.status).toBe(409);
+  expect((await missing.json()).code).toBe('EXAM_EDIT_CONFLICT');
+  expect((await get()).exam.editRevision).toBe(old.editRevision);
+  expect((await put({title:'Metadata only'})).status).toBe(200);
+  const current=(await get()).exam;
+  expect((await put({questions:changed,editRevision:old.editRevision})).status).toBe(409);
+  expect((await put({questions:changed,editRevision:current.editRevision})).status).toBe(200);
+  expect((await get()).exam.questions[0].correctAnswer).toBe('B');
+ });
+ it('legacy full update preserves omitted privacy/duration and rejects invalid question sets',async()=>{
+  const {get,put}=await setup();
+  expect((await put({isPublic:false,durationMinutes:17,settings:{showResultAfterSubmit:'hidden'}})).status).toBe(200);
+  const current=(await get()).exam;
+  const legacy=(body:object)=>PUBLISH(new NextRequest('http://localhost/api/exams',{method:'POST',headers:{Authorization:'Bearer '+token},body:JSON.stringify(body)}));
+  for(const exam of [{...current,questions:[]},{...current,questions:[{...current.questions[0],correctAnswer:'D'}]},{...current,durationMinutes:0},{...current,isPublic:'false'}]){
+   expect((await legacy({exam})).status).toBe(400);
+   expect((await get()).exam.editRevision).toBe(current.editRevision);
+  }
+  const {isPublic,durationMinutes,createdAt,...snapshot}=current;
+  expect((await legacy({exam:{...snapshot,title:'Legacy metadata',totalQuestions:999}})).status).toBe(200);
+  expect((await get()).exam).toMatchObject({title:'Legacy metadata',isPublic:false,durationMinutes:17,createdAt,totalQuestions:1,settings:{showResultAfterSubmit:'hidden'}});
+ });
  it('changes revision when a masked PIN changes, without mutating the PIN on a stale rejected save',async()=>{
   const {exam,get,put}=await setup();
   const initial=(await get()).exam;

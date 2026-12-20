@@ -33,7 +33,35 @@ assert.equal(url.pathname,'/zenox_qa_delete');assert.equal(url.search,'');assert
    await p.reload();await p.getByRole('heading',{name:id+' current',exact:true}).waitFor();
    assert.equal((await get()).questions[0].correctAnswer,'A');
    const [width,inner]=await p.evaluate(()=>[document.documentElement.scrollWidth,innerWidth]);assert.ok(width<=inner+1);
-   console.log('PASS',viewport,'teacher saved, all missing/stale legacy full POST revisions denied, fresh authorized revision saved without changing questions');
+   // The full legacy path must not bypass the reviewed-paper boundary,
+   // reset omitted private metadata, or accept question changes without revision.
+   const put=data=>teacher.request.put(base+'/api/exams/'+id,{data});
+   r=await put({isPublic:false,durationMinutes:17,settings:{showResultAfterSubmit:'hidden'}});assert.equal(r.status(),200,await r.text());
+   const privatePaper=await get();
+   const changed=[{...privatePaper.questions[0],correctAnswer:'B'}];
+   r=await put({questions:changed});assert.equal(r.status(),409,await r.text());assert.equal((await r.json()).code,'EXAM_EDIT_CONFLICT');
+   assert.equal((await get()).editRevision,privatePaper.editRevision);
+   for(const candidate of [{...privatePaper,questions:[]},{...privatePaper,questions:[{...changed[0],correctAnswer:'D'}]},{...privatePaper,durationMinutes:0}]){
+    r=await post({exam:candidate});assert.equal(r.status(),400,await r.text());assert.equal((await get()).editRevision,privatePaper.editRevision);
+   }
+   const {isPublic,durationMinutes,createdAt,...legacy}=privatePaper;
+   r=await post({exam:{...legacy,title:id+' private',totalQuestions:999}});assert.equal(r.status(),200,await r.text());
+   const preserved=await get();assert.equal(preserved.isPublic,false);assert.equal(preserved.durationMinutes,17);assert.equal(preserved.createdAt,createdAt);assert.equal(preserved.totalQuestions,1);assert.equal(preserved.settings.showResultAfterSubmit,'hidden');
+   r=await put({questions:changed,editRevision:privatePaper.editRevision});assert.equal(r.status(),409);
+   r=await put({questions:changed,editRevision:preserved.editRevision});assert.equal(r.status(),200,await r.text());assert.equal((await get()).questions[0].correctAnswer,'B');
+   const guest=await browser.newContext({viewport,serviceWorkers:'block'});
+   const catalogue=await (await guest.request.get(base+'/api/exams?public=true')).json();assert.ok(!catalogue.exams.some(x=>x.id===id));
+   const rawText='Câu 1: Raw QA?\nA. Có\nB. Không';
+   const before=(await (await teacher.request.get(base+'/api/exams')).json()).exams.length;
+   r=await post({rawText});assert.equal(r.status(),400,await r.text());
+   assert.equal((await (await teacher.request.get(base+'/api/exams')).json()).exams.length,before);
+   r=await post({rawText:rawText+'\nĐáp án: A',isPublic:false,durationMinutes:12,title:id+' raw'});assert.equal(r.status(),200,await r.text());
+   const raw=(await r.json()).exam;assert.equal(raw.totalQuestions,1);assert.equal(raw.isPublic,false);assert.match(raw.editRevision,/^[a-f0-9]{64}$/);
+   const persisted=(await (await teacher.request.get(base+'/api/exams/'+raw.id)).json()).exam;assert.equal(persisted.durationMinutes,12);assert.equal(persisted.questions[0].correctAnswer,'A');
+   await p.reload();await p.getByRole('heading',{name:id+' private',exact:true}).waitFor();
+   await p.getByRole('heading',{name:id+' raw',exact:true}).waitFor();
+   await guest.close();
+   console.log('PASS',viewport,'teacher saved, all missing/stale legacy full POST revisions denied, validated legacy/raw import, private metadata retained and changed question requires fresh revision');
    await teacher.close();
   }
  }finally{await browser.close();}

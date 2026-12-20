@@ -6,6 +6,8 @@ import { NextRequest, NextResponse } from 'next/server';
 import { examService,ExamReadUnavailable } from '@/server/examService';
 import { getAuthUser, isAdminOrOwner } from '@/server/authService';
 import { validExamQuestionSet } from '@/utils/examReview';
+import { parseExamText } from '@/parser/examParser';
+import { randomUUID } from 'node:crypto';
 
 export async function GET(request: NextRequest) {
   const reply=(data:object,status=200)=>NextResponse.json(data,{status,headers:{'Cache-Control':'private, no-store'}});
@@ -47,21 +49,27 @@ export async function POST(request: NextRequest) {
     const body = await request.json().catch(()=>null);
     if(!body||typeof body!=='object'||Array.isArray(body))return NextResponse.json({success:false,error:'Dữ liệu tạo đề không hợp lệ.'},{status:400});
     const authorId = currentUser.userId;
+    if(body.publish!==undefined && typeof body.publish!=='boolean')return NextResponse.json({success:false,error:'Chế độ xuất bản không hợp lệ.'},{status:400});
     const publishing = body.publish === true;
 
-    if (body.rawText && !publishing) {
+    if (body.rawText !== undefined && !publishing) {
       const scheduleIssue = examSettingsError(body.settings);
       if (scheduleIssue) return NextResponse.json({ success: false, error: scheduleIssue }, { status: 400 });
       const duration=body.durationMinutes===undefined?45:Number(body.durationMinutes);
-      if(typeof body.rawText!=='string'||!body.rawText.trim()||!Number.isInteger(duration)||duration<1||duration>300)
-        return NextResponse.json({success:false,error:'Kiểm tra văn bản đề và thời gian làm bài (1–300 phút).'}, {status:400});
-      const exam = await examService.createExamFromText(body.rawText, {
-        title: body.title,
-        durationMinutes: duration,
-        settings: mergeExamSettings(undefined,body.settings),
-        authorId,
-        isPublic: body.isPublic !== undefined ? Boolean(body.isPublic) : true,
+      if(typeof body.rawText!=='string'||!body.rawText.trim()||!Number.isInteger(duration)||duration<1||duration>300||
+        (body.title!==undefined&&(typeof body.title!=='string'||!body.title.trim()))||
+        (body.isPublic!==undefined&&typeof body.isPublic!=='boolean'))
+        return NextResponse.json({success:false,error:'Kiểm tra văn bản đề, tên đề và thời gian làm bài (1–300 phút).'}, {status:400});
+      // The old raw-import endpoint also persists an exam. Review before saving,
+      // use a collision-resistant ID, and never confirm a memory-only production write.
+      const exam = parseExamText(body.rawText, {
+        id: 'exam-'+randomUUID(), title: body.title?.trim(), durationMinutes: duration,
       });
+      if(!validExamQuestionSet(exam.questions))return NextResponse.json({success:false,error:'Kiểm tra nội dung, điểm và đáp án trước khi lưu.'},{status:400});
+      exam.settings=mergeExamSettings(undefined,body.settings);
+      exam.authorId=authorId;
+      exam.isPublic=body.isPublic??true;
+      await examService.saveExam(exam,{durable:true,createOnly:true});
       return NextResponse.json({ success: true, exam });
     }
 
@@ -71,20 +79,11 @@ export async function POST(request: NextRequest) {
       if(typeof targetExam!=='object'||Array.isArray(targetExam))return NextResponse.json({success:false,error:'Dữ liệu đề không hợp lệ.'},{status:400});
       const scheduleIssue = examSettingsError(targetExam.settings);
       if (scheduleIssue) return NextResponse.json({ success: false, error: scheduleIssue }, { status: 400 });
-      if (publishing) {
-        try {
-          if (typeof targetExam.id !== 'string' || !targetExam.id ||
-              typeof targetExam.title !== 'string' || !targetExam.title.trim() ||
-              !Number.isInteger(targetExam.durationMinutes) ||
-              targetExam.durationMinutes < 1 || targetExam.durationMinutes > 300 ||
-              !validExamQuestionSet(targetExam.questions)) {
-            return NextResponse.json({ success: false, error: 'Kiểm tra tên đề, thời gian, điểm và đáp án trước khi xuất bản.' }, { status: 400 });
-          }
-        } catch {
-          return NextResponse.json({ success: false, error: 'Dữ liệu câu hỏi không hợp lệ.' }, { status: 400 });
-        }
-        targetExam.totalQuestions = targetExam.questions.length;
-      }
+      if(typeof targetExam.id!=='string'||!targetExam.id.trim()||
+        typeof targetExam.title!=='string'||!targetExam.title.trim()||
+        (targetExam.durationMinutes!==undefined&&(!Number.isInteger(targetExam.durationMinutes)||targetExam.durationMinutes<1||targetExam.durationMinutes>300))||
+        (targetExam.isPublic!==undefined&&typeof targetExam.isPublic!=='boolean'))
+        return NextResponse.json({success:false,error:'Kiểm tra mã đề, tên đề, thời gian và chế độ công khai.'},{status:400});
       const targetId = targetExam.id;
       let existing = null;
       if (targetId) {
@@ -106,28 +105,29 @@ export async function POST(request: NextRequest) {
       if(targetExam.editRevision!==undefined&&targetExam.editRevision!==existing?.editRevision)return NextResponse.json({success:false,code:'EXAM_EDIT_CONFLICT',error:'Đề đã được cập nhật ở phiên khác. Hãy tải lại trước khi lưu.'},{status:409});
       if(existing&&targetExam.editRevision===undefined)return NextResponse.json({success:false,code:'EXAM_EDIT_CONFLICT',error:'Mã đề này đã được lưu. Mở đề trong danh sách để kiểm tra trước khi chỉnh sửa; dữ liệu hiện tại không bị ghi đè.'},{status:409});
 
-      if (existing && (existing.submissionCount ?? 0) > 0 &&
-          !isDeepStrictEqual(targetExam.questions, JSON.parse(JSON.stringify(existing.questions)))) {
-        return NextResponse.json({ success: false, error: 'Đề đã có bài nộp. Nhân bản đề để thay đổi câu hỏi mà không ảnh hưởng kết quả cũ.' }, { status: 409 });
-      }
-      if (existing && isAdminOrOwner(currentUser)) {
-        targetExam.authorId = existing.authorId;
-      } else {
-        targetExam.authorId = authorId;
-      }
-      if (targetExam.isPublic === undefined) targetExam.isPublic = true;
-      try {
-        await examService.saveExam(targetExam, { durable: publishing, expected:existing ?? undefined, createOnly:!existing });
-      } catch (error) {
-        if (error instanceof ExamEditConflict) return NextResponse.json({success:false,code:'EXAM_EDIT_CONFLICT',error:error.message},{status:409});
-        if (!publishing) throw error;
-        console.error('Unable to publish exam to PostgreSQL', { name: error instanceof Error ? error.name : 'UnknownError' });
-        return NextResponse.json({
-          success: false,
-          error: 'Máy chủ chưa xác nhận lưu đề. Kiểm tra kết nối rồi thử lại, các câu đang soạn vẫn ở trên màn hình.',
-        }, { status: 503 });
-      }
-      return NextResponse.json({ success: true, exam: targetExam });
+      const questionsChanged=!existing||!isDeepStrictEqual(targetExam.questions,JSON.parse(JSON.stringify(existing.questions)));
+      if((publishing||questionsChanged)&&!validExamQuestionSet(targetExam.questions))
+        return NextResponse.json({success:false,error:'Kiểm tra nội dung, mã câu hỏi, điểm và đáp án trước khi lưu.'},{status:400});
+      if(existing&&questionsChanged&&(existing.submissionCount??0)>0)
+        return NextResponse.json({success:false,error:'Đề đã có bài nộp. Nhân bản đề để thay đổi câu hỏi mà không ảnh hưởng kết quả cũ.'},{status:409});
+      if(publishing&&!existing&&targetExam.durationMinutes===undefined)
+        return NextResponse.json({success:false,error:'Kiểm tra thời gian làm bài trước khi xuất bản.'},{status:400});
+      if(!existing&&targetExam.createdAt!==undefined&&(typeof targetExam.createdAt!=='string'||!Number.isFinite(Date.parse(targetExam.createdAt))))
+        return NextResponse.json({success:false,error:'Ngày tạo đề không hợp lệ.'},{status:400});
+
+      // Persist only the server-authorized fields. Omitted legacy metadata
+      // is not consent to publish a private paper or reset an existing duration.
+      const exam = {
+        id:targetExam.id,title:targetExam.title.trim(),
+        durationMinutes:targetExam.durationMinutes??existing?.durationMinutes??45,
+        questions:targetExam.questions,totalQuestions:targetExam.questions.length,
+        createdAt:existing?.createdAt??targetExam.createdAt??new Date().toISOString(),
+        authorId:existing?existing.authorId:authorId,
+        isPublic:targetExam.isPublic??existing?.isPublic??true,
+        settings:mergedSettings,
+      };
+      await examService.saveExam(exam,{durable:true,expected:existing??undefined,createOnly:!existing});
+      return NextResponse.json({ success: true, exam });
     }
 
     return NextResponse.json({ success: false, error: 'Thiếu rawText hoặc exam payload' }, { status: 400 });
@@ -135,6 +135,7 @@ export async function POST(request: NextRequest) {
     const authFailure = authErrorResponse(error);
     if (authFailure) return authFailure;
     if(error instanceof ExamReadUnavailable)return NextResponse.json({success:false,error:error.message},{status:503,headers:{'Cache-Control':'private, no-store'}});
-    return NextResponse.json({ success: false, error: error.message }, { status: 500 });
+    if(error instanceof ExamEditConflict)return NextResponse.json({success:false,code:'EXAM_EDIT_CONFLICT',error:error.message},{status:409});
+    return NextResponse.json({success:false,error:'Máy chủ chưa xác nhận lưu đề. Kiểm tra kết nối rồi thử lại.'},{status:503});
   }
 }
