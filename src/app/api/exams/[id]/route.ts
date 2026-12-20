@@ -138,6 +138,7 @@ export async function PUT(
     if (questionsChanged && (existing.submissionCount ?? 0) > 0) {
       return NextResponse.json({ success: false, error: 'Đề đã có bài nộp. Nhân bản đề để thay đổi câu hỏi mà không ảnh hưởng kết quả cũ.' }, { status: 409 });
     }
+    if(questionsChanged&&body.editRevision===undefined)throw new ExamEditConflict('Tải lại phiên bản đề hiện tại trước khi thay đổi câu hỏi.');
     const questions = questionsChanged ? body.questions : existing.questions;
     const updatedExam = {
       ...existing,

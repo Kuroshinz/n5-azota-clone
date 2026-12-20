@@ -14,7 +14,8 @@ type ExamRow={id:string;title:string};
 type Assignment={id:string;class_id:string;class_name:string;title:string;version?:string;opens_at:string;closes_at:string;duration_minutes:number;cancelled_at:string|null;status?:'submitted'|'cancelled'|'expired'|'in_progress'|'not_open'|'closed'|'available'|'revoked';revoked_at?:string|null;revoked_count?:number;attempt_deadline?:string|null;extended_minutes?:number|null;makeup_closes_at?:string|null;attempt_id?:string|null;submitted_at?:string|null;score?:number|null;total_score?:number|null;assigned_count?:number;submitted_count?:number;can_review?:boolean};
 type JoinRequest={id:string;class_id:string;full_name:string;created_at:string};
 type MyRequest={id:string;class_name:string;status:'pending'|'approved'|'rejected'|'withdrawn';created_at:string;decided_at:string|null};
-type Workspace={joinRequests:JoinRequest[];myRequests:MyRequest[];actorId:string;classes:ClassRow[];members:Member[];exams:ExamRow[];owned:Assignment[];assigned:Assignment[]};
+type MyMembership={class_id:string;class_name:string;approval_id:string|null};
+type Workspace={myMemberships:MyMembership[];joinRequests:JoinRequest[];myRequests:MyRequest[];actorId:string;classes:ClassRow[];members:Member[];exams:ExamRow[];owned:Assignment[];assigned:Assignment[]};
 type Question={id:number;type?:string;content:string;score:number;options:{key:string;content:string}[];subItems?:{key:'a'|'b'|'c'|'d';content:string}[]};
 type Attempt={id:string;deadline:string;serverNow:number;version:string;submitted:boolean;questions:Question[]};
 type GradeRow={status:GradeStatus;user_id:string;attempt_id:string|null;extended_minutes:number|null;can_extend:boolean;can_makeup:boolean;can_revoke:boolean;revoked_at:string|null;makeup_closes_at:string|null;full_name:string;started_at:string|null;deadline:string|null;submitted_at:string|null;score:number|null;total_score:number|null};
@@ -87,7 +88,7 @@ export default function ClassroomWorkspace(){
       const body=await r.json();
       if(!r.ok||!body.success){
         rejected?.(body);
-        if(['ASSIGNMENT_CANCELLED','ASSIGNMENT_EXPIRED','ASSIGNMENT_CLOSED','ASSIGNMENT_REVOKED','CLASS_JOIN_CODE_CHANGED'].includes(body.code))await refresh().catch(()=>undefined);
+        if(['ASSIGNMENT_CANCELLED','ASSIGNMENT_EXPIRED','ASSIGNMENT_CLOSED','ASSIGNMENT_REVOKED','CLASS_JOIN_CODE_CHANGED','CLASS_MEMBERSHIP_CHANGED'].includes(body.code))await refresh().catch(()=>undefined);
         throw new Error(body.error||'Thao tác thất bại.');
       }
       await after?.(body);
@@ -280,6 +281,14 @@ export default function ClassroomWorkspace(){
             <input className={field} aria-label="Mã tham gia lớp" placeholder="Mã do giáo viên chia sẻ" value={joinCode} onChange={e=>setJoinCode(e.target.value)} required maxLength={36}/>
             <button disabled={busy} className={button}>Gửi yêu cầu tham gia</button>
           </form>
+          <div className="space-y-2">
+            <h3 className="text-sm font-semibold">Lớp tôi đang tham gia</h3>
+            {!data.myMemberships.length&&<p className="text-xs text-slate-500">Bạn chưa tham gia lớp nào.</p>}
+            <ul className="divide-y text-sm">{data.myMemberships.map(m=><li key={m.class_id} className="flex flex-wrap gap-2 items-center justify-between py-2">
+              <span className="min-w-0 break-words">{m.class_name}</span>
+              <button disabled={busy} className="rounded-lg border px-2 py-1 text-rose-700" onClick={()=>{if(window.confirm('Rời lớp '+m.class_name+'? Bạn không nhận bài giao mới từ lớp này. Bài đã giao, bản nháp và điểm cũ vẫn được giữ.'))void action({action:'leave_class',classId:m.class_id,expectedApprovalId:m.approval_id},async()=>{await refresh();setNotice('Đã rời lớp; các bài được giao trước đó vẫn giữ nguyên.');});}}>Rời lớp</button>
+            </li>)}</ul>
+          </div>
           <ul className="divide-y text-sm">{data.myRequests.map(request=><li key={request.id} className="flex flex-wrap gap-2 items-center justify-between py-2"><span className="min-w-0 break-words">{request.class_name} · {{pending:'Chờ duyệt',approved:'Đã duyệt yêu cầu',rejected:'Đã từ chối',withdrawn:'Đã rút yêu cầu'}[request.status]}</span>
             {request.status==='pending'&&<button disabled={busy} className="rounded-lg border px-2 py-1" onClick={()=>void action({action:'withdraw_join',requestId:request.id},async()=>{await refresh();setNotice('Đã rút yêu cầu tham gia.');})}>Rút yêu cầu</button>}</li>)}</ul>
         </section>

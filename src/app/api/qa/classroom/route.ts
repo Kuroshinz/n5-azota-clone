@@ -26,6 +26,7 @@ const failure=(error:unknown)=>{
     ASSIGNMENT_ACCESS_DENIED:[403,'Bạn không được giao bài hoặc lượt thi này.'],
     CLASS_JOIN_DENIED:[403,'Bạn không có quyền xử lý yêu cầu này.'],
     CLASS_JOIN_DECIDED:[409,'Yêu cầu đã được xử lý. Hãy tải lại danh sách.'],
+    CLASS_MEMBERSHIP_CHANGED:[409,'Tư cách thành viên đã thay đổi. Hãy kiểm tra danh sách lớp trước khi thao tác lại.'],
     CLASS_JOIN_CODE_CHANGED:[409,'Mã tham gia đã đổi ở phiên khác. Hãy kiểm tra mã mới trước khi thực hiện lại.'],
     CLASS_JOIN_LIMIT:[429,'Đã đạt giới hạn yêu cầu tham gia. Hãy thử lại sau.'],
     EMPTY_ASSIGNMENT_ROSTER:[409,'Lớp chưa có học sinh đang hoạt động. Hãy thêm học sinh trước khi giao đề.'],
@@ -88,6 +89,10 @@ export async function POST(req:NextRequest){
       case 'withdraw_join':
         if(!id(body.requestId))return bad();
         await service.decideJoin(actorId,body.requestId,body.action==='approve_join'?'approved':body.action==='reject_join'?'rejected':'withdrawn');
+        return reply({success:true});
+      case 'leave_class':
+        if(!id(body.classId)||(body.expectedApprovalId!==null&&!id(body.expectedApprovalId)))return bad();
+        await service.leaveClass(actorId,body.classId,body.expectedApprovalId);
         return reply({success:true});
       case 'remove_member':
         if(!id(body.classId)||!id(body.studentId))return bad();

@@ -29,13 +29,13 @@ describe('Exam version integrity', () => {
     expect(initial.exam.questions[0]).not.toHaveProperty('correctAnswer');
     expect((await put({title:'New title',settings:{...exam.settings,showResultAfterSubmit:'hidden'}})).status).toBe(200);
     expect((await get()).examVersion).toBe(initial.examVersion);
-    expect((await put({questions:[{...exam.questions[0],correctAnswer:'B'}]})).status).toBe(200);
+    expect((await put({questions:[{...exam.questions[0],correctAnswer:'B'}],editRevision:(await examService.getExam(exam.id))?.editRevision})).status).toBe(200);
     expect((await get()).examVersion).not.toBe(initial.examVersion);
   });
   it('rejects stale versions without storing a grade, allows a fresh version and idempotent retry',async()=>{
     const {exam,get,put,submit}=await setup();
     const old=(await get()).examVersion;
-    expect((await put({questions:[{...exam.questions[0],correctAnswer:'B'}]})).status).toBe(200);
+    expect((await put({questions:[{...exam.questions[0],correctAnswer:'B'}],editRevision:(await examService.getExam(exam.id))?.editRevision})).status).toBe(200);
     const stale=await submit(old);
     expect(stale.status).toBe(409);
     expect(await stale.json()).toMatchObject({success:false,code:'EXAM_VERSION_CHANGED'});

@@ -106,6 +106,38 @@ describe.skipIf(!enabled)('Classroom API permissions (disposable localhost only)
     const learnerView=await (await get(student.token)).json();
     expect(learnerView.classes).toEqual([]);expect(JSON.stringify(learnerView)).not.toContain(reopened);
   });
+  it('learner can leave active membership without erasing assignments, and stale leave cannot revoke a later approval',async()=>{
+    const [teacher,student,sibling,outsider]=await Promise.all([account(),account(),account(),account()]);
+    const {id:classId}=await (await post(teacher.token,{action:'create_class',name:'QA learner exit'})).json();
+    for(const learner of [student,sibling])expect((await enroll(teacher,learner,classId)).status).toBe(200);
+    const mine=async()=>(await (await get(student.token)).json());
+    const membership=(await mine()).myMemberships[0];
+    expect(membership).toMatchObject({class_id:classId,class_name:'QA learner exit',approval_id:expect.any(String)});
+    expect(membership).not.toHaveProperty('join_code');
+    expect((await (await get(outsider.token)).json()).myMemberships).toEqual([]);
+    const question={id:1,type:'multiple_choice',rawText:'QA',content:'QA?',score:10,options:[{key:'A',content:'A'},{key:'B',content:'B'}],correctAnswer:'A'};
+    const exam=await db.exam.create({data:{id:crypto.randomUUID(),title:'QA exit paper',authorId:teacher.user.id,questionsJson:JSON.stringify([question]),totalQuestions:1,durationMinutes:20}});
+    const assign={action:'assign',classId,examId:exam.id,opensAt:new Date(Date.now()-1000).toISOString(),closesAt:new Date(Date.now()+600000).toISOString()};
+    const first=await post(teacher.token,assign);expect(first.status).toBe(200);const {id:assignmentId}=await first.json();
+    const leave={action:'leave_class',classId,expectedApprovalId:membership.approval_id};
+    expect((await post(outsider.token,leave)).status).toBe(403);
+    expect((await post(teacher.token,leave)).status).toBe(403);
+    expect((await post(student.token,{...leave,expectedApprovalId:crypto.randomUUID()})).status).toBe(409);
+    expect((await post(student.token,leave)).status).toBe(200);
+    expect((await post(student.token,leave)).status).toBe(200);
+    expect((await mine()).myMemberships).toEqual([]);
+    expect((await (await get(teacher.token)).json()).members.map((m:{user_id:string})=>m.user_id)).toEqual([sibling.user.id]);
+    const newAssignment=await post(teacher.token,assign);expect(newAssignment.status).toBe(200);const {id:newId}=await newAssignment.json();
+    expect((await mine()).assigned.map((a:{id:string})=>a.id)).toEqual([assignmentId]);
+    expect((await post(student.token,{action:'start',assignmentId:newId})).status).toBe(403);
+    const start=await post(student.token,{action:'start',assignmentId});expect(start.status).toBe(200);const {attempt}=await start.json();
+    const graded=await post(student.token,{action:'submit',attemptId:attempt.id,answers:{1:'A'}});expect(graded.status).toBe(200);expect((await graded.json()).result.score).toBe(10);
+    expect((await enroll(teacher,student,classId)).status).toBe(200);
+    const renewed=(await mine()).myMemberships[0];expect(renewed.approval_id).not.toBe(membership.approval_id);
+    expect((await post(student.token,leave)).status).toBe(409);
+    expect((await mine()).myMemberships).toEqual([renewed]);
+    expect((await mine()).assigned[0].score).toBe(10);
+  });
   it('refuses unsupported source settings atomically under lock; valid corrected paper can be assigned',async()=>{
     const [teacher,student,outsider]=await Promise.all([account(),account(),account()]);
     const question={id:1,type:'multiple_choice',rawText:'QA',content:'QA?',score:10,options:[{key:'A',content:'A'},{key:'B',content:'B'}],correctAnswer:'A'};

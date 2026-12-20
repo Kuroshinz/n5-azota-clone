@@ -129,6 +129,14 @@ assert.equal(dbUrl.search,'');assert.equal(dbUrl.hash,'');
    await s.getByRole('radio',{name:'A. Chọn A'}).waitFor();assert.ok(await s.getByRole('radio',{name:'A. Chọn A'}).isChecked());
    await s.getByRole('button',{name:'Nộp bài giao'}).waitFor();assert.ok(await s.getByRole('button',{name:'Nộp bài giao'}).isEnabled());
    // Membership is a frozen roster for prior assignments.
+   s.once('dialog',d=>d.accept());
+   pending=wait(s,'leave_class');await s.getByRole('button',{name:'Rời lớp',exact:true}).click();
+   r=await pending;assert.equal(r.status(),200,await r.text());await s.getByText('Đã rời lớp; các bài được giao trước đó vẫn giữ nguyên.',{exact:true}).waitFor();
+   assert.equal(await s.getByRole('button',{name:'Rời lớp',exact:true}).count(),0);
+   assert.ok(await s.getByRole('button',{name:'Nộp bài giao'}).isEnabled());
+   await t.getByRole('button',{name:'Làm mới danh sách'}).click();await t.getByRole('button',{name:'Bỏ khỏi lớp'}).waitFor({state:'hidden'});
+   await enroll(student);
+   await t.getByRole('button',{name:'Làm mới danh sách'}).click();await t.getByRole('button',{name:'Bỏ khỏi lớp'}).waitFor();
    pending=wait(t,'remove_member');await t.getByRole('button',{name:'Bỏ khỏi lớp'}).click();
    r=await pending;assert.equal(r.status(),200,await r.text());await t.getByText('Đã bỏ khỏi lớp; bài đã giao trước đó vẫn được giữ.',{exact:true}).waitFor();
    const current=(await (await teacher.request.get(base+'/api/exams/'+id)).json()).exam;
@@ -346,7 +354,7 @@ assert.equal(dbUrl.search,'');assert.equal(dbUrl.hash,'');
    for(const page of [t,s,o]){
     const dims=await page.evaluate(()=>[document.documentElement.scrollWidth,innerWidth]);assert.ok(dims[0]<=dims[1]+1,'Class page overflow '+dims);
    }
-   console.log('PASS',viewport,'rotatable invitation/disable/reopen, teacher class enrollment/assignment, outsider denied, durable attempt/draft reload, frozen roster and key, score retained, hidden result policy, owner-only gradebook, cancellation, expired status, draft retention and individual extension, one makeup window and selective revocation preserving draft and sibling grade, verified CSV export');
+   console.log('PASS',viewport,'rotatable invitation/disable/reopen, learner self-leave and rejoin with old attempt retained, teacher class enrollment/assignment, outsider denied, durable attempt/draft reload, frozen roster and key, score retained, hidden result policy, owner-only gradebook, cancellation, expired status, draft retention and individual extension, one makeup window and selective revocation preserving draft and sibling grade, verified CSV export');
    await Promise.all(contexts.map(c=>c.close()));
   }
  }finally{await browser.close();}

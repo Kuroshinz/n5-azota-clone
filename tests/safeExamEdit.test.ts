@@ -44,7 +44,7 @@ describe('Safe teacher exam edits', () => {
     expect((await examService.getExam(exam.id))?.settings).toMatchObject(settings);
   });
   it('derives total from actual questions rather than client metadata and preserves immutable metadata', async () => {
-    const response = await update({title:'  Đề sửa  ', questions:[...exam.questions,{...exam.questions[0],id:7}],totalQuestions:99,authorId:'other',createdAt:'wrong',id:'other'});
+    const response = await update({title:'  Đề sửa  ', questions:[...exam.questions,{...exam.questions[0],id:7}],editRevision:exam.editRevision,totalQuestions:99,authorId:'other',createdAt:'wrong',id:'other'});
     expect(response.status).toBe(200);
     expect((await response.json()).exam).toMatchObject({id:exam.id, authorId, title:'Đề sửa', totalQuestions:2, createdAt:exam.createdAt});
   });
