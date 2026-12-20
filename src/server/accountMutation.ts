@@ -1,6 +1,6 @@
 import {Prisma} from '@prisma/client';
 import {prisma} from './prisma';
-import {authService,isAdminOrOwner,isOwner,isSovereignOwnerPhone,resolveEffectiveRole} from './authService';
+import {authService,isAdminOrOwner,isOwner,isSovereignOwnerPhone,resolveEffectiveRole,SUPER_ADMIN_CONFIG} from './authService';
 import {passwordIsSupported} from './recoveryCodes';
 import {accountEditRevision,validAccountRevision,type AccountRevision,type AccountRevisionRow} from './accountRevision';
 
@@ -80,5 +80,28 @@ export async function mutateAccounts(actorId:string,ids:string[],changes:Account
     if(error instanceof AccountMutationError)throw error;
     if((error as {code?:string})?.code==='P2002')throw new AccountMutationError(409,'USER_IDENTITY_CONFLICT','Email hoặc số điện thoại đã được sử dụng. Chưa lưu thay đổi nào.');
     throw new AccountMutationError(503,'USER_MUTATION_UNCONFIRMED','Chưa xác nhận được thay đổi tài khoản. Tải lại danh sách để kiểm tra.');
+  }
+}
+
+
+// Account creation is an authority-bearing write too. Prepare validated data
+// and the password hash before locking; the current actor authorizes the insert.
+export async function createManagedAccount(actorId:string,input:Record<string,unknown>){
+  const data=validateAccountChanges({fullName:input.fullName,phone:input.phone,email:input.email,role:input.role??'USER',newPassword:input.password});
+  if(!data.fullName||!data.phone||!data.newPassword)throw invalid('Thiếu thông tin tài khoản.');
+  if(data.email&&data.email===SUPER_ADMIN_CONFIG.email)throw invalid('Email này được bảo lưu.');
+  const {newPassword,fullName,phone,email,role}=data;
+  const passwordHash=await authService.hashPassword(newPassword);
+  try{
+    return await prisma.$transaction(async tx=>{
+      const [actor]=await tx.$queryRaw<{id:string;role:string;phone:string}[]>(Prisma.sql`SELECT id, role, phone FROM users WHERE id=${actorId} FOR UPDATE`);
+      if(!actor||!isAdminOrOwner(actor)||(role==='ADMIN'&&!isOwner(actor)))throw forbidden();
+      const row=await tx.user.create({data:{fullName,phone,email:email??null,role:role??'USER',passwordHash},select:safeFields});
+      return {id:row.id,fullName:row.fullName,phone:row.phone,email:row.email,createdAt:row.createdAt,role:resolveEffectiveRole(row.phone,row.role),editRevision:accountEditRevision(row)};
+    },{isolationLevel:Prisma.TransactionIsolationLevel.ReadCommitted});
+  }catch(error){
+    if(error instanceof AccountMutationError)throw error;
+    if((error as {code?:string})?.code==='P2002')throw new AccountMutationError(409,'USER_IDENTITY_CONFLICT','Email hoặc số điện thoại đã được sử dụng. Chưa tạo tài khoản.');
+    throw new AccountMutationError(503,'USER_MUTATION_UNCONFIRMED','Chưa xác nhận được việc tạo tài khoản. Tải lại danh sách trước khi thử lại.');
   }
 }
