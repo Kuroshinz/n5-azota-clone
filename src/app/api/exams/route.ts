@@ -94,7 +94,7 @@ export async function POST(request: NextRequest) {
 
       if(targetExam.editRevision!==undefined&&!validEditRevision(targetExam.editRevision))return NextResponse.json({success:false,error:'Phiên bản chỉnh sửa không hợp lệ.'},{status:400});
       if(targetExam.editRevision!==undefined&&targetExam.editRevision!==existing?.editRevision)return NextResponse.json({success:false,code:'EXAM_EDIT_CONFLICT',error:'Đề đã được cập nhật ở phiên khác. Hãy tải lại trước khi lưu.'},{status:409});
-      if(existing&&publishing&&targetExam.editRevision===undefined)return NextResponse.json({success:false,code:'EXAM_EDIT_CONFLICT',error:'Mã đề này đã được lưu. Mở đề trong danh sách để kiểm tra trước khi chỉnh sửa; dữ liệu hiện tại không bị ghi đè.'},{status:409});
+      if(existing&&targetExam.editRevision===undefined)return NextResponse.json({success:false,code:'EXAM_EDIT_CONFLICT',error:'Mã đề này đã được lưu. Mở đề trong danh sách để kiểm tra trước khi chỉnh sửa; dữ liệu hiện tại không bị ghi đè.'},{status:409});
 
       if (existing && (existing.submissionCount ?? 0) > 0 &&
           !isDeepStrictEqual(targetExam.questions, JSON.parse(JSON.stringify(existing.questions)))) {

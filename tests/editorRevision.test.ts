@@ -49,6 +49,20 @@ describe('Teacher edit revisions',()=>{
   expect(response.status).toBe(409);
   expect((await get()).exam.title).toBe('Đề gốc');
  });
+ it('requires current revision for legacy full POST aliases, even without publish flag',async()=>{
+  const {get,put}=await setup();
+  const old=(await get()).exam;
+  expect((await put({title:'New protected title',editRevision:old.editRevision})).status).toBe(200);
+  const {editRevision,...snapshot}=old;
+  const legacy=(body:object)=>PUBLISH(new NextRequest('http://localhost/api/exams',{method:'POST',headers:{Authorization:'Bearer '+token},body:JSON.stringify(body)}));
+  for(const body of [{exam:snapshot},{exam:snapshot,publish:false},snapshot,{exam:old,publish:false}]){
+   const res=await legacy(body);expect(res.status).toBe(409);expect((await res.json()).code).toBe('EXAM_EDIT_CONFLICT');
+   expect((await get()).exam.title).toBe('New protected title');
+  }
+  const current=(await get()).exam;
+  expect((await legacy({exam:{...current,title:'Fresh legacy edit'},publish:false})).status).toBe(200);
+  expect((await get()).exam.title).toBe('Fresh legacy edit');
+ });
  it('changes revision when a masked PIN changes, without mutating the PIN on a stale rejected save',async()=>{
   const {exam,get,put}=await setup();
   const initial=(await get()).exam;
