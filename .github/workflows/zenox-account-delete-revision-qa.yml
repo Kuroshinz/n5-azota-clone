@@ -1,0 +1,92 @@
+name: Zenox disposable localhost QA
+on:
+  push:
+    branches: [qa/account-delete-revision-20261220]
+permissions:
+  contents: read
+jobs:
+  localhost-gate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: qa
+          POSTGRES_PASSWORD: QA_fixture_only
+          POSTGRES_DB: zenox_qa_delete
+        ports:
+          - 55438:5432
+        options: >-
+          --health-cmd "pg_isready -U qa -d zenox_qa_delete"
+          --health-interval 5s --health-timeout 5s --health-retries 12
+    env:
+      NEXT_TELEMETRY_DISABLED: '1'
+      TZ: Asia/Ho_Chi_Minh
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: TypeScript, full Vitest and production build without DB
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset DATABASE_URL DIRECT_URL SHADOW_DATABASE_URL ZENOX_QA_LOCAL_DB ZENOX_CLASSROOM_QA_URL JWT_SECRET EXAM_PIN_SECRET
+          for f in .env .env.local .env.test .env.test.local .env.production .env.production.local prisma/.env; do
+            test ! -e "$f" || { echo 'Refused dotenv in clean CI checkout'; exit 1; }
+          done
+          npm ci
+          npx tsc --noEmit --incremental false
+          npm test -- --reporter=dot
+          npm run build
+      - name: PostgreSQL opt-in tests against fresh disposable service only
+        env:
+          DATABASE_URL: postgresql://qa:QA_fixture_only@127.0.0.1:55438/zenox_qa_delete
+          ZENOX_QA_LOCAL_DB: '1'
+          JWT_SECRET: zenox_ci_fake_fixture_only
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$DATABASE_URL" = 'postgresql://qa:QA_fixture_only@127.0.0.1:55438/zenox_qa_delete'
+          unset DIRECT_URL SHADOW_DATABASE_URL EXAM_PIN_SECRET ZENOX_CLASSROOM_QA_URL
+          npx prisma db push --skip-generate
+          # Existing recovery-code SQL is outside Prisma. Create only fake local
+          # service roles and apply the existing SQL to the disposable instance.
+          printf '%s\n' 'CREATE ROLE anon NOLOGIN; CREATE ROLE authenticated NOLOGIN;' | npx prisma db execute --url "$DATABASE_URL" --stdin
+          npx prisma db execute --url "$DATABASE_URL" --file prisma/recovery-codes.sql
+          npx prisma db execute --url "$DATABASE_URL" --file prisma/owner-recovery-codes.sql
+          npx vitest run tests/accountDeletionPostgres.test.ts tests/examDeletionPostgres.test.ts tests/examVersionPostgres.test.ts tests/passwordSessionPostgres.test.ts --reporter=verbose
+      - name: Install isolated Chromium test tooling
+        shell: bash
+        run: |
+          set -euo pipefail
+          npm install --prefix "$RUNNER_TEMP/zenox-playwright" --no-save --package-lock=false playwright@1.62.1
+          node "$RUNNER_TEMP/zenox-playwright/node_modules/playwright/cli.js" install --with-deps chromium
+          printf 'PLAYWRIGHT_MODULE=%s\n' "$RUNNER_TEMP/zenox-playwright/node_modules/playwright" >> "$GITHUB_ENV"
+      - name: Production localhost desktop and mobile regression gate
+        env:
+          DATABASE_URL: postgresql://qa:QA_fixture_only@127.0.0.1:55438/zenox_qa_delete
+          ZENOX_QA_LOCAL_DB: '1'
+          JWT_SECRET: zenox_ci_fake_fixture_only
+          QA_PORT: '3108'
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$DATABASE_URL" = 'postgresql://qa:QA_fixture_only@127.0.0.1:55438/zenox_qa_delete'
+          unset DIRECT_URL SHADOW_DATABASE_URL EXAM_PIN_SECRET ZENOX_CLASSROOM_QA_URL
+          node node_modules/next/dist/bin/next start --hostname 127.0.0.1 --port "$QA_PORT" > "$RUNNER_TEMP/zenox-next.log" 2>&1 &
+          server=$!
+          trap 'kill "$server" 2>/dev/null || true; tail -60 "$RUNNER_TEMP/zenox-next.log"' EXIT
+          for i in $(seq 1 40); do
+            if curl -fsS --noproxy '*' "http://127.0.0.1:$QA_PORT/login" >/dev/null; then break; fi
+            sleep 1
+          done
+          curl -fsS --noproxy '*' "http://127.0.0.1:$QA_PORT/login" >/dev/null
+          for test in qa-account-delete-revision qa-admin-visibility qa-admin-delete-revision qa-delete-revision qa-clone-draft qa-admin-metadata-guard qa-result-practice qa-score-integrity qa-legacy-write-revision qa-settings-patch qa-attempt-storage qa-attempt-recovery qa-semantic-answers qa-exam-attempt-identity qa-proctoring-lifecycle qa-draft-protection qa-exam-clock qa-exam-schedule qa-submission-payload qa-submission-access qa-exam-version qa-proctoring-safety qa-submission-reads qa-exam-reads qa-result-publication qa-submission-corruption qa-admin-analytics-integrity qa-admin-csv-safety; do
+            echo "::group::$test"
+            timeout 75s node "scripts/$test.cjs"
+            echo '::endgroup::'
+          done

@@ -1,6 +1,7 @@
 import { mainPostgresTestEnabled } from '../qa/testDbGuard';
 import { describe, it, expect } from 'vitest';
 import { prisma } from '@/server/prisma';
+import { accountEditRevision } from '@/server/accountRevision';
 import { deleteUnusedAccounts } from '@/server/accountDeletion';
 
 // Disposable localhost DB only. No production schema or data is accessed.
@@ -19,6 +20,22 @@ describe.skipIf(!enabled)('Account deletion PostgreSQL concurrency',()=>{
     expect((await prisma.submission.findUnique({where:{id:sub.id}}))?.userId).toBe(student.id);
     expect(await prisma.user.count({where:{id:{in:[teacher.id,student.id,empty.id]}}})).toBe(3);
     expect(await deleteUnusedAccounts(actor.id,[empty.id])).toBe(1);
+  });
+  it('waits for concurrent identity changes and refuses the entire stale selection',async()=>{
+    const [actor,a,b]=await Promise.all([user('OWNER'),user(),user()]);
+    const revisions=[a,b].map(row=>({id:row.id,revision:accountEditRevision(row)}));
+    let ready!:()=>void,release!:()=>void;
+    const started=new Promise<void>(resolve=>{ready=resolve;});
+    const hold=new Promise<void>(resolve=>{release=resolve;});
+    const writing=prisma.$transaction(async tx=>{await tx.user.update({where:{id:b.id},data:{fullName:'Changed identity'}});ready();await hold;});
+    await started;
+    const deletion=deleteUnusedAccounts(actor.id,[a.id,b.id],revisions).then(()=> 'deleted',error=>error.code);
+    try{await new Promise(resolve=>setTimeout(resolve,150));}finally{release();}
+    await writing;
+    expect(await deletion).toBe('USER_EDIT_CONFLICT');
+    expect(await prisma.user.count({where:{id:{in:[a.id,b.id]}}})).toBe(2);
+    const current=await prisma.user.findMany({where:{id:{in:[a.id,b.id]}}});
+    expect(await deleteUnusedAccounts(actor.id,[a.id,b.id],current.map(row=>({id:row.id,revision:accountEditRevision(row)})))).toBe(2);
   });
   for(const kind of ['exam','submission'] as const){
     it('waits for concurrent '+kind+' insert and preserves the new record',async()=>{
