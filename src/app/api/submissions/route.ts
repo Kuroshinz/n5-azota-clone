@@ -1,3 +1,4 @@
+import { calculateSubmissionScore, InvalidExamScore } from '@/server/submissionScore';
 import { normalizeProctoringReport } from '@/server/proctoringPayload';
 import { isObject,validAttemptId,validAnswerMap,validGuestLabel,answersFitQuestions,InvalidAnswersForExam } from '@/server/submissionPayload';
 import { authErrorResponse } from '@/server/authErrors';
@@ -88,8 +89,7 @@ export async function POST(request: NextRequest) {
     if (body.isPreview) {
       if (version !== examVersion(paper)) throw new ExamVersionChanged();
       if(!answersFitQuestions(paper.questions,answers))throw new InvalidAnswersForExam();
-      const { calculateScore } = await import('@/storage/examStorage');
-      const { score, totalScore } = calculateScore(paper, answers);
+      const { score, totalScore } = calculateSubmissionScore(paper, answers);
       const previewSub = {
         id: `preview-${Date.now()}`,
         examId: body.examId,
@@ -127,6 +127,7 @@ export async function POST(request: NextRequest) {
   } catch (error) {
     const authFailure = authErrorResponse(error);
     if (authFailure) return authFailure;
+    if(error instanceof InvalidExamScore)return NextResponse.json({success:false,code:error.code,error:error.message},{status:409,headers:privateResultHeaders});
     if(error instanceof InvalidAnswersForExam)return NextResponse.json({success:false,code:'INVALID_SUBMISSION_PAYLOAD',error:error.message},{status:400,headers:privateResultHeaders});
     if(error instanceof ExamAccessChanged)return NextResponse.json({success:false,code:error.code,error:error.message},{status:403,headers:privateResultHeaders});
     if(error instanceof ExamScheduleConflict)return NextResponse.json({success:false,code:error.code,error:error.message},{status:409,headers:privateResultHeaders});
