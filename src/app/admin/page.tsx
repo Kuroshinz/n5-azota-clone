@@ -398,16 +398,18 @@ export default function AdminDashboardPage() {
   };
 
   // User Actions: Delete User
-  const handleDeleteUser = async (userId: string, name: string) => {
+  const handleDeleteUser = async (userId: string, name: string, revision:unknown) => {
+    if(typeof revision!=='string'||!/^[a-f0-9]{64}$/.test(revision)){showToast('Chưa xác nhận phiên bản tài khoản. Hãy tải lại danh sách.','error');return;}
     if (!window.confirm(`Bạn có chắc chắn muốn xóa tài khoản "${name}"? Chỉ xóa nếu tài khoản chưa có đề hoặc bài nộp. Thao tác không thể hoàn tác!`)) return;
     try {
-      const res = await fetch(`/api/admin/users?userId=${userId}`, { method: 'DELETE' });
+      const res = await fetch(`/api/admin/users?userId=${encodeURIComponent(userId)}`, { method: 'DELETE',headers:{'x-account-edit-revision':revision} });
       const data = await res.json();
       if (data.success) {
         showToast('Đã xóa người dùng thành công');
         loadUsers();
       } else {
         showToast(data.error || 'Xóa thất bại', 'error');
+        if(data.code==='USER_EDIT_CONFLICT')loadUsers();
       }
     } catch {
       showToast('Lỗi máy chủ', 'error');
@@ -709,12 +711,15 @@ export default function AdminDashboardPage() {
 
   const handleBulkUserDelete = async () => {
     if (selectedUserIds.size === 0) return;
+    const userIds=Array.from(selectedUserIds);
+    const editRevisions=userIds.map(id=>({id,revision:usersList.find(u=>u.id===id)?.editRevision}));
+    if(editRevisions.some(entry=>typeof entry.revision!=='string'||!/^[a-f0-9]{64}$/.test(entry.revision))){showToast('Chưa xác nhận phiên bản của tất cả tài khoản đã chọn. Hãy tải lại danh sách.','error');return;}
     if (!confirm(`Chỉ xóa khi tất cả ${selectedUserIds.size} tài khoản đã chọn chưa có đề hoặc bài nộp. Bạn có chắc chắn?`)) return;
     try {
       const res = await fetch('/api/admin/users', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action: 'bulk_delete', userIds: Array.from(selectedUserIds) }),
+        body: JSON.stringify({ action: 'bulk_delete', userIds,editRevisions }),
       });
       const data = await res.json();
       if (data.success) {
@@ -723,6 +728,7 @@ export default function AdminDashboardPage() {
         loadUsers();
       } else {
         showToast(data.error || 'Thao tác thất bại', 'error');
+        if(data.code==='USER_EDIT_CONFLICT')loadUsers();
       }
     } catch {
       showToast('Lỗi kết nối máy chủ', 'error');
@@ -1331,6 +1337,7 @@ export default function AdminDashboardPage() {
                       <td className="px-3 py-3 text-center">
                         <input
                           type="checkbox"
+                          aria-label={`Chọn tài khoản ${u.fullName}`}
                           checked={selectedUserIds.has(u.id)}
                           onChange={() => handleToggleSelectUser(u.id)}
                           className="rounded text-purple-600 cursor-pointer"
@@ -1357,7 +1364,7 @@ export default function AdminDashboardPage() {
                             ? 'bg-purple-100 text-purple-800 border border-purple-200'
                             : 'bg-slate-100 text-slate-700 border border-slate-200'
                         }`}>
-                          {u.role === 'ADMIN' ? 'Admin' : 'User'}
+                          {u.role === 'OWNER' ? 'OWNER' : u.role === 'ADMIN' ? 'Admin' : 'User'}
                         </span>
                       </td>
                       <td className="px-4 py-3 text-gray-500">
@@ -1414,7 +1421,7 @@ export default function AdminDashboardPage() {
                           {/* Delete User */}
                           {u.id !== 'admin-master-root' && u.id !== user?.id && (
                             <button
-                              onClick={() => handleDeleteUser(u.id, u.fullName)}
+                              onClick={() => handleDeleteUser(u.id, u.fullName,u.editRevision)}
                               title="Xóa tài khoản"
                               className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition cursor-pointer"
                             >
@@ -1448,7 +1455,8 @@ export default function AdminDashboardPage() {
                     <div className="flex min-w-0 flex-1 items-center gap-2.5">
                       <input
                         type="checkbox"
-                        checked={selectedUserIds.has(u.id)}
+                        aria-label={`Chọn tài khoản ${u.fullName}`}
+                          checked={selectedUserIds.has(u.id)}
                         onChange={() => handleToggleSelectUser(u.id)}
                         className="rounded text-purple-600 cursor-pointer h-4 w-4"
                       />
@@ -1517,7 +1525,7 @@ export default function AdminDashboardPage() {
 
                     {u.id !== 'admin-master-root' && u.id !== user?.id && (
                       <button
-                        onClick={() => handleDeleteUser(u.id, u.fullName)}
+                        onClick={() => handleDeleteUser(u.id, u.fullName,u.editRevision)}
                         className="px-2.5 py-1.5 rounded-lg text-rose-600 bg-rose-50 hover:bg-rose-100 text-xs font-semibold flex items-center gap-1 transition"
                       >
                         <Trash2 className="h-3.5 w-3.5" />

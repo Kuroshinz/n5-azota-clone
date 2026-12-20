@@ -1,16 +1,17 @@
 import { beforeEach, expect, it, vi } from 'vitest';
 import { NextRequest } from 'next/server';
-import { DELETE, POST } from '@/app/api/admin/users/route';
+import { accountEditRevision } from '@/server/accountRevision';
+import { DELETE, POST, GET } from '@/app/api/admin/users/route';
 import { authService } from '@/server/authService';
 
 const db=vi.hoisted(()=>({
-  user:{findUnique:vi.fn(),delete:vi.fn(),deleteMany:vi.fn()},
+  user:{findMany:vi.fn(),findUnique:vi.fn(),delete:vi.fn(),deleteMany:vi.fn()},
   exam:{count:vi.fn()},submission:{count:vi.fn()},
   $queryRaw:vi.fn(),$transaction:vi.fn(),
 }));
 vi.mock('@/server/prisma',()=>({isDatabaseConfigured:true,prisma:db}));
 const owner={id:'qa-owner',role:'OWNER',phone:'0955500000',fullName:'QA Owner'};
-const target={id:'qa-user',role:'USER',phone:'0955500001',fullName:'QA User'};
+const target={createdAt:new Date('2026-01-01'),updatedAt:new Date('2026-01-01'),email:null,id:'qa-user',role:'USER',phone:'0955500001',fullName:'QA User'};
 const other={...target,id:'qa-other',phone:'0955500002'};
 const token=authService.createToken({userId:owner.id,role:owner.role,fullName:owner.fullName});
 const req=(ids:string[],bulk=false)=>new NextRequest('http://localhost/api/admin/users'+(bulk?'':'?userId='+ids[0]),{
@@ -63,5 +64,33 @@ it('rejects missing or malformed selections without partial writes',async()=>{
   db.$queryRaw.mockResolvedValue([owner,target]);
   expect((await POST(req([target.id,other.id],true))).status).toBe(404);
   expect((await POST(req([''],true))).status).toBe(400);
+  expect(db.user.deleteMany).not.toHaveBeenCalled();
+});
+
+it('rejects a stale confirmed account deletion and an entire changed bulk selection',async()=>{
+  const revision='a'.repeat(64);
+  const single=new NextRequest('http://localhost/api/admin/users?userId='+target.id,{method:'DELETE',headers:{authorization:'Bearer '+token,'x-account-edit-revision':revision}});
+  expect((await DELETE(single)).status).toBe(409);
+  const bulk=new NextRequest('http://localhost/api/admin/users',{method:'POST',headers:{authorization:'Bearer '+token},body:JSON.stringify({action:'bulk_delete',userIds:[target.id,other.id],editRevisions:[{id:target.id,revision},{id:other.id,revision}]})});
+  expect((await POST(bulk)).status).toBe(409);
+  expect(db.user.deleteMany).not.toHaveBeenCalled();
+});
+
+it('returns opaque revision without password hashes or update timestamps; fresh confirmation succeeds',async()=>{
+  db.user.findMany.mockResolvedValue([target]);
+  const r=await GET(new NextRequest('http://localhost/api/admin/users',{headers:{authorization:'Bearer '+token}}));
+  expect(r.status).toBe(200);
+  const {users}=await r.json();
+  expect(users[0].editRevision).toBe(accountEditRevision(target));
+  expect(users[0]).not.toHaveProperty('passwordHash');
+  expect(users[0]).not.toHaveProperty('updatedAt');
+  const single=new NextRequest('http://localhost/api/admin/users?userId='+target.id,{method:'DELETE',headers:{authorization:'Bearer '+token,'x-account-edit-revision':users[0].editRevision}});
+  expect((await DELETE(single)).status).toBe(200);
+});
+it('rejects malformed bulk revisions and missing confirmed accounts',async()=>{
+  const request=(editRevisions:unknown)=>new NextRequest('http://localhost/api/admin/users',{method:'POST',headers:{authorization:'Bearer '+token},body:JSON.stringify({action:'bulk_delete',userIds:[target.id,other.id],editRevisions})});
+  expect((await POST(request([{id:target.id,revision:accountEditRevision(target)}]))).status).toBe(400);
+  db.$queryRaw.mockResolvedValue([owner,target]);
+  expect((await POST(request([{id:target.id,revision:accountEditRevision(target)},{id:other.id,revision:accountEditRevision(other)}]))).status).toBe(409);
   expect(db.user.deleteMany).not.toHaveBeenCalled();
 });

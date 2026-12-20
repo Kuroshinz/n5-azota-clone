@@ -1,0 +1,7 @@
+# P0 — Bảo vệ xác nhận xóa tài khoản
+Base 69d5550, publication and admin exam deletion gates green. The admin user list now includes a domain-separated opaque HMAC covering identity, role and timestamps (never password hash or raw updatedAt). New UI single and bulk deletion sends the revision(s) captured at confirmation; current row locks check them alongside existing actor/current role and dependency checks. Missing or changed confirmed siblings reject the whole action and refresh the visible list. Historical clients with no revision remain compatible with the prior locked dependency and permission checks.
+New RED reproduced stale deletion returning 200; GREEN targeted 10 tests. Added PostgreSQL concurrent identity edit, UI single/bulk stale and fresh deletes, private student result retained. No DB schema/config/secret changes. Full QA gate pending; not deploy unless green.
+
+Next P0 audit: protect admin mutations (role, profile and password reset) under actor/target row locks and validated expected revisions. Current combined profile/password edit can perform a password reset before a later profile update fails; bulk role updates are sequential. Keep this separate from deletion and do not modify production accounts or credentials during QA.
+
+Full gate passed: 50653068678 at d3623d4, TS, 377 unit + 19 PostgreSQL, production build and 56 actual desktop/mobile localhost checks. No workflow or DB config in runtime.
