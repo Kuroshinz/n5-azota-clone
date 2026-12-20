@@ -457,15 +457,18 @@ export default function AdminDashboardPage() {
 
   // Exam Actions: Delete Exam
   const handleDeleteExam = async (examId: string, title: string) => {
+    const revision=examsList.find(e=>e.id===examId)?.editRevision;
+    if(typeof revision!=='string'||!/^[a-f0-9]{64}$/.test(revision)){showToast('Chưa xác nhận được phiên bản đề. Hãy tải lại danh sách trước khi xóa.', 'error');return;}
     if (!window.confirm(`Bạn có chắc muốn xóa đề thi "${title}"? Chỉ đề chưa có bài nộp mới được xóa.`)) return;
     try {
-      const res = await fetch(`/api/admin/exams?examId=${examId}`, { method: 'DELETE' });
+      const res = await fetch(`/api/admin/exams?examId=${encodeURIComponent(examId)}`, { method: 'DELETE', headers:{'x-exam-edit-revision':revision} });
       const data = await res.json();
       if (data.success) {
         showToast('Đã xóa đề thi thành công');
         loadExams();
       } else {
         showToast(data.error || 'Xóa đề thi thất bại', 'error');
+        if(data.code==='EXAM_EDIT_CONFLICT')loadExams();
       }
     } catch {
       showToast('Lỗi máy chủ', 'error');
@@ -762,12 +765,15 @@ export default function AdminDashboardPage() {
 
   const handleBulkExamDelete = async () => {
     if (selectedExamIds.size === 0) return;
-    if (!confirm(`Bạn có chắc chắn muốn xóa ${selectedExamIds.size} đề thi đã chọn? Nếu có đề đã có bài nộp, toàn bộ thao tác bị từ chối.`)) return;
+    const examIds=Array.from(selectedExamIds);
+    const editRevisions=examIds.map(id=>({id,revision:examsList.find(e=>e.id===id)?.editRevision}));
+    if(editRevisions.some(e=>typeof e.revision!=='string'||!/^[a-f0-9]{64}$/.test(e.revision))){showToast('Chưa xác nhận được phiên bản của tất cả đề đã chọn. Hãy tải lại danh sách.', 'error');return;}
+    if (!confirm(`Bạn có chắc chắn muốn xóa ${examIds.length} đề thi đã chọn? Nếu có đề đã thay đổi hoặc có bài nộp, toàn bộ thao tác bị từ chối.`)) return;
     try {
       const res = await fetch('/api/admin/exams', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action: 'bulk_delete', examIds: Array.from(selectedExamIds) }),
+        body: JSON.stringify({ action: 'bulk_delete', examIds, editRevisions }),
       });
       const data = await res.json();
       if (data.success) {
@@ -776,6 +782,7 @@ export default function AdminDashboardPage() {
         loadExams();
       } else {
         showToast(data.error || 'Thao tác thất bại', 'error');
+        if(data.code==='EXAM_EDIT_CONFLICT')loadExams();
       }
     } catch {
       showToast('Lỗi kết nối máy chủ', 'error');
@@ -1646,6 +1653,7 @@ export default function AdminDashboardPage() {
                         <input
                           type="checkbox"
                           checked={selectedExamIds.has(e.id)}
+                          aria-label={`Chọn đề ${e.title}`}
                           onChange={() => handleToggleSelectExam(e.id)}
                           className="rounded text-indigo-600 cursor-pointer"
                         />
@@ -1787,6 +1795,7 @@ export default function AdminDashboardPage() {
                       <input
                         type="checkbox"
                         checked={selectedExamIds.has(e.id)}
+                          aria-label={`Chọn đề ${e.title}`}
                         onChange={() => handleToggleSelectExam(e.id)}
                         className="rounded text-indigo-600 cursor-pointer h-4 w-4 mt-0.5 shrink-0"
                       />

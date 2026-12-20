@@ -26,6 +26,23 @@ describe.skipIf(!enabled)('PostgreSQL exam deletion concurrency (disposable loca
     expect(await removal).toBeInstanceOf(ExamEditConflict);
     expect(await prisma.exam.findUnique({where:{id}})).toMatchObject({title:'Changed before locked delete',authorId:owner.id});
   });
+  it('refuses every confirmed bulk deletion when one locked sibling changes',async()=>{
+    const ids=[crypto.randomUUID(),crypto.randomUUID()].sort();
+    const rows=await Promise.all(ids.map(create)),revisions=rows.map(r=>({id:r.id,revision:rowEditRevision(r)}));
+    let entered!:()=>void,release!:()=>void;
+    const ready=new Promise<void>(r=>{entered=r});const hold=new Promise<void>(r=>{release=r});
+    const editor=prisma.$transaction(async tx=>{
+      await tx.exam.update({where:{id:ids[1]},data:{title:'Changed sibling during bulk confirmation'}});
+      entered();await hold;
+    });
+    await ready;
+    const removal=deleteEmptyExams(ids,revisions).then(()=>null,e=>e);
+    await new Promise(r=>setTimeout(r,150));release();await editor;
+    expect(await removal).toBeInstanceOf(ExamEditConflict);
+    expect(await prisma.exam.count({where:{id:{in:ids}}})).toBe(2);
+    const now=await prisma.exam.findMany({where:{id:{in:ids}}});
+    expect(await deleteEmptyExams(ids,now.map(r=>({id:r.id,revision:rowEditRevision(r)})))).toBe(2);
+  });
   it('rejects a bulk delete atomically when one selected exam has a submission', async () => {
     const ids = [crypto.randomUUID(),crypto.randomUUID()];
     await Promise.all(ids.map(create));
