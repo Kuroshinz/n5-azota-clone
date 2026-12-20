@@ -1,6 +1,6 @@
 import { authErrorResponse } from '@/server/authErrors';
 import { ExamEditConflict, validEditRevision } from '@/server/examVersion';
-import { examScheduleError } from '@/utils/examSettings';
+import { examSettingsError, mergeExamSettings } from '@/utils/examSettings';
 import { isDeepStrictEqual } from 'node:util';
 import { NextRequest, NextResponse } from 'next/server';
 import { examService,ExamReadUnavailable } from '@/server/examService';
@@ -44,17 +44,21 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const body = await request.json();
+    const body = await request.json().catch(()=>null);
+    if(!body||typeof body!=='object'||Array.isArray(body))return NextResponse.json({success:false,error:'Dữ liệu tạo đề không hợp lệ.'},{status:400});
     const authorId = currentUser.userId;
     const publishing = body.publish === true;
 
     if (body.rawText && !publishing) {
-      const scheduleIssue = examScheduleError(body.settings);
+      const scheduleIssue = examSettingsError(body.settings);
       if (scheduleIssue) return NextResponse.json({ success: false, error: scheduleIssue }, { status: 400 });
+      const duration=body.durationMinutes===undefined?45:Number(body.durationMinutes);
+      if(typeof body.rawText!=='string'||!body.rawText.trim()||!Number.isInteger(duration)||duration<1||duration>300)
+        return NextResponse.json({success:false,error:'Kiểm tra văn bản đề và thời gian làm bài (1–300 phút).'}, {status:400});
       const exam = await examService.createExamFromText(body.rawText, {
         title: body.title,
-        durationMinutes: body.durationMinutes ? Number(body.durationMinutes) : 45,
-        settings: body.settings,
+        durationMinutes: duration,
+        settings: mergeExamSettings(undefined,body.settings),
         authorId,
         isPublic: body.isPublic !== undefined ? Boolean(body.isPublic) : true,
       });
@@ -64,7 +68,8 @@ export async function POST(request: NextRequest) {
     const targetExam = body.exam || (body.id && body.title && body.questions ? body : null);
 
     if (targetExam) {
-      const scheduleIssue = examScheduleError(targetExam.settings);
+      if(typeof targetExam!=='object'||Array.isArray(targetExam))return NextResponse.json({success:false,error:'Dữ liệu đề không hợp lệ.'},{status:400});
+      const scheduleIssue = examSettingsError(targetExam.settings);
       if (scheduleIssue) return NextResponse.json({ success: false, error: scheduleIssue }, { status: 400 });
       if (publishing) {
         try {
@@ -91,6 +96,11 @@ export async function POST(request: NextRequest) {
           );
         }
       }
+
+      const mergedSettings=mergeExamSettings(existing?.settings,targetExam.settings);
+      const mergedIssue=examSettingsError(mergedSettings);
+      if(mergedIssue)return NextResponse.json({success:false,error:mergedIssue},{status:400});
+      targetExam.settings=mergedSettings;
 
       if(targetExam.editRevision!==undefined&&!validEditRevision(targetExam.editRevision))return NextResponse.json({success:false,error:'Phiên bản chỉnh sửa không hợp lệ.'},{status:400});
       if(targetExam.editRevision!==undefined&&targetExam.editRevision!==existing?.editRevision)return NextResponse.json({success:false,code:'EXAM_EDIT_CONFLICT',error:'Đề đã được cập nhật ở phiên khác. Hãy tải lại trước khi lưu.'},{status:409});

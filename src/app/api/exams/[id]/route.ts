@@ -1,7 +1,7 @@
 import { authErrorResponse } from '@/server/authErrors';
 import { scheduleBlock } from '@/server/examAttempt';
 import { ExamEditConflict, examVersion, validEditRevision, checkEditRevision } from '@/server/examVersion';
-import { examScheduleError } from '@/utils/examSettings';
+import { examSettingsError, mergeExamSettings } from '@/utils/examSettings';
 import { isDeepStrictEqual } from 'node:util';
 import { validExamQuestionSet } from '@/utils/examReview';
 import { ExamHasSubmissions, examDeletionBlocked, ExamHasAssignments, examAssignmentDeletionBlocked } from '@/server/examDeletion';
@@ -126,8 +126,11 @@ export async function PUT(
     }
     if(body.editRevision!==undefined&&!validEditRevision(body.editRevision))return NextResponse.json({success:false,error:'Phiên bản chỉnh sửa không hợp lệ.'},{status:400});
     checkEditRevision(body.editRevision,existing);
-    const scheduleIssue = examScheduleError(body.settings);
-    if (scheduleIssue) return NextResponse.json({ success: false, error: scheduleIssue }, { status: 400 });
+    const settingsIssue = examSettingsError(body.settings);
+    if (settingsIssue) return NextResponse.json({ success: false, error: settingsIssue }, { status: 400 });
+    const mergedSettings=body.settings===undefined?existing.settings:mergeExamSettings(existing.settings,body.settings);
+    const mergedIssue=body.settings===undefined?null:examSettingsError(mergedSettings);
+    if(mergedIssue)return NextResponse.json({success:false,error:mergedIssue},{status:400});
     const questionsChanged = body.questions !== undefined && !isDeepStrictEqual(body.questions, JSON.parse(JSON.stringify(existing.questions)));
     if (questionsChanged && !validExamQuestionSet(body.questions)) {
       return NextResponse.json({ success: false, error: 'Kiểm tra nội dung, mã câu hỏi, điểm và đáp án trước khi lưu.' }, { status: 400 });
@@ -141,7 +144,7 @@ export async function PUT(
       title: body.title === undefined ? existing.title : body.title.trim(),
       durationMinutes: body.durationMinutes ?? existing.durationMinutes,
       isPublic: body.isPublic ?? existing.isPublic,
-      settings: body.settings ?? existing.settings,
+      settings: mergedSettings,
       questions,
       totalQuestions: questions.length,
     };
