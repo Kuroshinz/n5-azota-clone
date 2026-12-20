@@ -1,3 +1,4 @@
+import {AccountMutationError,mutateAccounts,singleAccountRevision,validateAccountChanges,validAccountId} from '@/server/accountMutation';
 import { AccountDeletionConflict, deleteUnusedAccounts } from '@/server/accountDeletion';
 import {accountEditRevision,parseAccountRevisions,validAccountRevision} from '@/server/accountRevision';
 import { authErrorResponse } from '@/server/authErrors';
@@ -9,6 +10,12 @@ import { getAuthUser, getLocalUsers, updateLocalUserRole, isAdminOrOwner, isOwne
 async function verifiedManager(req: NextRequest) {
   const user = await getAuthUser(req);
   return isAdminOrOwner(user) ? user : null;
+}
+
+function accountMutationFailure(error:unknown){
+  if(error instanceof AccountMutationError)return NextResponse.json({success:false,code:error.code,error:error.message},{status:error.status});
+  const authFailure=authErrorResponse(error);
+  return authFailure||NextResponse.json({success:false,error:'Chưa xác nhận được thay đổi tài khoản.'},{status:503});
 }
 
 function accountDeleteFailure(error: unknown) {
@@ -116,11 +123,18 @@ export async function PATCH(req: NextRequest) {
     const body = await req.json();
     const { userId, newRole } = body;
 
-    if (!userId || !['USER', 'ADMIN'].includes(newRole)) {
+    if (!validAccountId(userId) || !['USER', 'ADMIN'].includes(newRole)) {
       return NextResponse.json(
         { success: false, error: 'Dữ liệu không hợp lệ' },
         { status: 400 }
       );
+    }
+
+    if(isDatabaseConfigured){
+      try{
+        const result=await mutateAccounts(auth!.userId,[userId],{role:newRole},singleAccountRevision(userId,body.editRevision),{roleOnly:true});
+        return NextResponse.json({success:true,user:result.user});
+      }catch(error){return accountMutationFailure(error);}
     }
 
     // Sovereign Protection: Non-OWNER admin cannot promote or demote someone to/from ADMIN, and cannot touch OWNERs
@@ -153,23 +167,9 @@ export async function PATCH(req: NextRequest) {
       );
     }
 
-    if (!isDatabaseConfigured) {
-      const updated = updateLocalUserRole(userId, newRole);
-      return updated ? NextResponse.json({ success: true, user: updated })
-        : NextResponse.json({ success: false, error: 'Không tìm thấy tài khoản' }, { status: 404 });
-    }
-
-    try {
-      const updated = await prisma.user.update({
-        where: { id: userId },
-        data: { role: newRole },
-        select: { id: true, fullName: true, phone: true, email: true, role: true }
-      });
-
-      return NextResponse.json({ success: true, user: updated });
-    } catch {
-      return NextResponse.json({ success: false, error: 'Chưa cập nhật được vai trò trong cơ sở dữ liệu' }, { status: 503 });
-    }
+    const updated = updateLocalUserRole(userId, newRole);
+    return updated ? NextResponse.json({ success: true, user: updated })
+      : NextResponse.json({ success: false, error: 'Không tìm thấy tài khoản' }, { status: 404 });
   } catch (err: any) {
     const authFailure = authErrorResponse(err);
     if (authFailure) return authFailure;
@@ -241,13 +241,20 @@ export async function POST(req: NextRequest) {
         }, { status: 403 });
       }
       const { targetUserId, newPassword } = body;
-      if (!targetUserId || !passwordIsSupported(newPassword)) {
+      if (!validAccountId(targetUserId) || !passwordIsSupported(newPassword)) {
         return NextResponse.json({
           success: false,
           error: 'Mật khẩu mới phải có tối thiểu 8 ký tự và tối đa 72 byte'
         }, { status: 400 });
       }
-      await authService.adminResetPassword(targetUserId, newPassword);
+      if(isDatabaseConfigured){
+        try{await mutateAccounts(auth!.userId,[targetUserId],{newPassword},singleAccountRevision(targetUserId,body.editRevision),{ownerOnly:true});}
+        catch(error){return accountMutationFailure(error);}
+      }else{
+        const target=await authService.getUserById(targetUserId);
+        if(!target||isOwner(target))return NextResponse.json({success:false,error:'Không thể thay đổi tài khoản này.'},{status:403});
+        await authService.adminResetPassword(targetUserId,newPassword);
+      }
       return NextResponse.json({
         success: true,
         message: 'Đã đặt lại mật khẩu khẩn cấp thành công'
@@ -275,23 +282,24 @@ export async function POST(req: NextRequest) {
 
     if (body.action === 'bulk_role') {
       const { userIds, newRole } = body;
-      if (!Array.isArray(userIds) || !['USER', 'ADMIN'].includes(newRole)) {
-        return NextResponse.json({ success: false, error: 'Dữ liệu không hợp lệ' }, { status: 400 });
+      if(!Array.isArray(userIds)||!userIds.length||userIds.length>500||!userIds.every(validAccountId)||!['USER','ADMIN'].includes(newRole))return NextResponse.json({success:false,error:'Danh sách tài khoản không hợp lệ (tối đa 500).'}, {status:400});
+      if(!isOwner(auth))return NextResponse.json({success:false,error:'Chỉ Chủ sở hữu (OWNER) được đổi quyền hàng loạt'},{status:403});
+      if(isDatabaseConfigured){
+        const revisions=body.editRevisions===undefined?undefined:parseAccountRevisions(body.editRevisions,userIds);
+        if(revisions===null)return NextResponse.json({success:false,error:'Phiên bản danh sách không hợp lệ.'},{status:400});
+        try{
+          const result=await mutateAccounts(auth!.userId,userIds,{role:newRole},revisions,{ownerOnly:true,bulk:true});
+          return NextResponse.json({success:true,count:result.count,message:`Đã cập nhật vai trò cho ${result.count} người dùng`});
+        }catch(error){return accountMutationFailure(error);}
       }
-      if (!isOwner(auth)) {
-        return NextResponse.json({ success: false, error: 'Chỉ Chủ sở hữu (OWNER) được đổi quyền hàng loạt' }, { status: 403 });
-      }
+
       let count = 0;
       for (const uid of new Set(userIds)) {
         if (typeof uid !== 'string' || uid === auth?.userId) continue;
         const target = await authService.getUserById(uid);
         if (target && !isOwner(target)) {
           try {
-            if (isDatabaseConfigured) {
-              await prisma.user.update({ where: { id: uid }, data: { role: newRole } });
-            } else {
-              updateLocalUserRole(uid, newRole);
-            }
+            updateLocalUserRole(uid, newRole);
             count++;
           } catch {}
         }
@@ -350,9 +358,18 @@ export async function PUT(req: NextRequest) {
     const body = await req.json();
     const { userId, newPassword, fullName, email, phone, role } = body;
 
-    if (!userId) {
+    if (!validAccountId(userId)) {
       return NextResponse.json({ success: false, error: 'Thiếu userId' }, { status: 400 });
     }
+
+    let changes;
+    try{
+      changes=validateAccountChanges(body);
+      if(isDatabaseConfigured){
+        const result=await mutateAccounts(auth!.userId,[userId],changes,singleAccountRevision(userId,body.editRevision));
+        return NextResponse.json({success:true,message:'Cập nhật tài khoản thành công',user:result.user});
+      }
+    }catch(error){return accountMutationFailure(error);}
 
     if (userId === SUPER_ADMIN_CONFIG.id) {
       return NextResponse.json(
@@ -380,7 +397,7 @@ export async function PUT(req: NextRequest) {
     // 2. Update user info if provided
     let updatedUser = null;
     if (fullName || email !== undefined || phone || role) {
-      updatedUser = await authService.adminUpdateUser(userId, { fullName, email, phone, role });
+      updatedUser = await authService.adminUpdateUser(userId, { fullName:changes.fullName, email:changes.email??(changes.email===null?'':undefined), phone:changes.phone, role:changes.role });
     }
 
     return NextResponse.json({
