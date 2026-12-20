@@ -28,6 +28,7 @@ beforeEach(async () => {
   exam.settings = { ...DEFAULT_EXAM_SETTINGS, showResultAfterSubmit:'hidden' };
   exam.questions[0].explanation = 'SECRET_EXPLANATION';
   exam.questions[0].rawText = 'SECRET_RAW_ANSWER';
+  Object.assign(exam.questions[0].options[0],{internal:'SECRET_OPTION_METADATA'});
   await examService.saveExam(exam);
 });
 const take = async (auth?: string) => {
@@ -86,6 +87,9 @@ describe('Result publication and privacy', () => {
     const review = await (await getDetail(sub.id,student)).json();
     expect(review.submission.score).toBe(10);
     expect(review.exam.questions[0].correctAnswer).toBe('B');
+    expect(review.exam.questions[0].explanation).toBe('SECRET_EXPLANATION');
+    expect(JSON.stringify(review)).not.toContain('SECRET_RAW_ANSWER');
+    expect(JSON.stringify(review)).not.toContain('SECRET_OPTION_METADATA');
     expect(review.submission.studentPhone).toBeUndefined();
   });
 

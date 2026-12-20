@@ -1,3 +1,4 @@
+import {studentQuestion} from './studentPaper';
 import type { Exam, ExamSettings, Submission } from '@/types/exam';
 import { getAuthUser, isAdminOrOwner } from './authService';
 
@@ -39,6 +40,6 @@ export function studentReviewExam(exam: Exam | null, viewer: Viewer) {
   return {
     id: exam.id, title: exam.title, durationMinutes: exam.durationMinutes,
     totalQuestions: exam.totalQuestions,
-    questions: policy === 'score_and_answers' ? exam.questions : [],
+    questions: policy === 'score_and_answers' ? exam.questions.map(q=>studentQuestion(q,true)) : [],
   };
 }
