@@ -7,9 +7,9 @@ import { parseExamText } from '../parser/examParser';
 import { calculateScore, getExam as getLocalExam, saveExam as saveLocalExam, listExams as listLocalExams, getSubmissions as getLocalSubmissions, saveSubmission as saveLocalSubmission, deleteExam as deleteLocalExam } from '../storage/examStorage';
 import { prisma, isDatabaseConfigured } from './prisma';
 import { deleteEmptyExams, ExamHasSubmissions } from './examDeletion';
-import { createHash, randomUUID, randomBytes } from 'node:crypto';
+import { randomUUID, randomBytes } from 'node:crypto';
 import { Prisma } from '@prisma/client';
-import { checkSubmissionWindow } from './examAttempt';
+import { checkSubmissionWindow, submissionIdForAttempt } from './examAttempt';
 import { ExamEditConflict, ExamVersionChanged, examEditBlocked, examVersion, rowEditRevision } from './examVersion';
 
 export interface SubmitExamParams {
@@ -270,7 +270,7 @@ export class ExamService {
       throw new Error('PostgreSQL is required to submit an exam');
     }
     const submissionId = params.attemptId
-      ? 'sub-' + createHash('sha256').update(JSON.stringify([params.examId, params.userId ?? null, params.attemptId])).digest('hex')
+      ? submissionIdForAttempt(params.examId,params.userId??null,params.attemptId)
       : `sub-${randomUUID()}`;
     const checkAccess=(exam:Pick<Exam,'id'|'authorId'|'isPublic'|'settings'>)=>{
       if(!access||access.manager||(params.userId&&params.userId===exam.authorId))return;
@@ -328,6 +328,18 @@ export class ExamService {
       });
       return {...submission,userId:record.userId,submittedAt:record.submittedAt.toISOString(),user:record.user};
     },{isolationLevel:Prisma.TransactionIsolationLevel.ReadCommitted});
+  }
+
+  /** Read-only confirmation: do not load answers, regrade, or create anything. */
+  public async confirmSubmittedAttempt(examId:string,userId:string|null,attemptId:string):Promise<string|null> {
+    const id=submissionIdForAttempt(examId,userId,attemptId);
+    if(isDatabaseConfigured){
+      const record=await prisma.submission.findUnique({where:{id},select:{id:true,examId:true,userId:true}});
+      return record&&record.examId===examId&&record.userId===userId?record.id:null;
+    }
+    if(process.env.NODE_ENV==='production')throw new Error('PostgreSQL is required to confirm a submission');
+    const record=memorySubmissions.get(id);
+    return record&&record.examId===examId&&(record.userId??null)===userId?record.id:null;
   }
 
   public async getSubmission(id: string): Promise<Submission | null> {

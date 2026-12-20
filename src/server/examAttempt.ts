@@ -1,4 +1,4 @@
-import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
+import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import type { ExamSettings } from '../types/exam';
 
 const fallback = randomBytes(32);
@@ -43,6 +43,10 @@ export function issueAttempt(binding:AttemptBinding,settings:ExamSettings|undefi
   const deadline=Math.min(now+durationMinutes*60_000,boundary(settings?.endTime)??Infinity);
   return {attemptToken:now+'.'+deadline+'.'+sign(binding,now,deadline),deadline,serverNow:now};
 }
+export function submissionIdForAttempt(examId:string,userId:string|null,attemptId:string) {
+  return 'sub-'+createHash('sha256').update(JSON.stringify([examId,userId,attemptId])).digest('hex');
+}
+
 export function readAttemptToken(token:unknown,binding:AttemptBinding) {
   if(typeof token!=='string'||!/^\d{13}\.\d{13}\.[a-f0-9]{64}$/.test(token))return null;
   const [s,d,proof]=token.split('.');
