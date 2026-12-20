@@ -23,6 +23,13 @@ export function scheduleBlock(settings:ExamSettings|undefined,now:number): 'EXAM
   if(end!==undefined && now>end)return 'EXAM_ENDED';
   return null;
 }
+// Older clients omit this field. New clients declare the account/guest identity
+// they used for their draft so a stale browser session cannot silently rebind it.
+export function expectedAttemptIdentityMatches(expected: unknown, verified: string | null): boolean {
+  return expected === undefined || expected === verified;
+}
+export const attemptIdentityChanged = 'Phiên đăng nhập đã thay đổi. Hãy dùng lại đúng tài khoản hoặc chế độ khách ban đầu; bản nháp vẫn được giữ.';
+
 export type AttemptBinding = {examId:string;attemptId:string;userId:string|null;examVersion:string};
 function sign(binding:AttemptBinding,started:number,deadline:number) {
   const secret=process.env.EXAM_PIN_SECRET||process.env.DATABASE_URL||process.env.JWT_SECRET;
