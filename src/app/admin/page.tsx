@@ -3068,6 +3068,7 @@ export default function AdminDashboardPage() {
 
                   {analyticsData.invalidScoreCount>0 && <p role="status" className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">{analyticsData.invalidScoreCount} lượt có điểm/thang điểm không xác minh được, không tính vào phổ điểm.</p>}
                   {analyticsData.unreadableAnswerCount>0 && <p role="status" className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">{analyticsData.unreadableAnswerCount} lượt có dữ liệu câu trả lời không đọc được, không tính vào tỷ lệ đúng. Điểm đã ghi nhận không thay đổi.</p>}
+                  {analyticsData.incompatibleAnswerCount>0 && <p role="status" className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">{analyticsData.incompatibleAnswerCount} lượt có câu trả lời không khớp cấu trúc đề hiện tại, không tính vào tỷ lệ đúng. Điểm đã ghi nhận không thay đổi.</p>}
                   {/* Score Distribution Histogram */}
                   <div className="rounded-xl border border-gray-200 bg-white p-4 space-y-3">
                     <h4 className="text-xs font-bold uppercase tracking-wider text-gray-700 flex items-center justify-between">
