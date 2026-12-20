@@ -5,7 +5,7 @@ import {createManagedAccount} from '@/server/accountMutation';
 const enabled=mainPostgresTestEnabled(process.env);
 describe.skipIf(!enabled)('Managed account creation PostgreSQL',()=>{
  const actor=()=>prisma.user.create({data:{fullName:'Synthetic owner',phone:'qa-'+crypto.randomUUID(),passwordHash:'fake',role:'OWNER'}});
- const input=(role='ADMIN')=>({fullName:'Synthetic account',phone:'qa-'+crypto.randomUUID(),email:crypto.randomUUID()+'@example.test',password:'LocalFake-98765',role});
+ const input=(role='ADMIN')=>({fullName:'Synthetic account',phone:'qa-'+crypto.randomUUID().replaceAll('-','').slice(0,24),email:crypto.randomUUID()+'@example.test',password:'LocalFake-98765',role});
  for(const role of ['ADMIN','USER']){
   it('rejects creation of '+role+' after concurrent privilege loss',async()=>{
    const owner=await actor(),data=input(role);
