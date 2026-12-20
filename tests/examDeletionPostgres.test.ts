@@ -1,6 +1,7 @@
 import { mainPostgresTestEnabled } from '../qa/testDbGuard';
 import { describe, it, expect } from 'vitest';
 import { prisma } from '../src/server/prisma';
+import {ExamEditConflict,rowEditRevision} from '../src/server/examVersion';
 import { deleteEmptyExams, ExamHasSubmissions } from '../src/server/examDeletion';
 
 // Opt-in only against a fresh, disposable local PostgreSQL database.
@@ -9,6 +10,22 @@ const enabled = mainPostgresTestEnabled(process.env);
 
 describe.skipIf(!enabled)('PostgreSQL exam deletion concurrency (disposable localhost)', () => {
   const create = (id: string) => prisma.exam.create({data:{id,title:'Local deletion QA',questionsJson:'[]'}});
+  it('does not delete after a concurrent committed metadata/owner change',async()=>{
+    const id=crypto.randomUUID();
+    const owner=await prisma.user.create({data:{fullName:'QA New Owner',phone:'qa-delete-'+id,passwordHash:'fixture-only'}});
+    const row=await create(id),revision=rowEditRevision(row);
+    let entered!:()=>void,release!:()=>void;
+    const ready=new Promise<void>(r=>{entered=r});const hold=new Promise<void>(r=>{release=r});
+    const editor=prisma.$transaction(async tx=>{
+      await tx.exam.update({where:{id},data:{title:'Changed before locked delete',authorId:owner.id}});
+      entered();await hold;
+    });
+    await ready;
+    const removal=deleteEmptyExams([id],{id,revision}).then(()=>null,e=>e);
+    await new Promise(r=>setTimeout(r,150));release();await editor;
+    expect(await removal).toBeInstanceOf(ExamEditConflict);
+    expect(await prisma.exam.findUnique({where:{id}})).toMatchObject({title:'Changed before locked delete',authorId:owner.id});
+  });
   it('rejects a bulk delete atomically when one selected exam has a submission', async () => {
     const ids = [crypto.randomUUID(),crypto.randomUUID()];
     await Promise.all(ids.map(create));

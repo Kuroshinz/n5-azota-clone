@@ -1,3 +1,4 @@
+import {privateExamClone} from '@/server/examClone';
 import { studentPaper } from '@/server/studentPaper';
 import { authErrorResponse } from '@/server/authErrors';
 import { scheduleBlock } from '@/server/examAttempt';
@@ -151,7 +152,11 @@ export async function DELETE(
       );
     }
 
-    const success = await examService.deleteExam(id);
+    const confirmed=request.headers.get('x-exam-edit-revision');
+    if(confirmed!==null&&!validEditRevision(confirmed))return NextResponse.json({success:false,error:'Phiên bản xác nhận xóa đề không hợp lệ.'},{status:400});
+    checkEditRevision(confirmed??undefined,existing);
+    if(!existing.editRevision)throw new ExamEditConflict();
+    const success = await examService.deleteExam(id,existing.editRevision);
     if (!success) {
       return NextResponse.json({ success: false, error: 'Không thể xóa đề thi' }, { status: 400 });
     }
@@ -161,6 +166,7 @@ export async function DELETE(
     if (authFailure) return authFailure;
     if (error instanceof ExamHasSubmissions) return NextResponse.json({success:false,error:examDeletionBlocked}, {status:409});
     if (error instanceof ExamHasAssignments) return NextResponse.json({success:false,code:'EXAM_HAS_ASSIGNMENTS',error:examAssignmentDeletionBlocked}, {status:409});
+    if(error instanceof ExamEditConflict)return NextResponse.json({success:false,code:'EXAM_EDIT_CONFLICT',error:'Đề đã thay đổi kể từ lúc xác nhận. Tải lại danh sách và kiểm tra trước khi xóa.'},{status:409});
     return NextResponse.json({ success: false, error: 'Máy chủ chưa xác nhận xóa đề.' }, { status: 503 });
   }
 }
@@ -190,38 +196,18 @@ export async function POST(
       );
     }
 
-    let body: any = {};
-    try {
-      body = await request.json();
-    } catch {}
-
-    const newId = `exam_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
-    const clonedTitle = body.title ? body.title.trim() : `${existing.title} (Bản sao)`;
-
-    // Deep clone questions
-    const clonedQuestions = JSON.parse(JSON.stringify(existing.questions || []));
-
-    const clonedExam: any = {
-      ...JSON.parse(JSON.stringify(existing)),
-      id: newId,
-      title: clonedTitle,
-      authorId: currentUser.userId,
-      author: {
-        id: currentUser.userId,
-        fullName: currentUser.fullName,
-        phone: (currentUser as any).phone || undefined,
-      },
-      questions: clonedQuestions,
-      createdAt: new Date().toISOString(),
-      submissionCount: 0,
-      isPublic: existing.isPublic !== undefined ? existing.isPublic : true,
-    };
-
-    await examService.saveExam(clonedExam, {source:id, durable:true});
+    const body=request.body===null?{}:await request.json().catch(()=>null);
+    if(!body||typeof body!=='object'||Array.isArray(body)||
+      body.action!==undefined&&body.action!=='clone'||
+      body.title!==undefined&&(typeof body.title!=='string'||!body.title.trim()))
+      return NextResponse.json({success:false,error:'Dữ liệu nhân bản không hợp lệ.'},{status:400});
+    const clonedExam=privateExamClone(existing,currentUser.userId,body.title?.trim()||existing.title+' (Bản sao)');
+    await examService.saveExam(clonedExam,{source:id,sourceRevision:existing.editRevision,durable:true,createOnly:true});
     return NextResponse.json({ success: true, exam: clonedExam });
   } catch (error: any) {
     const authFailure = authErrorResponse(error);
     if (authFailure) return authFailure;
-    return NextResponse.json({ success: false, error: error.message }, { status: 500 });
+    if(error instanceof ExamEditConflict)return NextResponse.json({success:false,code:'EXAM_EDIT_CONFLICT',error:error.message},{status:409});
+    return NextResponse.json({success:false,error:'Chưa xác nhận được bản sao. Kiểm tra danh sách đề trước khi thử lại.'},{status:503});
   }
 }

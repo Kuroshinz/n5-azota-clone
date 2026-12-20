@@ -1,3 +1,7 @@
 # P0 — minimize published classroom review
 Classroom frozen review used to return complete source question JSON, including raw imported text and arbitrary nested author metadata. Use the same allowlist as ordinary paper start/published review, with key/explanation only after the student's own submitted attempt and frozen score_and_answers policy. Immutable sealed snapshot/grades remain unchanged; raw source metadata still retained for internal storage. Display explicit per-question raw credit and status using the shared evaluator (including partial and fractional scores) without rewriting total. QA only, no new schema or production DB access. Merged main d654e7f and retained class deletion dependency guards.
 Gate: class PostgreSQL assertions and desktop/mobile real UI review privacy + credit, existing lifecycle/regression. Full gate pending.
+
+Synced main f49a296; merge preserves both frozen classroom dependencies and confirmed deletion revision guard. Run two isolated gates: classroom DB plus standard core disposable PostgreSQL and full desktop/mobile regression suite. Schema remains QA-only; no deploy.
+
+Previous exact privacy QA 35fcea7 [50627649232](https://github.com/Kuroshinz/n5-azota-clone/actions/runs/50627649232) passed TypeScript, 362 standard Vitest + 32 opt-in classroom PostgreSQL, production build and 2 full lifecycle browser flows (1280x800 / 390x844). Current merge TypeScript passed locally; both remote gates pending.

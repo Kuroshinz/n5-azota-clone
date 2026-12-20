@@ -1,3 +1,4 @@
+import {privateExamClone} from '@/server/examClone';
 import {buildExamAnalytics} from '@/server/adminExamAnalytics';
 import { authErrorResponse } from '@/server/authErrors';
 import { ExamEditConflict, validEditRevision, checkEditRevision } from '@/server/examVersion';
@@ -121,7 +122,8 @@ export async function POST(req: NextRequest) {
     }
     if (!isDatabaseConfigured) return unavailable();
 
-    const body = await req.json();
+    const body = await req.json().catch(()=>null);
+    if(!body||typeof body!=='object'||Array.isArray(body))return NextResponse.json({success:false,error:'Dữ liệu thao tác không hợp lệ.'},{status:400});
     const { action, examId } = body;
 
     if (action === 'bulk_delete' || action === 'bulk_visibility') {
@@ -142,7 +144,7 @@ export async function POST(req: NextRequest) {
     }
 
     if (action === 'clone') {
-      if (!examId) {
+      if (typeof examId!=='string'||!examId.trim()) {
         return NextResponse.json({ success: false, error: 'Thiếu mã examId cần nhân bản' }, { status: 400 });
       }
 
@@ -152,17 +154,8 @@ export async function POST(req: NextRequest) {
         return NextResponse.json({ success: false, error: 'Không tìm thấy đề thi gốc' }, { status: 404 });
       }
 
-      const newId = 'exam-' + Date.now() + '-' + Math.random().toString(36).slice(2, 7);
-      const cloned = {
-        ...original,
-        id: newId,
-        title: '[Bản sao] ' + original.title,
-        isPublic: false, // Default private for admin review
-        createdAt: new Date().toISOString(),
-        authorId: original.authorId || auth?.userId || "admin",
-      };
-
-      await examService.saveExam(cloned, {source:examId, durable:true});
+      const cloned=privateExamClone(original,original.authorId||auth!.userId,'[Bản sao] '+original.title);
+      await examService.saveExam(cloned,{source:examId,sourceRevision:original.editRevision,durable:true,createOnly:true});
       return NextResponse.json({
         success: true,
         message: 'Đã nhân bản đề thi thành công',
@@ -176,6 +169,7 @@ export async function POST(req: NextRequest) {
     if (authFailure) return authFailure;
     if (err instanceof ExamHasSubmissions) return NextResponse.json({success:false,error:examDeletionBlocked}, {status:409});
     if (err instanceof ExamHasAssignments) return NextResponse.json({success:false,code:'EXAM_HAS_ASSIGNMENTS',error:examAssignmentDeletionBlocked}, {status:409});
+    if (err instanceof ExamEditConflict) return NextResponse.json({success:false,code:'EXAM_EDIT_CONFLICT',error:err.message},{status:409});
     return unavailable();
   }
 }
