@@ -2,7 +2,7 @@
 import { PrismaClient } from '@prisma/client';
 import { randomUUID } from 'node:crypto';
 import { classroomQaEnabled } from './guard';
-import { readStoredAnswers } from '../../src/server/submissionPayload';
+import { answersFitQuestions, readStoredAnswers } from '../../src/server/submissionPayload';
 import { examVersion } from '../../src/server/examVersion';
 import { calculateScore } from '../../src/storage/examStorage';
 import { validExamQuestionSet } from '../../src/utils/examReview';
@@ -67,7 +67,7 @@ export class ClassroomQA {
         AND t.submitted_at IS NOT NULL AND a.result_policy='score_and_answers'`;
     if(!row)throw new Error('ASSIGNMENT_REVIEW_DENIED');
     const stored=readStoredAnswers(JSON.stringify(row.answers));
-    if(stored.answersUnavailable||!validExamQuestionSet(row.questions))throw new Error('ASSIGNMENT_REVIEW_UNAVAILABLE');
+    if(stored.answersUnavailable||!validExamQuestionSet(row.questions)||!answersFitQuestions(row.questions,stored.answers))throw new Error('ASSIGNMENT_REVIEW_UNAVAILABLE');
     return {assignmentId:row.id,title:row.title,version:row.version,questions:row.questions,answers:stored.answers,
       score:row.score,totalScore:row.total_score,submittedAt:row.submitted_at};
   }
@@ -132,8 +132,9 @@ export class ClassroomQA {
       const version=examVersion({id:paper.id,questions}),id=randomUUID();
       await tx.$executeRaw`INSERT INTO qa_assignments (id,classroom_id,exam_id,title,version,questions,result_policy,duration_minutes,opens_at,closes_at)
         VALUES (${id},${classId},${paper.id},${paper.title},${version},${JSON.stringify(questions)}::jsonb,${policy},${paper.durationMinutes},${opens},${closes})`;
-      await tx.$executeRaw`INSERT INTO qa_assignment_roster (assignment_id,user_id)
+      const rosterSize=await tx.$executeRaw`INSERT INTO qa_assignment_roster (assignment_id,user_id)
         SELECT ${id},user_id FROM qa_class_members WHERE classroom_id=${classId} AND active=true`;
+      if(!rosterSize)throw new Error('EMPTY_ASSIGNMENT_ROSTER');
       await tx.$executeRaw`INSERT INTO qa_assignment_roster_seals(assignment_id) VALUES(${id})`;
       return id;
     });
@@ -262,6 +263,7 @@ export class ClassroomQA {
       const [extension]=await tx.$queryRaw<{deadline:Date}[]>`SELECT deadline FROM qa_attempt_extensions WHERE attempt_id=${attemptId}`;
       if(now>(extension?.deadline??attempt.deadline))throw new Error('ASSIGNMENT_EXPIRED');
       const exam:Exam={id:assignment.exam_id,title:assignment.title,durationMinutes:assignment.duration_minutes,totalQuestions:assignment.questions.length,questions:assignment.questions,createdAt:assignment.opens_at.toISOString()};
+      if(!answersFitQuestions(assignment.questions,answers))throw new Error('INVALID_ASSIGNMENT_ANSWERS');
       const {score,totalScore}=calculateScore(exam,answers);
       await tx.$executeRaw`UPDATE qa_assignment_attempts SET submitted_at=${now},answers=${JSON.stringify(answers)}::jsonb,score=${score},total_score=${totalScore} WHERE id=${attempt.id}`;
       return visible(score,totalScore);

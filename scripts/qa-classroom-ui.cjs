@@ -107,6 +107,20 @@ assert.equal(dbUrl.search,'');assert.equal(dbUrl.hash,'');
    await sibling.getByRole('radio',{name:'A. Chọn A'}).check();await sibling.close();
    await s.reload();await s.getByRole('button',{name:'Tiếp tục làm bài'}).click();
    await s.getByRole('radio',{name:'A. Chọn A'}).waitFor();assert.ok(await s.getByRole('radio',{name:'A. Chọn A'}).isChecked());
+   const invalidOnce=async route=>{
+    if(route.request().method()==='POST'&&route.request().postDataJSON().action==='submit'){
+     const body=route.request().postDataJSON();return route.continue({postData:JSON.stringify({...body,answers:{...body.answers,999:'A'}})});
+    }
+    return route.continue();
+   };
+   await s.route('**/api/qa/classroom',invalidOnce);
+   pending=wait(s,'submit');await s.getByRole('button',{name:'Nộp bài giao'}).click();
+   r=await pending;assert.equal(r.status(),400);assert.equal((await r.json()).code,'INVALID_ASSIGNMENT_ANSWERS');
+   await s.getByRole('button',{name:'Nộp bài giao'}).waitFor();
+   assert.ok(await s.getByRole('radio',{name:'A. Chọn A'}).isChecked());
+   assert.ok(await s.getByRole('radio',{name:'B. Chọn B'}).isEnabled());
+   assert.deepEqual(await s.evaluate(key=>JSON.parse(localStorage.getItem(key)).answers,savedFixture.key),{1:'A'});
+   await s.unroute('**/api/qa/classroom',invalidOnce);
    const failOnce=async route=>{
     if(route.request().method()==='POST'&&route.request().postDataJSON().action==='submit')return route.fulfill({status:503,json:{success:false,error:'QA lost response'}});
     return route.continue();

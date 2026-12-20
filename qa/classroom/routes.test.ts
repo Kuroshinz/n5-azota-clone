@@ -49,6 +49,11 @@ describe.skipIf(!enabled)('Classroom API permissions (disposable localhost only)
     expect((await post(teacher.token,{action:'enroll',classId,phone:student.user.phone})).status).toBe(200);
     const schedule={opensAt:new Date(Date.now()-60000).toISOString(),closesAt:new Date(Date.now()+600000).toISOString()};
     expect((await post(outsider.token,{action:'assign',classId,examId:exam.id,...schedule})).status).toBe(403);
+    const empty=await (await post(teacher.token,{action:'create_class',name:'QA empty class'})).json();
+    const refused=await post(teacher.token,{action:'assign',classId:empty.id,examId:exam.id,...schedule});
+    expect(refused.status).toBe(409);expect((await refused.json()).code).toBe('EMPTY_ASSIGNMENT_ROSTER');
+    const [counter]=await db.$queryRaw<{count:bigint}[]>`SELECT count(*) FROM qa_assignments WHERE classroom_id=${empty.id}`;
+    expect(counter.count).toBe(0n);
     const assign=await post(teacher.token,{action:'assign',classId,examId:exam.id,...schedule});expect(assign.status).toBe(200);
     const {id:assignmentId}=await assign.json();
     expect((await (await get(outsider.token)).json()).assigned).toEqual([]);
@@ -65,10 +70,17 @@ describe.skipIf(!enabled)('Classroom API permissions (disposable localhost only)
     expect(resumed.attempt.id).toBe(attempt.id);expect(resumed.attempt.deadline).toBe(attempt.deadline);
     expect((await post(outsider.token,{action:'submit',attemptId:attempt.id,answers:{1:'A'}})).status).toBe(403);
     expect((await post(student.token,{action:'submit',attemptId:attempt.id,answers:{1:[1]}})).status).toBe(400);
+    for(const answers of [{999:'A'},{1:'D'},{1:{a:true}}]){
+      const bad=await post(student.token,{action:'submit',attemptId:attempt.id,answers});
+      expect(bad.status).toBe(400);expect((await bad.json()).code).toBe('INVALID_ASSIGNMENT_ANSWERS');
+    }
+    const [ungraded]=await db.$queryRaw<{score:number|null;submitted_at:Date|null}[]>`SELECT score,submitted_at FROM qa_assignment_attempts WHERE id=${attempt.id}`;
+    expect(ungraded).toEqual({score:null,submitted_at:null});
     const first=await (await post(student.token,{action:'submit',attemptId:attempt.id,answers:{1:'A'}})).json();
     expect(first.result).toEqual({score:10,totalScore:10});
     const retry=await (await post(student.token,{action:'submit',attemptId:attempt.id,answers:{1:'B'}})).json();
     expect(retry.result).toEqual(first.result);
+    const malformedRetry=await (await post(student.token,{action:'submit',attemptId:attempt.id,answers:{999:'A'}})).json();expect(malformedRetry.result).toEqual(first.result);
     const own=(await (await get(teacher.token)).json()).owned[0];
     expect(own.submitted_count).toBe(1);expect(own.assigned_count).toBe(1);
     expect((await (await get(student.token)).json()).assigned[0].score).toBe(10);

@@ -24,6 +24,8 @@ const failure=(error:unknown)=>{
     EXAM_ACCESS_DENIED:[403,'Bạn không sở hữu đề này.'],
     ASSIGNMENT_ACCESS_DENIED:[403,'Bạn không được giao bài hoặc lượt thi này.'],
     CLASS_OR_STUDENT_NOT_FOUND:[404,'Không tìm thấy lớp hoặc tài khoản học sinh.'],
+    EMPTY_ASSIGNMENT_ROSTER:[409,'Lớp chưa có học sinh đang hoạt động. Hãy thêm học sinh trước khi giao đề.'],
+    INVALID_ASSIGNMENT_ANSWERS:[400,'Câu trả lời không khớp phiên bản đề đã giao; chưa lưu điểm. Bản nháp vẫn được giữ.'],
     INVALID_EXAM:[409,'Đề nguồn chưa hợp lệ. Hãy kiểm tra câu hỏi và đáp án.'],
     ASSIGNMENT_REVIEW_DENIED:[403,'Bạn chưa nộp bài này hoặc đề không cho xem đáp án.'],
     ASSIGNMENT_REVIEW_UNAVAILABLE:[503,'Chưa thể xác minh dữ liệu bài đã nộp; điểm lưu vẫn được giữ.'],

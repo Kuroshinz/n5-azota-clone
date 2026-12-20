@@ -151,7 +151,7 @@ export default function ClassroomWorkspace(){
       // These explicit server decisions occur only when no grade was stored.
       // A later approved extension may allow answering again. Unknown failures
       // remain frozen so retry never modifies an already accepted submission.
-      if(['ASSIGNMENT_EXPIRED','ASSIGNMENT_CANCELLED','ASSIGNMENT_REVOKED'].includes(body.code)){
+      if(['ASSIGNMENT_EXPIRED','ASSIGNMENT_CANCELLED','ASSIGNMENT_REVOKED','INVALID_ASSIGNMENT_ANSWERS'].includes(body.code)){
         current.pending=false;setPendingSubmission(false);writeDraft(answers,false);
       }
     });
