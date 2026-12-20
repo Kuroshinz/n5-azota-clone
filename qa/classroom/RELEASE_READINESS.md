@@ -30,3 +30,5 @@ Baseline: `2a581bd` (main `d034a7e`). The disposable-local gate for roster seal,
 
 ## Sync 21/12/2026
 Previous classroom branch 3ddd818: 33 classroom PostgreSQL + desktop/mobile, core 24 PostgreSQL + 60 browser flows, gates 50666497846/50666497934 green. This sync includes verified account creation and current exam actor authority; retains class dependency checks and adds both core regressions. Re-run both disposable-only gates before calling the combined QA branch green. Migration and activation remain unapproved; never deploy this branch to main.
+
+Follow-up sync: main 8792220 (analytics snapshot QA d3b17ea passed 408 unit, 32 PG and 64 localhost browser flows; Vercel success, public login accessible). This main change requires another combined classroom gate. Prior sync 33aae70 runs 50691424729/50691424811 started; check their outcomes independently. Current branch remains QA-only, no production schema or activation.

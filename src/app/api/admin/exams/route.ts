@@ -3,6 +3,7 @@ import {updateExamVisibility,InvalidExamPublication} from '@/server/examVisibili
 import {examPublicationError} from '@/utils/examPublication';
 import {privateExamClone} from '@/server/examClone';
 import {buildExamAnalytics} from '@/server/adminExamAnalytics';
+import {readExamAnalyticsSnapshot} from '@/server/adminExamAnalyticsSnapshot';
 import { authErrorResponse } from '@/server/authErrors';
 import { ExamEditConflict, validEditRevision, checkEditRevision, rowEditRevision } from '@/server/examVersion';
 import { examCode, normalizeExamCode } from '@/utils/examCode';
@@ -38,20 +39,18 @@ export async function GET(req: NextRequest) {
     const isAnalytics = searchParams.get('analytics') === 'true';
 
     if (examDetailId) {
+      if (isAnalytics) {
+        const snapshot=await readExamAnalyticsSnapshot(examDetailId);
+        if(!snapshot)return NextResponse.json({success:false,error:'Đề thi không tồn tại'},{status:404});
+        const {exam,submissions}=snapshot;
+        return NextResponse.json({
+          success:true,exam,analytics:buildExamAnalytics(exam.questions,submissions),
+        },{headers:{'Cache-Control':'private, no-store'}});
+      }
       const { examService } = await import('@/server/examService');
       const exam = await examService.getExam(examDetailId);
       if (!exam) {
         return NextResponse.json({ success: false, error: 'Đề thi không tồn tại' }, { status: 404 });
-      }
-
-      if (isAnalytics) {
-        const subs=await prisma.submission.findMany({
-          where:{examId:examDetailId},
-          select:{score:true,totalScore:true,answersJson:true},
-        });
-        return NextResponse.json({
-          success:true,exam,analytics:buildExamAnalytics(exam.questions,subs),
-        },{headers:{'Cache-Control':'private, no-store'}});
       }
 
       return NextResponse.json({ success: true, exam });

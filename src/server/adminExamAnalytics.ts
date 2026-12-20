@@ -1,6 +1,6 @@
 import type {Exam, Question} from '../types/exam';
 import {calculateScore} from '../storage/examStorage';
-import {readStoredAnswers} from './submissionPayload';
+import {readStoredAnswers,answersFitQuestions} from './submissionPayload';
 
 interface StoredAnalyticsRow {score:number;totalScore:number;answersJson:string}
 const rounded=(value:number)=>Number(value.toFixed(2));
@@ -8,7 +8,8 @@ const rounded=(value:number)=>Number(value.toFixed(2));
 /** Analyze stored grades without regrading or treating missing answer data as a wrong answer. */
 export function buildExamAnalytics(questions:Question[],rows:StoredAnalyticsRow[]){
   const scores:number[]=[];
-  const answerMaps=rows.map(row=>readStoredAnswers(row.answersJson)).filter(row=>!row.answersUnavailable);
+  const readable=rows.map(row=>readStoredAnswers(row.answersJson)).filter(row=>!row.answersUnavailable);
+  const answerMaps=readable.filter(row=>answersFitQuestions(questions,row.answers,false));
   for(const row of rows){
     if(Number.isFinite(row.score)&&Number.isFinite(row.totalScore)&&row.totalScore>0&&row.score>=0&&row.score<=row.totalScore){
       scores.push(row.score/row.totalScore*10);
@@ -31,7 +32,7 @@ export function buildExamAnalytics(questions:Question[],rows:StoredAnalyticsRow[
       wrongCount:answerMaps.length-correctCount,accuracy,isDifficult:answerMaps.length>=2&&accuracy!==null&&accuracy<50};
   });
   return {totalSubmissions:rows.length,scoreSampleCount:scores.length,answersSampleCount:answerMaps.length,
-    unreadableAnswerCount:rows.length-answerMaps.length,invalidScoreCount:rows.length-scores.length,
+    unreadableAnswerCount:rows.length-readable.length,incompatibleAnswerCount:readable.length-answerMaps.length,invalidScoreCount:rows.length-scores.length,
     averageScore:scores.length?rounded(sum/scores.length):null,
     highestScore:scores.length?rounded(highest):null,lowestScore:scores.length?rounded(lowest):null,
     scoreDistribution,questionStats};

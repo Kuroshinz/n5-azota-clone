@@ -13,9 +13,9 @@ export const validAnswerMap=(value:unknown,limit=true):value is Record<number,St
 };
 /** Validate the answer IDs and value types against the exact paper being graded.
  * Blank/partial submissions remain legitimate; normalized choice keys match grading.
- * Never use this to reinterpret historical grades. */
-export function answersFitQuestions(questions:Question[],answers:Record<number,StudentAnswerValue>):boolean {
-  if(!validAnswerMap(answers))return false;
+ * Historical analytics may opt out of current submission size limits, without regrading. */
+export function answersFitQuestions(questions:Question[],answers:Record<number,StudentAnswerValue>,limit=true):boolean {
+  if(!validAnswerMap(answers,limit))return false;
   const byId=new Map(questions.map(q=>[q.id,q]));
   if(byId.size!==questions.length)return false;
   return Object.entries(answers).every(([key,value])=>{
