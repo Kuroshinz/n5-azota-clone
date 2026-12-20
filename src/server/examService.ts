@@ -1,4 +1,4 @@
-import { readStoredAnswers } from './submissionPayload';
+import { readStoredAnswers, answersFitQuestions, InvalidAnswersForExam } from './submissionPayload';
 import { normalizeProctoringReport, readProctoringReport } from './proctoringPayload';
 import { protect, visibleSettings, migratePin, storeLocalPin, permitsStoredPin, ExamAccessChanged } from './examPin';
 import { Exam, OptionKey, StudentAnswerValue, Submission, DEFAULT_EXAM_SETTINGS, ExamSettings } from '../types/exam';
@@ -280,6 +280,7 @@ export class ExamService {
       const binding=params.attemptId&&params.examVersion?{examId:exam.id,attemptId:params.attemptId,userId:params.userId??null,examVersion:params.examVersion}:undefined;
       checkSubmissionWindow(exam.settings,receivedAt,binding,params.attemptToken);
       if (params.examVersion !== undefined && params.examVersion !== examVersion(exam)) throw new ExamVersionChanged();
+      if(!answersFitQuestions(exam.questions,params.answers||{}))throw new InvalidAnswersForExam();
       const { score, totalScore } = calculateScore(exam as Exam, params.answers || {});
       return {
         id:submissionId, examId:params.examId, userId:params.userId ?? null,
