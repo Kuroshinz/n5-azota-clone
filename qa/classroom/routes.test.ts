@@ -208,6 +208,31 @@ describe.skipIf(!enabled)('Classroom API permissions (disposable localhost only)
     expect(own.submitted_count).toBe(1);expect(own.assigned_count).toBe(1);
     expect((await (await get(student.token)).json()).assigned[0].score).toBe(10);
   });
+  it('rejects invalid historical assignment score without writing a grade or changing the immutable snapshot',async()=>{
+    const [teacher,student]=await Promise.all([account(),account()]);
+    const invalid=[{id:1,type:'multiple_choice',rawText:'QA',content:'Invalid historical QA?',score:0.001,options:[{key:'A',content:'A'},{key:'B',content:'B'}],correctAnswer:'A'}];
+    const paper=await db.exam.create({data:{id:crypto.randomUUID(),title:'QA score',authorId:teacher.user.id,questionsJson:JSON.stringify(invalid),totalQuestions:1,durationMinutes:10}});
+    const {id:classId}=await (await post(teacher.token,{action:'create_class',name:'QA score class'})).json();
+    await enroll(teacher,student,classId);
+    const opens=new Date(Date.now()-60000),closes=new Date(Date.now()+600000);
+    const denied=await post(teacher.token,{action:'assign',classId,examId:paper.id,opensAt:opens.toISOString(),closesAt:closes.toISOString()});
+    expect(denied.status).toBe(409);expect((await denied.json()).code).toBe('INVALID_EXAM');
+    const assignmentId=crypto.randomUUID();
+    // Emulate a historical frozen assignment produced before score validation.
+    await db.$transaction(async tx=>{
+      await tx.$executeRaw`INSERT INTO qa_assignments (id,classroom_id,exam_id,title,version,questions,result_policy,duration_minutes,opens_at,closes_at)
+        VALUES (${assignmentId},${classId},${paper.id},'QA historical',${'a'.repeat(64)},${JSON.stringify(invalid)}::jsonb,'hidden',10,${opens},${closes})`;
+      await tx.$executeRaw`INSERT INTO qa_assignment_roster (assignment_id,user_id) VALUES (${assignmentId},${student.user.id})`;
+      await tx.$executeRaw`INSERT INTO qa_assignment_roster_seals(assignment_id) VALUES(${assignmentId})`;
+    });
+    const start=await post(student.token,{action:'start',assignmentId});expect(start.status).toBe(200);
+    const {attempt}=await start.json();
+    const result=await post(student.token,{action:'submit',attemptId:attempt.id,answers:{1:'A'}});
+    expect(result.status).toBe(409);expect((await result.json()).code).toBe('INVALID_ASSIGNMENT_SCORE');
+    const [row]=await db.$queryRaw<{score:number|null;submitted_at:Date|null;answers:unknown}[]>`SELECT score,submitted_at,answers FROM qa_assignment_attempts WHERE id=${attempt.id}`;
+    expect(row.score).toBeNull();expect(row.submitted_at).toBeNull();expect(row.answers).toBeNull();
+    const reread=await post(student.token,{action:'start',assignmentId});expect(reread.status).toBe(200);expect((await reread.json()).attempt.id).toBe(attempt.id);
+  });
   it('shows only the learner’s own submitted snapshot when frozen policy permits answer review',async()=>{
     const [teacher,student,sibling,outsider]=await Promise.all([account(),account(),account(),account()]);
     const question={id:1,type:'multiple_choice',rawText:'QA',content:'Review?',score:10,options:[{key:'A',content:'A'},{key:'B',content:'B'}],correctAnswer:'A',explanation:'Frozen explanation'};

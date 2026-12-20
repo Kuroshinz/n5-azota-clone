@@ -1,5 +1,6 @@
 import { NextRequest,NextResponse } from 'next/server';
 import { getAuthUser } from '@/server/authService';
+import { InvalidExamScore } from '@/server/submissionScore';
 import { authErrorResponse } from '@/server/authErrors';
 import { classroomQaEnabled } from '../../../../../qa/classroom/guard';
 import { ClassroomQA } from '../../../../../qa/classroom/service';
@@ -19,7 +20,7 @@ const answerSet=(v:unknown):v is Record<number,StudentAnswerValue>=>{
 };
 const failure=(error:unknown)=>{
   const auth=authErrorResponse(error);if(auth)return auth;
-  const code=error instanceof Error?error.message:'';
+  const code=error instanceof InvalidExamScore?'INVALID_ASSIGNMENT_SCORE':error instanceof Error?error.message:'';
   const known:Record<string,[number,string]>={
     CLASS_ACCESS_DENIED:[403,'Bạn không quản lý lớp này.'],
     EXAM_ACCESS_DENIED:[403,'Bạn không sở hữu đề này.'],
@@ -30,6 +31,7 @@ const failure=(error:unknown)=>{
     CLASS_JOIN_CODE_CHANGED:[409,'Mã tham gia đã đổi ở phiên khác. Hãy kiểm tra mã mới trước khi thực hiện lại.'],
     CLASS_JOIN_LIMIT:[429,'Đã đạt giới hạn yêu cầu tham gia. Hãy thử lại sau.'],
     EMPTY_ASSIGNMENT_ROSTER:[409,'Lớp chưa có học sinh đang hoạt động. Hãy thêm học sinh trước khi giao đề.'],
+    INVALID_ASSIGNMENT_SCORE:[409,'Cấu hình điểm của bài giao không hợp lệ. Chưa ghi điểm; hãy tải bản nháp và liên hệ giáo viên.'],
     INVALID_ASSIGNMENT_ANSWERS:[400,'Câu trả lời không khớp phiên bản đề đã giao; chưa lưu điểm. Bản nháp vẫn được giữ.'],
     INVALID_CLASSROOM_SETTINGS:[409,'Cấu hình đề nguồn không hợp lệ hoặc có tùy chọn chưa hỗ trợ. Hãy kiểm tra cấu hình trước khi giao.'],
     CLASSROOM_PROCTORING_UNSUPPORTED:[409,'Bài giao lớp chưa hỗ trợ giám sát thi. Hãy chọn đề không bật giám sát.'],

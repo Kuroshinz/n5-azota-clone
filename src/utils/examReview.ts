@@ -1,3 +1,4 @@
+import { representableScoreTotal } from './scoreWeights';
 import type { Question } from '../types/exam';
 
 export function reviewExamQuestions(questions: Question[]) {
@@ -40,6 +41,10 @@ export function reviewExamQuestions(questions: Question[]) {
     }
     return messages;
   });
+
+  if (questions.length && questions.every(q=>Number.isFinite(q.score)&&q.score>0) && !representableScoreTotal(questions)) {
+    issues[0].push('Tổng điểm đề không thể biểu diễn an toàn với 2 chữ số thập phân. Hãy điều chỉnh điểm.');
+  }
 
   return {
     issues,

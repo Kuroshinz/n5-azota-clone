@@ -5,7 +5,7 @@ import { classroomQaEnabled } from './guard';
 import { classroomAssignmentContract } from './assignmentContract';
 import { answersFitQuestions, readStoredAnswers } from '../../src/server/submissionPayload';
 import { examVersion } from '../../src/server/examVersion';
-import { calculateScore } from '../../src/storage/examStorage';
+import { calculateSubmissionScore } from '../../src/server/submissionScore';
 import { validExamQuestionSet } from '../../src/utils/examReview';
 import type { Exam, Question, StudentAnswerValue } from '../../src/types/exam';
 
@@ -333,7 +333,7 @@ export class ClassroomQA {
       if(now>(extension?.deadline??attempt.deadline))throw new Error('ASSIGNMENT_EXPIRED');
       const exam:Exam={id:assignment.exam_id,title:assignment.title,durationMinutes:assignment.duration_minutes,totalQuestions:assignment.questions.length,questions:assignment.questions,createdAt:assignment.opens_at.toISOString()};
       if(!answersFitQuestions(assignment.questions,answers))throw new Error('INVALID_ASSIGNMENT_ANSWERS');
-      const {score,totalScore}=calculateScore(exam,answers);
+      const {score,totalScore}=calculateSubmissionScore(exam,answers);
       await tx.$executeRaw`UPDATE qa_assignment_attempts SET submitted_at=${now},answers=${JSON.stringify(answers)}::jsonb,score=${score},total_score=${totalScore} WHERE id=${attempt.id}`;
       return visible(score,totalScore,false);
     });
