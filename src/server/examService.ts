@@ -263,12 +263,13 @@ export class ExamService {
     }));
   }
 
-  public async deleteExam(id: string): Promise<boolean> {
+  public async deleteExam(id: string,expectedRevision?:string): Promise<boolean> {
     if (isDatabaseConfigured) {
-      const count = await deleteEmptyExams([id]);
+      const count = await deleteEmptyExams([id],expectedRevision?{id,revision:expectedRevision}:undefined);
       if (!count) return false;
     } else {
       if (process.env.NODE_ENV === 'production') throw new Error('PostgreSQL is required to delete an exam');
+      if(expectedRevision!==undefined&&getLocalExam(id)?.editRevision!==expectedRevision)throw new ExamEditConflict();
       if (getLocalSubmissions(id).length || [...memorySubmissions.values()].some(s => s.examId === id)) {
         throw new ExamHasSubmissions();
       }
