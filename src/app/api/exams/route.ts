@@ -1,3 +1,4 @@
+import {examPublicationError} from '@/utils/examPublication';
 import { authErrorResponse } from '@/server/authErrors';
 import { ExamEditConflict, validEditRevision } from '@/server/examVersion';
 import { examSettingsError, mergeExamSettings } from '@/utils/examSettings';
@@ -126,6 +127,9 @@ export async function POST(request: NextRequest) {
         isPublic:targetExam.isPublic??existing?.isPublic??true,
         settings:mergedSettings,
       };
+      if(existing?.isPublic===false&&exam.isPublic===true){
+        const issue=examPublicationError(exam);if(issue)return NextResponse.json({success:false,error:issue},{status:400});
+      }
       await examService.saveExam(exam,{durable:true,expected:existing??undefined,createOnly:!existing});
       return NextResponse.json({ success: true, exam });
     }

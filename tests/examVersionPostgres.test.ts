@@ -1,9 +1,10 @@
+import {updateExamVisibility,InvalidExamPublication} from '@/server/examVisibility';
 import { mainPostgresTestEnabled } from '../qa/testDbGuard';
 import { describe, it, expect } from 'vitest';
 import { prisma } from '../src/server/prisma';
 import { InvalidExamScore } from '../src/server/submissionScore';
 import { examService } from '../src/server/examService';
-import { examVersion, ExamEditConflict, ExamVersionChanged } from '../src/server/examVersion';
+import { examVersion, ExamEditConflict, ExamVersionChanged, rowEditRevision } from '../src/server/examVersion';
 import { ExamScheduleConflict } from '../src/server/examAttempt';
 import { type Exam } from '../src/types/exam';
 
@@ -18,6 +19,25 @@ const changed = (exam:Exam):Exam => ({...exam,questions:[{...exam.questions[0],c
 const params = (exam:Exam,attemptId=crypto.randomUUID()) => ({examId:exam.id,examVersion:examVersion(exam),attemptId,answers:{1:'A'},studentName:'QA',proctoringReport:{outScreenCount:0,fullscreenExitCount:0,totalOutDurationSeconds:0,events:[]}});
 
 describe.skipIf(!enabled)('PostgreSQL exam version concurrency (disposable localhost)',() => {
+  it('serializes confirmed bulk publication against concurrent paper revisions',async()=>{
+    const ids=(await Promise.all([create(),create()])).map(e=>e.id).sort();
+    await prisma.exam.updateMany({where:{id:{in:ids}},data:{isPublic:false}});
+    const snapshots=await prisma.exam.findMany({where:{id:{in:ids}}});
+    const revisions=snapshots.map(r=>({id:r.id,revision:rowEditRevision(r)}));
+    let entered!:()=>void,release!:()=>void;
+    const ready=new Promise<void>(r=>{entered=r});const hold=new Promise<void>(r=>{release=r});
+    const editing=prisma.$transaction(async tx=>{
+      await tx.exam.update({where:{id:ids[1]},data:{questionsJson:'[]',totalQuestions:0}});
+      entered();await hold;
+    });
+    await ready;
+    const stale=updateExamVisibility(ids,true,revisions).then(()=>null,e=>e);
+    await delay(150);release();await editing;
+    expect(await stale).toBeInstanceOf(ExamEditConflict);
+    const after=await prisma.exam.findMany({where:{id:{in:ids}}});
+    await expect(updateExamVisibility(ids,true,after.map(r=>({id:r.id,revision:rowEditRevision(r)})))).rejects.toBeInstanceOf(InvalidExamPublication);
+    expect(await prisma.exam.count({where:{id:{in:ids},isPublic:true}})).toBe(0);
+  });
   it('refuses a clone whose source revision changes while waiting for the source lock',async()=>{
     const exam=await create(),source=(await examService.getExam(exam.id))!;
     const draft={...source,id:crypto.randomUUID(),title:'QA private copy',isPublic:false};
