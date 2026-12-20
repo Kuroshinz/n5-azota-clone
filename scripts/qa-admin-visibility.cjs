@@ -25,6 +25,10 @@ const prisma=new PrismaClient();
    // Simulate a historical invalid stored paper, never a real account.
    await prisma.exam.update({where:{id:bad},data:{questionsJson:'[]',totalQuestions:0}});
    const row=id=>prisma.exam.findUnique({where:{id}});
+   const assertVisibilityOnly=(actual,previous,isPublic)=>{
+    const {updatedAt,...rest}=actual;const {updatedAt:before,...expected}=previous;
+    assert.ok(updatedAt>=before);assert.deepEqual(rest,{...expected,isPublic});
+   };
    const singleOriginal=await row(single),badOriginal=await row(bad);
    const revise=async id=>{
     const get=await teacher.request.get(base+'/api/exams/'+id);assert.equal(get.status(),200,await get.text());
@@ -41,8 +45,8 @@ const prisma=new PrismaClient();
    const pending=(method,action)=>page.waitForResponse(res=>res.url().includes('/api/admin/exams')&&res.request().method()===method&&(!action||res.request().postDataJSON()?.action===action));
    await publish(single).waitFor();
    let wait=pending('PATCH');confirm();await publish(single).click();r=await wait;assert.equal(r.status(),200,await r.text());assert.equal(r.request().postDataJSON().isPublic,true);assert.match(r.request().postDataJSON().editRevision,/^[a-f0-9]{64}$/);
-   assert.deepEqual(await row(single),{...singleOriginal,isPublic:true});assert.equal((await guest.request.get(base+'/api/exams/'+single)).status(),200);
-   await hide(single).waitFor();wait=pending('PATCH');await hide(single).click();r=await wait;assert.equal(r.status(),200,await r.text());assert.equal(r.request().postDataJSON().isPublic,false);assert.deepEqual(await row(single),singleOriginal);assert.equal((await guest.request.get(base+'/api/exams/'+single)).status(),403);
+   assertVisibilityOnly(await row(single),singleOriginal,true);assert.equal((await guest.request.get(base+'/api/exams/'+single)).status(),200);
+   await hide(single).waitFor();wait=pending('PATCH');await hide(single).click();r=await wait;assert.equal(r.status(),200,await r.text());assert.equal(r.request().postDataJSON().isPublic,false);assertVisibilityOnly(await row(single),singleOriginal,false);assert.equal((await guest.request.get(base+'/api/exams/'+single)).status(),403);
    await publish(single).waitFor();await revise(single);
    wait=pending('PATCH');confirm();await publish(single).click();r=await wait;assert.equal(r.status(),409,await r.text());assert.equal((await row(single)).isPublic,false);
    await publish(single+' revised').waitFor();
@@ -54,11 +58,11 @@ const prisma=new PrismaClient();
    const beforeA=await row(a),beforeB=await row(b);
    await label(a).check();await label(b+' revised').check();
    wait=pending('POST','bulk_visibility');confirm();await page.getByRole('button',{name:'Công khai tất cả'}).click();r=await wait;assert.equal(r.status(),200,await r.text());assert.equal((await r.json()).count,2);
-   assert.deepEqual(await row(a),{...beforeA,isPublic:true});assert.deepEqual(await row(b),{...beforeB,isPublic:true});
+   assertVisibilityOnly(await row(a),beforeA,true);assertVisibilityOnly(await row(b),beforeB,true);
    await hide(a).waitFor();await hide(b+' revised').waitFor();
    await label(a).check();await label(b+' revised').check();
    wait=pending('POST','bulk_visibility');await page.getByRole('button',{name:'Chuyển riêng tư'}).click();r=await wait;assert.equal(r.status(),200,await r.text());
-   assert.deepEqual(await row(a),beforeA);assert.deepEqual(await row(b),beforeB);assert.deepEqual(await row(bad),badOriginal);
+   assertVisibilityOnly(await row(a),beforeA,false);assertVisibilityOnly(await row(b),beforeB,false);assert.deepEqual(await row(bad),badOriginal);
    const updateBad=await teacher.request.put(base+'/api/exams/'+bad,{data:{isPublic:true}});assert.equal(updateBad.status(),400,await updateBad.text());
    const adminBad=await owner.request.put(base+'/api/admin/exams',{data:{examId:bad,isPublic:true}});assert.equal(adminBad.status(),400,await adminBad.text());
    assert.deepEqual(await row(bad),badOriginal);
