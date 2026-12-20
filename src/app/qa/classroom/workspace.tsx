@@ -2,6 +2,7 @@
 import {classroomGradeCsv,gradeStatusLabel,type GradeStatus} from '../../../../qa/classroom/gradeExport';
 import {inspectClassroomDraft,parseClassroomDraft,writeClassroomDraft,removeClassroomDraft} from '../../../../qa/classroom/draft';
 import { useEffect,useRef,useState } from 'react';
+import { MathView } from '@/components/MathView';
 import { QuestionCard } from '@/components/QuestionCard';
 import { Navbar } from '@/components/Navbar';
 import { fromLocalDateTime,toLocalDateTime } from '@/utils/examSettings';
@@ -215,14 +216,14 @@ export default function ClassroomWorkspace(){
           {draftFailed&&<p role="alert" className="text-sm text-amber-800">Không lưu được bản nháp trên thiết bị. Hãy tải bản nháp.</p>}
           {attempt.questions.map((q,index)=><fieldset disabled={protectedDraft||identityChanged||pendingSubmission||busy||remaining===0||activeCancelled||activeExpired||activeRevoked} key={q.id} className="min-w-0 rounded-xl border p-3 space-y-2">
             <legend className="font-semibold text-sm px-1">Câu {index+1} ({q.score} điểm)</legend>
-            <p className="break-words whitespace-pre-wrap">{q.content}</p>
-            {q.type==='short_answer'?<input className={field} aria-label={'Trả lời câu '+(index+1)} value={typeof answers[q.id]==='string'?answers[q.id] as string:''} onChange={e=>changed(q.id,e.target.value)}/>:
+            <div className="min-w-0 break-words whitespace-pre-wrap"><MathView content={q.content}/></div>
+            {q.type==='short_answer'?<input className={field} aria-label={'Trả lời câu '+(index+1)} maxLength={2000} value={typeof answers[q.id]==='string'?answers[q.id] as string:''} onChange={e=>changed(q.id,e.target.value)}/>:
              q.type==='true_false'?(q.subItems||[]).map(sub=>{
                const previous=typeof answers[q.id]==='object'?answers[q.id] as Record<'a'|'b'|'c'|'d',boolean>:undefined;
-               return <div key={sub.key} className="space-y-1"><p className="break-words">{sub.key}. {sub.content}</p><div className="flex gap-2">
+               return <div key={sub.key} className="space-y-1"><div className="min-w-0 break-words">{sub.key}. <MathView content={sub.content}/></div><div className="flex gap-2">
                 {[true,false].map(val=><button type="button" key={String(val)} aria-pressed={previous?.[sub.key]===val} className={'rounded-lg border px-3 py-1.5 '+(previous?.[sub.key]===val?'bg-indigo-100 border-indigo-500':'')} onClick={()=>changed(q.id,{...previous,[sub.key]:val} as StudentAnswerValue)}>{val?'Đúng':'Sai'}</button>)}</div></div>;
              }):
-             q.options.map(opt=><label key={opt.key} className="flex min-w-0 gap-2 items-start rounded-xl border p-2 cursor-pointer"><input type="radio" name={'q'+q.id} checked={answers[q.id]===opt.key} onChange={()=>changed(q.id,opt.key)}/><span className="break-words min-w-0">{opt.key}. {opt.content}</span></label>)}
+             q.options.map(opt=><label key={opt.key} className="flex min-w-0 gap-2 items-start rounded-xl border p-2 cursor-pointer"><input type="radio" name={'q'+q.id} checked={answers[q.id]===opt.key} onChange={()=>changed(q.id,opt.key)}/><div className="break-words min-w-0">{opt.key}. <MathView content={opt.content}/></div></label>)}
           </fieldset>)}
           <div className="flex flex-wrap gap-2">
             <button disabled={busy||protectedDraft||identityChanged||remaining===0||attempt.submitted||activeCancelled||activeExpired||activeRevoked} className={button} onClick={submit}>{pendingSubmission?'Thử nộp lại bài giao':'Nộp bài giao'}</button>
@@ -290,6 +291,8 @@ export default function ClassroomWorkspace(){
         </section>
         {selected&&<section className={panel}>
           <h2 className="font-bold text-lg">Giao đề cho lớp</h2>
+          <p className="text-sm text-slate-600">Học sinh trong danh sách lớp tại lúc giao bài được quyền làm; thời gian mở/hạn nộp dưới đây thay cho giờ và mã PIN của đề nguồn. Thời lượng, câu hỏi, đáp án và chế độ xem kết quả được giữ cố định.</p>
+          <p className="text-sm text-amber-800">Chưa hỗ trợ đề bật giám sát, đảo câu/phương án hoặc audio. Các đề này sẽ không được giao.</p>
           <form className="space-y-3" onSubmit={e=>{e.preventDefault();void action({action:'assign',classId:selected,examId,opensAt:fromLocalDateTime(opens),closesAt:fromLocalDateTime(closes)},async()=>{await refresh();setNotice('Đã giao đề và lưu phiên bản cố định.');});}}>
             <label className="block text-sm font-semibold">Đề của tôi<select aria-label="Đề của tôi" className={field} value={examId} onChange={e=>setExamId(e.target.value)} required><option value="">Chọn đề</option>{data.exams.map(e=><option key={e.id} value={e.id}>{e.title}</option>)}</select></label>
             <div className="grid sm:grid-cols-2 gap-3">

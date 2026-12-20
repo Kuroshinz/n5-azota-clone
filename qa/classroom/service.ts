@@ -2,6 +2,7 @@
 import { PrismaClient } from '@prisma/client';
 import { randomUUID } from 'node:crypto';
 import { classroomQaEnabled } from './guard';
+import { classroomAssignmentContract } from './assignmentContract';
 import { answersFitQuestions, readStoredAnswers } from '../../src/server/submissionPayload';
 import { examVersion } from '../../src/server/examVersion';
 import { calculateScore } from '../../src/storage/examStorage';
@@ -122,13 +123,12 @@ export class ClassroomQA {
       if(!classes.length)throw new Error('CLASS_ACCESS_DENIED');
       const rows=await tx.$queryRaw<{id:string;title:string;durationMinutes:number;questionsJson:string;settingsJson:string}[]>`SELECT id,title,"durationMinutes","questionsJson","settingsJson" FROM exams WHERE id=${examId} AND "authorId"=${ownerId} FOR SHARE`;
       const paper=rows[0];if(!paper)throw new Error('EXAM_ACCESS_DENIED');
-      const questions:unknown=JSON.parse(paper.questionsJson);
+      let questions:unknown;
+      try{questions=JSON.parse(paper.questionsJson);}catch{throw new Error('INVALID_EXAM');}
       if(!validExamQuestionSet(questions))throw new Error('INVALID_EXAM');
-      let policy='hidden';
-      try{
-        const configured=JSON.parse(paper.settingsJson)?.showResultAfterSubmit;
-        policy=configured===undefined?'score_and_answers':configured==='score_only'||configured==='score_and_answers'?configured:'hidden';
-      }catch{/* Invalid settings fail closed. */}
+      const contract=classroomAssignmentContract(paper.settingsJson,questions,paper.durationMinutes);
+      if(!contract.ok)throw new Error(contract.code);
+      const policy=contract.policy;
       const version=examVersion({id:paper.id,questions}),id=randomUUID();
       await tx.$executeRaw`INSERT INTO qa_assignments (id,classroom_id,exam_id,title,version,questions,result_policy,duration_minutes,opens_at,closes_at)
         VALUES (${id},${classId},${paper.id},${paper.title},${version},${JSON.stringify(questions)}::jsonb,${policy},${paper.durationMinutes},${opens},${closes})`;

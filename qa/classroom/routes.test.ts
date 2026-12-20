@@ -41,6 +41,32 @@ describe.skipIf(!enabled)('Classroom API permissions (disposable localhost only)
     expect(member.user_id).toBe(student.user.id);
     expect((await (await get(student.token)).json()).members).toEqual([]);
   });
+  it('refuses unsupported source settings atomically under lock; valid corrected paper can be assigned',async()=>{
+    const [teacher,student,outsider]=await Promise.all([account(),account(),account()]);
+    const question={id:1,type:'multiple_choice',rawText:'QA',content:'QA?',score:10,options:[{key:'A',content:'A'},{key:'B',content:'B'}],correctAnswer:'A'};
+    const exam=await db.exam.create({data:{id:crypto.randomUUID(),title:'Contract QA',authorId:teacher.user.id,questionsJson:JSON.stringify([question]),totalQuestions:1,durationMinutes:20}});
+    const {id:classId}=await (await post(teacher.token,{action:'create_class',name:'Contract QA'})).json();
+    expect((await post(teacher.token,{action:'enroll',classId,phone:student.user.phone})).status).toBe(200);
+    const assign={action:'assign',classId,examId:exam.id,opensAt:new Date(Date.now()-1000).toISOString(),closesAt:new Date(Date.now()+600000).toISOString()};
+    for(const [settingsJson,questionsJson,code] of [
+      ['{"enableProctoring":true}',JSON.stringify([question]),'CLASSROOM_PROCTORING_UNSUPPORTED'],
+      ['{"shuffleOptions":true}',JSON.stringify([question]),'CLASSROOM_SHUFFLE_UNSUPPORTED'],
+      ['{}',JSON.stringify([{...question,audioUrl:'https://example.invalid/fixture'}]),'CLASSROOM_AUDIO_UNSUPPORTED'],
+      ['{"showResultAfterSubmit":"typo"}',JSON.stringify([question]),'INVALID_CLASSROOM_SETTINGS'],
+      ['{}','{','INVALID_EXAM'],
+    ]){
+      await db.exam.update({where:{id:exam.id},data:{settingsJson,questionsJson}});
+      const res=await post(teacher.token,assign);expect(res.status).toBe(409);expect((await res.json()).code).toBe(code);
+      const [row]=await db.$queryRaw<{count:bigint}[]>`SELECT count(*) FROM qa_assignments WHERE classroom_id=${classId}`;
+      expect(row.count).toBe(0n);
+    }
+    await db.exam.update({where:{id:exam.id},data:{settingsJson:'{"showResultAfterSubmit":"hidden","pinDigest":"fake-only"}',questionsJson:JSON.stringify([question])}});
+    const accepted=await post(teacher.token,assign);expect(accepted.status).toBe(200);
+    const {id:assignmentId}=await accepted.json();
+    expect((await post(outsider.token,{action:'start',assignmentId})).status).toBe(403);
+    const start=await post(student.token,{action:'start',assignmentId});expect(start.status).toBe(200);
+    expect(JSON.stringify(await start.json())).not.toContain('fake-only');
+  });
   it('returns only assigned student metadata, preserves assignment version, and grades once from snapshot',async()=>{
     const [teacher,student,outsider]=await Promise.all([account(),account(),account()]);
     const question={id:1,type:'multiple_choice',rawText:'QA',content:'QA ?',score:10,options:[{key:'A',content:'A'},{key:'B',content:'B'}],correctAnswer:'A',explanation:'secret answer'};
