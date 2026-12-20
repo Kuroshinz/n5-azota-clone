@@ -29,9 +29,10 @@ it('returns unavailable for missing configuration instead of a demo list', async
 it('never reports a successful read or write after a database error', async () => {
   for (const model of [db.exam,db.submission])
     for (const op of Object.values(model)) op.mockRejectedValue(new Error('internal-db-detail'));
+  db.$queryRaw.mockRejectedValue(new Error('internal-db-detail'));
   const replies = await Promise.all([exams.GET(request()),submissions.GET(request()),
     submissions.GET(request('?id=demo')),exams.PATCH(request('',{examId:'1',isPublic:false})),
-    exams.DELETE(request('?examId=1')),submissions.DELETE(request('?id=1')),
+    exams.DELETE(request('?examId=1')),submissions.DELETE(new NextRequest('http://localhost/api/admin/submissions?id=1',{method:'DELETE',headers:{'x-submission-edit-revision':'a'.repeat(64)}})),
     exams.POST(request('',{action:'bulk_delete',examIds:['1']}))]);
   for(const response of replies){
     expect(response.status).toBe(503);

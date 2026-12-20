@@ -523,16 +523,22 @@ export default function AdminDashboardPage() {
   };
 
   // Submission Actions: Delete Submission
-  const handleDeleteSubmission = async (subId: string, studentName: string) => {
-    if (!window.confirm(`Bạn có chắc muốn xóa bài làm của "${studentName}"?`)) return;
+  const handleDeleteSubmission = async (s: {id:string;studentName:string;examTitle:string;score:number;totalScore:number;editRevision?:string}) => {
+    if (!s.editRevision) {
+      showToast('Hãy tải lại danh sách để xác nhận phiên bản bài nộp.', 'error');
+      void loadSubmissions();
+      return;
+    }
+    if (!window.confirm(`Xóa vĩnh viễn bài nộp ${submissionCode(s.id)} của "${s.studentName}"?\nĐề: ${s.examTitle} — Điểm: ${s.score}/${s.totalScore}. Hành động này sẽ xóa kết quả đã lưu.`)) return;
     try {
-      const res = await fetch(`/api/admin/submissions?id=${subId}`, { method: 'DELETE' });
+      const res = await fetch(`/api/admin/submissions?id=${encodeURIComponent(s.id)}`, { method: 'DELETE', headers: {'x-submission-edit-revision':s.editRevision} });
       const data = await res.json();
       if (data.success) {
         showToast('Đã xóa bài làm thành công');
         loadSubmissions();
       } else {
         showToast(data.error || 'Xóa bài làm thất bại', 'error');
+        if (res.status === 409 || res.status === 503) void loadSubmissions();
       }
     } catch {
       showToast('Lỗi máy chủ', 'error');
@@ -2081,7 +2087,7 @@ export default function AdminDashboardPage() {
 
                           {/* Delete Submission */}
                           <button
-                            onClick={() => handleDeleteSubmission(s.id, s.studentName)}
+                            onClick={() => handleDeleteSubmission(s)}
                             title="Xóa bài nộp"
                             className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition cursor-pointer"
                           >
@@ -2173,7 +2179,7 @@ export default function AdminDashboardPage() {
                         <ExternalLink className="h-4 w-4" />
                       </Link>
                       <button
-                        onClick={() => handleDeleteSubmission(s.id, s.studentName)}
+                        onClick={() => handleDeleteSubmission(s)}
                         className="p-2 rounded-lg text-slate-600 bg-slate-100 hover:bg-rose-50 hover:text-rose-600 transition cursor-pointer"
                         title="Xóa bài nộp"
                       >
