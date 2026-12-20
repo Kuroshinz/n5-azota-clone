@@ -33,6 +33,7 @@ export function middleware(request: NextRequest) {
   // 1b. Allow public APIs for exam room, taking tests, and viewing student results:
   // - GET /api/exams/:id (getting exam details to take test)
   // - POST /api/submissions (submitting exam answers)
+  // - POST /api/submissions/recover (signed proof of an existing attempt, including guests)
   // - GET /api/submissions/:id (viewing student result report)
   if (
     (pathname === '/api/exams' && request.method === 'GET') ||
@@ -40,6 +41,7 @@ export function middleware(request: NextRequest) {
     (pathname.match(/^\/api\/exams\/[^/]+\/leaderboard$/) && request.method === 'GET') ||
     (pathname.match(/^\/api\/exams\/[^/]+\/attempt$/) && request.method === 'POST') ||
     (pathname === '/api/submissions' && request.method === 'POST') ||
+    (pathname === '/api/submissions/recover' && request.method === 'POST') ||
     (pathname.match(/^\/api\/submissions\/[^/]+$/) && request.method === 'GET')
   ) {
     return NextResponse.next();

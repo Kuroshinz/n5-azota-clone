@@ -9,7 +9,7 @@ import {
   getExam,
   saveExam,
 } from '../../../storage/examStorage';
-import { draftIndexKey, draftKey, questionOrder, readAttempt, secondsLeft, inspectDraftForStart, findDraftBackup, prepareDraftBackup } from '@/utils/attemptDraft';
+import { draftIndexKey, draftKey, questionOrder, readAttempt, secondsLeft, inspectDraftForStart, findDraftBackup, prepareDraftBackup, pendingDraftProof } from '@/utils/attemptDraft';
 import { shuffleExamQuestions, validateExamAccess } from '../../../utils/examSettings';
 import { useProctoring } from '../../../hooks/useProctoring';
 import { countedViolation, shouldCollectExam } from '@/proctoring/violationPolicy';
@@ -157,6 +157,11 @@ function ExamSession() {
   const { user } = useAuth();
   const starting = useRef(false);
   const candidate = useRef<{userId:string|null;name:string;phone:string|null}|null>(null);
+  const recovering=useRef(false);
+  const [isRecovering,setIsRecovering]=useState(false);
+  const [recoverMessage,setRecoverMessage]=useState<string|null>(null);
+  const mounted=useRef(true);
+  useEffect(()=>{mounted.current=true;return()=>{mounted.current=false;};},[]);
   const [identityError, setIdentityError] = useState<string|null>(null);
 
   useEffect(() => {
@@ -405,7 +410,7 @@ function ExamSession() {
   };
 
   const handleStartExam = async () => {
-    if (starting.current || hasStarted) return;
+    if (starting.current || recovering.current || hasStarted) return;
     starting.current = true;
     try { await startExam(); } finally { starting.current = false; }
   };
@@ -578,7 +583,7 @@ function ExamSession() {
   };
 
   const handleSubmitExam = async () => {
-    if (!exam || versionConflict || deadlineConflict || submitInFlight.current || finished.current) return;
+    if (!exam || versionConflict || deadlineConflict || submitInFlight.current || recovering.current || finished.current) return;
     setShowConfirmSubmit(false);
     if (autoCollectTimer.current !== null) {
       clearTimeout(autoCollectTimer.current);
@@ -645,15 +650,18 @@ function ExamSession() {
   };
   const exportAnswers=(data:object)=>downloadFile(JSON.stringify(data,null,2),'application/json','Zenox-bai-lam-chua-nop.json');
   const downloadDraft = () => exportAnswers({examId:exam.id,examVersion:version.current,attemptId:pendingAttempt.current,answers});
+  const lookupSavedDraft=async()=>{
+    const name=user?.fullName||studentName.trim();
+    if(!name)throw new Error('Nhập đúng họ tên đã dùng lúc làm bài để tìm bản nháp.');
+    const identity=user?.id?'account:'+user.id:'guest:'+JSON.stringify([name,studentPhone.trim()]);
+    const index=await draftIndexKey(examId,identity,isRetryParam);
+    const currentKey=draftCandidate.current?.identity===identity ? draftCandidate.current.key :
+      readyId===examId && !locked && displayQuestions.length ? await draftKey(examId,identity,isRetryParam,displayQuestions) : undefined;
+    return findDraftBackup(sessionStorage,index,currentKey);
+  };
   const downloadSavedDraft=async()=>{
     try{
-      const name=user?.fullName||studentName.trim();
-      if(!name){setAccessError('Nhập đúng họ tên đã dùng lúc làm bài để tìm bản nháp.');return;}
-      const identity=user?.id?'account:'+user.id:'guest:'+JSON.stringify([name,studentPhone.trim()]);
-      const index=await draftIndexKey(examId,identity,isRetryParam);
-      const currentKey=draftCandidate.current?.identity===identity ? draftCandidate.current.key :
-        readyId===examId && !locked && displayQuestions.length ? await draftKey(examId,identity,isRetryParam,displayQuestions) : undefined;
-      const raw=findDraftBackup(sessionStorage,index,currentKey);
+      const raw=await lookupSavedDraft();
       if(raw===null){setAccessError('Không tìm thấy bản nháp trong thẻ này.');return;}
       const backup=prepareDraftBackup(examId,raw);
       if(backup.kind==='answers')exportAnswers(backup.data);
@@ -661,9 +669,30 @@ function ExamSession() {
         downloadFile(backup.raw,'text/plain;charset=utf-8','Zenox-ban-nhap-goc.txt');
         setAccessError('Không đọc được cấu trúc bản nháp; hãy giữ tệp gốc vừa tải. Không chia sẻ công khai vì tệp có thể chứa thông tin của lượt thi.');
       }
-    }catch{setAccessError('Không đọc được bản nháp đã lưu.');}
+    }catch(error){setAccessError(error instanceof Error&&error.message.startsWith('Nhập đúng')?error.message:'Không đọc được bản nháp đã lưu.');}
   };
-
+  const recoverSubmission=async()=>{
+    if(recovering.current||submitInFlight.current||isPreview)return;
+    recovering.current=true;setIsRecovering(true);setRecoverMessage(null);
+    try{
+      const proof=hasStarted && pendingAttempt.current&&attemptToken.current&&version.current
+        ? {attemptId:pendingAttempt.current,attemptToken:attemptToken.current,examVersion:version.current}
+        : pendingDraftProof(await lookupSavedDraft());
+      if(!proof){setRecoverMessage('Không tìm thấy bản nháp đang chờ xác nhận nộp bài có mã xác thực. Bản nháp vẫn được giữ.');return;}
+      const response=await fetch('/api/submissions/recover',{method:'POST',headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({examId,...proof,expectedUserId:hasStarted?candidate.current?.userId:user?.id??null})});
+      const data=await response.json();
+      if(!mounted.current)return;
+      if(!response.ok||!data.success||typeof data.submissionId!=='string'||!/^sub-[a-f0-9]{64}$/.test(data.submissionId)){
+        setRecoverMessage(data.error||'Chưa xác nhận được bài đã nộp. Bản nháp vẫn được giữ.');return;
+      }
+      // A stored official submission has been verified. Leave the draft intact
+      // so a failed navigation cannot remove the only local recovery proof.
+      finished.current=true;
+      router.push(`/exam/${encodeURIComponent(examId)}/result/${encodeURIComponent(data.submissionId)}`);
+    }catch(error){if(mounted.current)setRecoverMessage(error instanceof Error&&error.message.startsWith('Nhập đúng')?error.message:'Chưa thể kiểm tra bài nộp. Hãy giữ bản nháp và thử lại.');}
+    finally{recovering.current=false;if(mounted.current)setIsRecovering(false);}
+  };
   const formatTimer = (seconds: number) => {
     const mins = Math.floor(seconds / 60);
     const secs = seconds % 60;
@@ -708,6 +737,8 @@ function ExamSession() {
             <label className="block text-xs font-semibold">Lớp / Số điện thoại đã dùng (nếu có)<input value={studentPhone} onChange={e=>setStudentPhone(e.target.value)} className="mt-1 w-full rounded-lg border p-2 text-sm" /></label>
           </div>}
           <button type="button" onClick={downloadSavedDraft} className="mb-2 w-full rounded-xl border border-gray-300 py-3 text-sm font-semibold">Tải bản nháp đã lưu</button>
+          <button type="button" onClick={recoverSubmission} disabled={isRecovering} className="mb-2 w-full rounded-xl border border-indigo-300 py-3 text-sm font-semibold text-indigo-800">Kiểm tra bài đã nộp</button>
+          {recoverMessage&&<p role="status" className="mb-2 text-sm text-amber-900">{recoverMessage}</p>}
           <button type="button" onClick={()=>window.location.reload()} className="w-full rounded-xl bg-indigo-600 py-3 text-sm font-semibold text-white">Kiểm tra lại đề thi</button>
         </>}
       </section>
@@ -902,7 +933,7 @@ function ExamSession() {
           <div className="space-y-2">
             <button
               type="button"
-              disabled={checking || readyId !== examId || Boolean(scheduleBlocked) || (locked && !passwordInput.trim())}
+              disabled={checking || isRecovering || readyId !== examId || Boolean(scheduleBlocked) || (locked && !passwordInput.trim())}
               onClick={handleStartExam}
               className="flex w-full items-center justify-center gap-2 rounded-xl bg-indigo-600 py-3 text-sm font-semibold text-white shadow-lg shadow-indigo-200 hover:bg-indigo-700 active:scale-95 transition"
             >
@@ -911,7 +942,9 @@ function ExamSession() {
             </button>
 
             {scheduleBlocked && <button type="button" onClick={()=>window.location.reload()} className="w-full rounded-xl border border-gray-300 py-2.5 text-sm font-semibold">Kiểm tra lại giờ mở đề</button>}
-            {!isPreview && <button type="button" onClick={downloadSavedDraft} className="w-full rounded-xl border border-gray-300 py-2.5 text-sm font-semibold">Tải bản nháp đã lưu</button>}
+            {!isPreview && <><button type="button" onClick={downloadSavedDraft} className="w-full rounded-xl border border-gray-300 py-2.5 text-sm font-semibold">Tải bản nháp đã lưu</button>
+              <button type="button" onClick={recoverSubmission} disabled={isRecovering} className="w-full rounded-xl border border-indigo-300 py-2.5 text-sm font-semibold text-indigo-800">Kiểm tra bài đã nộp</button>
+              {recoverMessage&&<p role="status" className="text-sm text-amber-900">{recoverMessage}</p>}</>}
             {protectedDraft && <a href={`/exam/${encodeURIComponent(examId)}`} target="_blank" rel="noopener noreferrer" className="block w-full rounded-xl border border-amber-300 bg-amber-50 py-2.5 text-sm font-semibold text-amber-900">Mở lượt khác trong thẻ mới (giữ bản nháp cũ)</a>}
             <Link
               href={`/exam/${exam.id}/print`}
@@ -956,6 +989,8 @@ function ExamSession() {
               <button type="button" onClick={downloadDraft} className="rounded-lg border border-amber-400 px-3 py-2 font-semibold">Tải bản nháp</button>
             </div>
           )}
+          {!isPreview&&<button type="button" disabled={isRecovering} onClick={recoverSubmission} className="rounded-lg border border-indigo-300 bg-white px-3 py-2 font-semibold text-indigo-800">Kiểm tra bài đã nộp</button>}
+          {recoverMessage&&<p role="status" className="w-full text-xs">{recoverMessage}</p>}
         </div>
       )}
       {/* Sticky Test Header */}

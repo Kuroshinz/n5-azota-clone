@@ -117,3 +117,16 @@ export function prepareDraftBackup(examId: string, raw: string) {
     return { kind: 'answers', data: { examId, examVersion: saved.examVersion, attemptId: saved.attemptId, answers: saved.answers } } as const;
   } catch { return { kind: 'raw', raw } as const; }
 }
+
+/** Extract only the signed confirmation credentials from a pending draft.
+ * An unreadable answer sheet must not prevent finding an already stored grade. */
+export function pendingDraftProof(raw:string|null) {
+  if(raw===null)return null;
+  try{
+    const saved=JSON.parse(raw);
+    if(!saved||saved.submitted!==true||typeof saved.attemptId!=='string'||!attemptIdPattern.test(saved.attemptId)||
+      typeof saved.examVersion!=='string'||!/^[a-f0-9]{64}$/.test(saved.examVersion)||
+      typeof saved.attemptToken!=='string'||!/^\d{13}\.\d{13}\.[a-f0-9]{64}$/.test(saved.attemptToken))return null;
+    return {attemptId:saved.attemptId as string,examVersion:saved.examVersion as string,attemptToken:saved.attemptToken as string};
+  }catch{return null;}
+}
