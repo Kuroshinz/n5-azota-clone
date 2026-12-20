@@ -1,8 +1,11 @@
 'use client';
+import {evaluateQuestion,formatQuestionPoints,type QuestionStatus} from '@/utils/questionGrade';
+import {calculateScore} from '@/storage/examStorage';
+import {ReviewPractice} from '@/components/ReviewPractice';
 import { submissionCode } from '@/utils/submissionCode';
 
 import React, { useState, useEffect, useMemo } from 'react';
-import { useParams, useRouter } from 'next/navigation';
+import { useParams } from 'next/navigation';
 import Link from 'next/link';
 import { Exam, Question, Submission, StudentAnswerValue, DEFAULT_EXAM_SETTINGS } from '../../../../../types/exam';
 import { MathView } from '../../../../../components/MathView';
@@ -30,8 +33,6 @@ import {
   Filter,
 } from 'lucide-react';
 
-type QuestionStatus = 'correct' | 'wrong' | 'unanswered';
-
 interface EvaluatedQuestion {
   question: Question;
   displayNumber: number;
@@ -43,7 +44,6 @@ interface EvaluatedQuestion {
 
 export default function ExamResultPage() {
   const params = useParams();
-  const router = useRouter();
   const examId = (params?.id as string) || '';
   const subId = (params?.subId as string) || '';
 
@@ -56,14 +56,10 @@ export default function ExamResultPage() {
   const [activeFilter, setActiveFilter] = useState<'all' | 'correct' | 'wrong' | 'unanswered'>('all');
   const [showCertModal, setShowCertModal] = useState(false);
 
+  const [practicing,setPracticing]=useState(false);
   const handleStartRetryWrong = () => {
-    if (!exam) return;
-    const wrongItems = evaluatedQuestions.filter(q => q.status === 'wrong' || q.status === 'unanswered');
-    if (wrongItems.length === 0) return;
-    if (typeof window !== 'undefined') {
-      const wrongIds = wrongItems.map(q => q.question.id);
-      sessionStorage.setItem('n5_retry_wrong_qids_' + exam.id, JSON.stringify(wrongIds));
-      router.push(`/exam/${exam.id}?retry=true`);
+    if(policy==='score_and_answers'&&evaluatedQuestions.some(q=>q.status!=='correct')){
+      setPracticing(true);window.scrollTo({top:0});
     }
   };
 
@@ -77,6 +73,7 @@ export default function ExamResultPage() {
     setSubmission(null);
     setExam(null);
     setPolicy('hidden');
+    setPracticing(false);
     fetch(`/api/submissions/${subId}`, { cache: 'no-store' })
       .then(res => {
         if (res.status >= 500) throw new Error('Result temporarily unavailable');
@@ -98,99 +95,10 @@ export default function ExamResultPage() {
   const evaluatedQuestions = useMemo<EvaluatedQuestion[]>(() => {
     if (!exam || !submission || submission.answersUnavailable || policy !== 'score_and_answers') return [];
 
-    return exam.questions.map((q, idx) => {
-      const studentAns = submission.answers?.[q.id];
-      const maxScore = q.score || 2.5;
-      const qType = q.type || 'multiple_choice';
-
-      // Check unanswered
-      const isUnanswered =
-        studentAns === undefined ||
-        studentAns === null ||
-        (typeof studentAns === 'string' && studentAns.trim() === '') ||
-        (typeof studentAns === 'object' && Object.keys(studentAns).length === 0);
-
-      if (isUnanswered) {
-        return {
-          question: q,
-          displayNumber: idx + 1,
-          status: 'unanswered',
-          earnedScore: 0,
-          maxScore,
-          studentAnswer: studentAns,
-        };
-      }
-
-      // Check multiple choice
-      if (qType === 'multiple_choice') {
-        const isCorrect =
-          typeof studentAns === 'string' &&
-          q.correctAnswer &&
-          studentAns.trim().toUpperCase() === q.correctAnswer.toUpperCase();
-
-        return {
-          question: q,
-          displayNumber: idx + 1,
-          status: isCorrect ? 'correct' : 'wrong',
-          earnedScore: isCorrect ? maxScore : 0,
-          maxScore,
-          studentAnswer: studentAns,
-        };
-      }
-
-      // Check true / false
-      if (qType === 'true_false' && q.subItems && q.subItems.length > 0) {
-        const studentTf = typeof studentAns === 'object' ? (studentAns as Record<string, boolean>) : {};
-        let matchingCount = 0;
-        for (const sub of q.subItems) {
-          if (sub.correctAnswer !== undefined && studentTf[sub.key] === sub.correctAnswer) {
-            matchingCount += 1;
-          }
-        }
-
-        let ratio = 0;
-        if (matchingCount === 1) ratio = 0.1;
-        else if (matchingCount === 2) ratio = 0.25;
-        else if (matchingCount === 3) ratio = 0.5;
-        else if (matchingCount === 4) ratio = 1.0;
-
-        const earned = Number((ratio * maxScore).toFixed(2));
-        const status: QuestionStatus = matchingCount === 4 ? 'correct' : 'wrong';
-
-        return {
-          question: q,
-          displayNumber: idx + 1,
-          status,
-          earnedScore: earned,
-          maxScore,
-          studentAnswer: studentAns,
-        };
-      }
-
-      // Check short answer
-      if (qType === 'short_answer' && q.acceptedAnswers && q.acceptedAnswers.length > 0) {
-        const norm = (s: string) => s.trim().replace(/,/g, '.').toLowerCase();
-        const isMatch = typeof studentAns === 'string' && q.acceptedAnswers.some(a => norm(a) === norm(studentAns));
-
-        return {
-          question: q,
-          displayNumber: idx + 1,
-          status: isMatch ? 'correct' : 'wrong',
-          earnedScore: isMatch ? maxScore : 0,
-          maxScore,
-          studentAnswer: studentAns,
-        };
-      }
-
-      return {
-        question: q,
-        displayNumber: idx + 1,
-        status: 'wrong',
-        earnedScore: 0,
-        maxScore,
-        studentAnswer: studentAns,
-      };
-    });
+    return exam.questions.map((q,idx)=>({
+      question:q,displayNumber:idx+1,studentAnswer:submission.answers?.[q.id],
+      ...evaluateQuestion(q,submission.answers?.[q.id]),
+    }));
   }, [exam, submission, policy]);
 
   // Counts for filters
@@ -242,6 +150,12 @@ export default function ExamResultPage() {
     );
   }
 
+  if(practicing&&policy==='score_and_answers'&&!submission.answersUnavailable){
+    return <ReviewPractice title={exam.title} items={evaluatedQuestions.filter(q=>q.status!=='correct')}
+      onBack={()=>{setPracticing(false);window.scrollTo({top:0});}}/>;
+  }
+  const reconstructed=policy==='score_and_answers'&&!submission.answersUnavailable?calculateScore(exam,submission.answers):null;
+  const historicalMismatch=Boolean(reconstructed&&(reconstructed.score!==submission.score||reconstructed.totalScore!==submission.totalScore));
   const score = submission.score ?? 0;
   const totalScore = submission.totalScore || 10;
   const scorePercent = totalScore > 0 ? Math.round((score / totalScore) * 100) : 0;
@@ -405,6 +319,7 @@ export default function ExamResultPage() {
 
               {policy==='score_and_answers' && submission.answersUnavailable && <div role="alert" className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">Chưa đọc được dữ liệu câu trả lời đã lưu. Điểm đã ghi nhận không thay đổi. Hãy liên hệ giáo viên để kiểm tra.</div>}
               {/* 3 Metric Pills: Correct, Wrong, Unanswered */}
+              {historicalMismatch&&<div role="status" className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">Điểm đã ghi nhận được giữ nguyên. Điểm từng câu theo quy tắc hiện tại có thể không khớp với kết quả lịch sử; hãy liên hệ giáo viên nếu cần kiểm tra.</div>}
               {policy === 'score_and_answers' && !submission.answersUnavailable && (
                 <div className="grid grid-cols-3 gap-3 pt-2">
                   <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 p-3 text-center transition hover:bg-emerald-50">
@@ -613,7 +528,7 @@ export default function ExamResultPage() {
                             : 'Trả lời ngắn'}
                         </span>
                         <span className="text-xs text-gray-400">
-                          ({item.earnedScore.toFixed(2)} / {item.maxScore} đ)
+                          ({formatQuestionPoints(item.earnedScore)} / {item.maxScore} đ)
                         </span>
                       </div>
 
@@ -621,12 +536,12 @@ export default function ExamResultPage() {
                       {item.status === 'correct' ? (
                         <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-3 py-1 text-xs font-bold text-emerald-800">
                           <CheckCircle2 className="h-3.5 w-3.5" />
-                          <span>ĐÚNG (+{item.earnedScore.toFixed(2)} đ)</span>
+                          <span>ĐÚNG (+{formatQuestionPoints(item.earnedScore)} đ)</span>
                         </span>
                       ) : item.status === 'wrong' ? (
                         <span className="inline-flex items-center gap-1 rounded-full bg-rose-100 px-3 py-1 text-xs font-bold text-rose-800">
                           <XCircle className="h-3.5 w-3.5" />
-                          <span>SAI (0 đ)</span>
+                          <span>{item.earnedScore>0?'ĐÚNG MỘT PHẦN (+'+formatQuestionPoints(item.earnedScore)+' đ)':'SAI (0 đ)'}</span>
                         </span>
                       ) : (
                         <span className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-3 py-1 text-xs font-bold text-slate-700">
