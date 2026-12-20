@@ -441,7 +441,7 @@ function ExamSession() {
   };
 
   const handleStartExam = async () => {
-    if (starting.current || recovering.current || hasStarted) return;
+    if (isRetryParam || starting.current || recovering.current || hasStarted) return;
     starting.current = true;
     try { await startExam(); } finally { starting.current = false; }
   };
@@ -617,7 +617,7 @@ function ExamSession() {
   };
 
   const handleSubmitExam = async () => {
-    if (!exam || storageConflictRef.current || versionConflict || deadlineConflict || submitInFlight.current || recovering.current || finished.current) return;
+    if (isRetryParam || !exam || storageConflictRef.current || versionConflict || deadlineConflict || submitInFlight.current || recovering.current || finished.current) return;
     setShowConfirmSubmit(false);
     if (autoCollectTimer.current !== null) {
       clearTimeout(autoCollectTimer.current);
@@ -813,6 +813,27 @@ function ExamSession() {
         </section>
       </main>
     );
+  }
+
+  // Old wrong-question links used to send subset answers into the official
+  // gradebook. Keep their draft/export/recovery path, but never submit again.
+  if(isRetryParam){
+    return <main className="mx-auto flex min-h-screen max-w-lg flex-col justify-center p-4">
+      <section className="space-y-4 rounded-2xl border border-gray-200 bg-white p-6 text-center shadow-sm">
+        <h1 className="text-xl font-bold text-gray-900">Luyện lại câu sai đã chuyển về trang kết quả</h1>
+        <p className="text-sm text-gray-600">Lượt luyện tập cũ không được nộp vào bảng điểm. Bản nháp nếu có vẫn được giữ; bạn có thể tải về hoặc kiểm tra bài đã nộp trước đây.</p>
+        {!user&&<div className="space-y-2 text-left">
+          <label className="block text-sm font-semibold">Họ tên đã dùng khi làm bài<input value={studentName} onChange={e=>setStudentName(e.target.value)} className="mt-1 w-full rounded-lg border p-2 text-sm"/></label>
+          <label className="block text-sm font-semibold">Lớp / Số điện thoại đã dùng (nếu có)<input value={studentPhone} onChange={e=>setStudentPhone(e.target.value)} className="mt-1 w-full rounded-lg border p-2 text-sm"/></label>
+        </div>}
+        {accessError&&<p role="alert" className="text-sm text-amber-900">{accessError}</p>}
+        {recoverMessage&&<p role="status" className="text-sm text-amber-900">{recoverMessage}</p>}
+        <button type="button" onClick={downloadSavedDraft} className="w-full rounded-xl border px-4 py-3 text-sm font-semibold">Tải bản nháp đã lưu</button>
+        <button type="button" disabled={isRecovering} onClick={recoverSubmission} className="w-full rounded-xl border px-4 py-3 text-sm font-semibold">Kiểm tra bài đã nộp</button>
+        <button type="button" onClick={()=>router.back()} className="w-full rounded-xl border px-4 py-3 text-sm font-semibold">Quay lại kết quả</button>
+        <Link href={`/exam/${examId}`} className="block rounded-xl bg-indigo-600 px-4 py-3 text-sm font-semibold text-white">Vào phòng thi đầy đủ</Link>
+      </section>
+    </main>;
   }
 
   // Pre-exam Start Screen (Lobby)
