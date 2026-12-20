@@ -1,4 +1,4 @@
-import {AccountMutationError,mutateAccounts,singleAccountRevision,validateAccountChanges,validAccountId} from '@/server/accountMutation';
+import {AccountMutationError,createManagedAccount,mutateAccounts,singleAccountRevision,validateAccountChanges,validAccountId} from '@/server/accountMutation';
 import { AccountDeletionConflict, deleteUnusedAccounts } from '@/server/accountDeletion';
 import {accountEditRevision,parseAccountRevisions,validAccountRevision} from '@/server/accountRevision';
 import { authErrorResponse } from '@/server/authErrors';
@@ -328,6 +328,12 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ success: false, error: 'Không thể tạo tài khoản với thông tin này' }, { status: 400 });
     }
 
+    if(isDatabaseConfigured){
+      try{
+        const newUser=await createManagedAccount(auth!.userId,{fullName,phone,email,password,role:role||'USER'});
+        return NextResponse.json({success:true,user:newUser});
+      }catch(error){return accountMutationFailure(error);}
+    }
     const newUser = await authService.adminCreateUser({
       fullName,
       phone,
