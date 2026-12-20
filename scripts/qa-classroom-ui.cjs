@@ -200,11 +200,22 @@ assert.equal(dbUrl.search,'');assert.equal(dbUrl.hash,'');
    r=await teacher.request.post(base+route,{data:{action:'assign',classId,examId:id,opensAt:new Date(Date.now()-60000).toISOString(),closesAt:new Date(Date.now()+600000).toISOString()}});
    assert.equal(r.status(),200,await r.text());const hiddenAssignment=(await r.json()).id;
    await s.reload();await s.getByRole('button',{name:'Bắt đầu bài giao'}).click();
-   await s.getByRole('radio',{name:'B. Chọn B'}).check();
+   await s.getByRole('radio',{name:'A. Chọn A'}).check();
+   const firstDevice=await student.request.post(base+route,{data:{action:'start',assignmentId:hiddenAssignment}});
+   assert.equal(firstDevice.status(),200,await firstDevice.text());const hiddenAttempt=(await firstDevice.json()).attempt;
+   const official=await student.request.post(base+route,{data:{action:'submit',attemptId:hiddenAttempt.id,answers:{1:'B'}}});
+   assert.equal(official.status(),200,await official.text());assert.equal((await official.json()).alreadySubmitted,false);
    pending=wait(s,'submit');await s.getByRole('button',{name:'Nộp bài giao'}).click();
-   r=await pending;assert.equal(r.status(),200,await r.text());assert.deepEqual((await r.json()).result,{score:null,totalScore:null});
+   r=await pending;assert.equal(r.status(),200,await r.text());const duplicate=await r.json();assert.deepEqual(duplicate.result,{score:null,totalScore:null});assert.equal(duplicate.alreadySubmitted,true);
    await s.getByText('Đã nộp bài. Điểm chưa được công bố.',{exact:true}).waitFor();
+   await s.getByText(/Lượt thi đã có kết quả trước đó/).waitFor();
+   for(const label of ['Tải câu trả lời hiện tại','Tải bản nháp đã giữ']){
+    const download=s.waitForEvent('download');await s.getByRole('button',{name:label,exact:true}).click();
+    assert.deepEqual(JSON.parse(await fs.readFile(await (await download).path(),'utf8')).answers,{1:'A'});
+   }
    await s.reload();await s.getByText('Đã nộp. Điểm chưa được công bố.',{exact:true}).waitFor();
+   const retained=s.waitForEvent('download');await s.getByRole('button',{name:'Tải bản nháp còn lại của bài đã nộp'}).click();
+   assert.deepEqual(JSON.parse(await fs.readFile(await (await retained).path(),'utf8')).answers,{1:'A'});
    assert.equal((await student.request.post(base+route,{data:{action:'review',assignmentId:hiddenAssignment}})).status(),403);
    const hiddenCard=s.locator('article').filter({has:s.getByText('Đã nộp. Điểm chưa được công bố.',{exact:true})});
    assert.equal(await hiddenCard.getByRole('button',{name:'Xem đáp án bài giao'}).count(),0);
@@ -354,7 +365,7 @@ assert.equal(dbUrl.search,'');assert.equal(dbUrl.hash,'');
    for(const page of [t,s,o]){
     const dims=await page.evaluate(()=>[document.documentElement.scrollWidth,innerWidth]);assert.ok(dims[0]<=dims[1]+1,'Class page overflow '+dims);
    }
-   console.log('PASS',viewport,'rotatable invitation/disable/reopen, learner self-leave and rejoin with old attempt retained, teacher class enrollment/assignment, outsider denied, durable attempt/draft reload, frozen roster and key, score retained, hidden result policy, owner-only gradebook, cancellation, expired status, draft retention and individual extension, one makeup window and selective revocation preserving draft and sibling grade, verified CSV export');
+   console.log('PASS',viewport,'duplicate hidden receipt retains divergent answer downloads after reload, rotatable invitation/disable/reopen, learner self-leave and rejoin with old attempt retained, teacher class enrollment/assignment, outsider denied, durable attempt/draft reload, frozen roster and key, score retained, hidden result policy, owner-only gradebook, cancellation, expired status, draft retention and individual extension, one makeup window and selective revocation preserving draft and sibling grade, verified CSV export');
    await Promise.all(contexts.map(c=>c.close()));
   }
  }finally{await browser.close();}

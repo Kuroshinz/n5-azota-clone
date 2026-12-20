@@ -322,8 +322,8 @@ export class ClassroomQA {
       const [assignment]=await tx.$queryRaw<Assignment[]>`SELECT * FROM qa_assignments WHERE id=${reference.assignment_id} FOR SHARE`;
       const [attempt]=await tx.$queryRaw<Attempt[]>`SELECT * FROM qa_assignment_attempts WHERE id=${attemptId} AND user_id=${studentId} FOR UPDATE`;
       if(!attempt)throw new Error('ASSIGNMENT_ACCESS_DENIED');
-      const visible=(score:number|null,totalScore:number|null)=>assignment.result_policy==='hidden'?{score:null,totalScore:null}:{score,totalScore};
-      if(attempt.submitted_at)return visible(attempt.score,attempt.total_score);
+      const visible=(score:number|null,totalScore:number|null,alreadySubmitted:boolean)=>({...(assignment.result_policy==='hidden'?{score:null,totalScore:null}:{score,totalScore}),alreadySubmitted});
+      if(attempt.submitted_at)return visible(attempt.score,attempt.total_score,true);
       const [cancelled]=await tx.$queryRaw<{assignment_id:string}[]>`SELECT assignment_id FROM qa_assignment_cancellations WHERE assignment_id=${assignment.id}`;
       if(cancelled)throw new Error('ASSIGNMENT_CANCELLED');
       const [revoked]=await tx.$queryRaw<{revoked_at:Date}[]>`SELECT revoked_at FROM qa_assignment_revocations WHERE assignment_id=${assignment.id} AND user_id=${studentId}`;
@@ -335,7 +335,7 @@ export class ClassroomQA {
       if(!answersFitQuestions(assignment.questions,answers))throw new Error('INVALID_ASSIGNMENT_ANSWERS');
       const {score,totalScore}=calculateScore(exam,answers);
       await tx.$executeRaw`UPDATE qa_assignment_attempts SET submitted_at=${now},answers=${JSON.stringify(answers)}::jsonb,score=${score},total_score=${totalScore} WHERE id=${attempt.id}`;
-      return visible(score,totalScore);
+      return visible(score,totalScore,false);
     });
   }
 }

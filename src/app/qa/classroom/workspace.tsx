@@ -34,6 +34,7 @@ export default function ClassroomWorkspace(){
   const [opens,setOpens]=useState(''),[closes,setCloses]=useState('');
   const [busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState('');
   const [attempt,setAttempt]=useState<Attempt|null>(null),[answers,setAnswers]=useState<Answers>({});
+  const [duplicateReceipt,setDuplicateReceipt]=useState<{actorId:string;attemptId:string;version:string;answers:Answers}|null>(null);
   const [remaining,setRemaining]=useState(0),[result,setResult]=useState<{score:number|null;totalScore:number|null}|null>(null);
   const [review,setReview]=useState<{actorId:string;paper:Review}|null>(null);
   const reviewSection=useRef<HTMLElement>(null);
@@ -58,6 +59,7 @@ export default function ClassroomWorkspace(){
     const r=await fetch(api,{cache:'no-store'});const body=await r.json();
     if(!r.ok||!body.success)throw new Error(body.error||'Không tải được lớp.');
     setReview(last=>last?.actorId===body.actorId?last:null);
+    setDuplicateReceipt(last=>last?.actorId===body.actorId?last:null);
     setData(body);setSelected(last=>body.classes.some((c:ClassRow)=>c.id===last)?last:body.classes[0]?.id||'');
     setExamId(last=>body.exams.some((e:ExamRow)=>e.id===last)?last:body.exams[0]?.id||'');
   }
@@ -121,7 +123,7 @@ export default function ClassroomWorkspace(){
     writeDraft(next);
   }
   function begin(assignmentId:string){
-    setReview(null);setResult(null);
+    setReview(null);setResult(null);setDuplicateReceipt(null);
     void action({action:'start',assignmentId},body=>{
       const current:Attempt=body.attempt;receivedAt.current=performance.now();setAttempt(current);
       if(attempt?.id===current.id)return; // retain unsaved in-memory answers or blocked draft
@@ -148,7 +150,11 @@ export default function ClassroomWorkspace(){
     current.pending=true;setPendingSubmission(true);
     void action({action:'submit',attemptId:attempt.id,answers},async body=>{
       setResult(body.result);setAttempt(null);
-      try{if(!removeClassroomDraft(localStorage,current.key,current.raw))setNotice('Đã nộp bài; bản nháp khác đã được giữ lại.');}catch{}
+      if(body.alreadySubmitted===false){
+        try{if(!removeClassroomDraft(localStorage,current.key,current.raw))setNotice('Đã nộp bài; bản nháp khác đã được giữ lại.');}catch{}
+      }else{
+        setDuplicateReceipt({actorId:current.actor,attemptId:attempt.id,version:attempt.version,answers:{...answers}});
+      }
       draft.current=null;
       await refresh();
     },body=>{
@@ -184,6 +190,9 @@ export default function ClassroomWorkspace(){
   }
   function download(){
     if(attempt&&data)exportDraft(attempt.id,attempt.version,answers);
+  }
+  function hasSaved(attemptId:string){
+    try{return Boolean(data&&localStorage.getItem(draftKey(data.actorId,attemptId))!==null);}catch{return false;}
   }
   function downloadSaved(attemptId:string){
     if(!data)return;
@@ -237,6 +246,13 @@ export default function ClassroomWorkspace(){
           </div>
         </section>}
         {result&&<p role="status" className="rounded-xl border border-emerald-200 bg-emerald-50 p-3 font-bold">{result.score===null?'Đã nộp bài. Điểm chưa được công bố.':'Đã nộp bài: '+result.score+'/'+result.totalScore+' điểm'}</p>}
+        {duplicateReceipt&&duplicateReceipt.actorId===data.actorId&&<section role="alert" className="rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950 space-y-2">
+          <p>Lượt thi đã có kết quả trước đó. Kết quả chính thức được giữ nguyên; câu trả lời hiện tại chưa được xác nhận là bài đã chấm.</p>
+          <div className="flex flex-wrap gap-2">
+            <button className="rounded-lg border px-3 py-2 font-semibold" onClick={()=>exportDraft(duplicateReceipt.attemptId,duplicateReceipt.version,duplicateReceipt.answers)}>Tải câu trả lời hiện tại</button>
+            {hasSaved(duplicateReceipt.attemptId)&&<button className="rounded-lg border px-3 py-2 font-semibold" onClick={()=>downloadSaved(duplicateReceipt.attemptId)}>Tải bản nháp đã giữ</button>}
+          </div>
+        </section>}
         {review&&review.actorId===data.actorId&&<section ref={reviewSection} className={panel}>
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="font-bold text-lg">Đáp án bài giao đã nộp</h2>
@@ -267,6 +283,7 @@ export default function ClassroomWorkspace(){
               {a.status==='expired'&&<p className="text-sm font-semibold text-rose-700">Lượt thi đã hết hạn</p>}
               {a.status==='in_progress'&&a.attempt_deadline&&<p className="text-xs text-indigo-700">Hạn lượt đang làm: {display(a.attempt_deadline)}</p>}
               {a.submitted_at?<div className="space-y-2"><p className="text-sm text-emerald-700 font-semibold">{a.score===null?'Đã nộp. Điểm chưa được công bố.':'Đã nộp: '+a.score+'/'+a.total_score+' điểm'}</p>
+                {a.attempt_id&&hasSaved(a.attempt_id)&&<button className="rounded-lg border px-3 py-2 text-sm" onClick={()=>downloadSaved(a.attempt_id!)}>Tải bản nháp còn lại của bài đã nộp</button>}
                 {a.can_review&&<button disabled={busy} className="rounded-lg border px-3 py-2 text-sm font-semibold" onClick={()=>openReview(a)}>Xem đáp án bài giao</button>}</div>:
                <div className="flex flex-wrap gap-2">
                  <button disabled={busy||!['available','in_progress'].includes(a.status||'')} className={button} onClick={()=>begin(a.id)}>{a.attempt_id?'Tiếp tục làm bài':'Bắt đầu bài giao'}</button>

@@ -58,8 +58,9 @@ describe.skipIf(!enabled)('Classroom and immutable assignments — isolated Post
     await db.exam.update({where:{id:f.paper.id},data:{questionsJson:JSON.stringify([{...questions[0],correctAnswer:'B'}])}});
     await expect(service.submit(f.outsider.id,attempt.id,{1:'A'})).rejects.toThrow('ASSIGNMENT_ACCESS_DENIED');
     const [a,b]=await Promise.all([service.submit(f.student.id,attempt.id,{1:'A'}),service.submit(f.student.id,attempt.id,{1:'A'})]);
-    expect(a).toEqual({score:10,totalScore:10});expect(b).toEqual(a);
-    expect(await service.submit(f.student.id,attempt.id,{1:'B'})).toEqual(a);
+    expect(a).toMatchObject({score:10,totalScore:10});expect(b).toMatchObject({score:10,totalScore:10});
+    expect([a.alreadySubmitted,b.alreadySubmitted].sort()).toEqual([false,true]);
+    expect(await service.submit(f.student.id,attempt.id,{1:'B'})).toEqual({score:10,totalScore:10,alreadySubmitted:true});
     expect((await service.start(f.student.id,f.assignmentId)).questions).toHaveLength(0);
     const [row]=await db.$queryRaw<{count:bigint}[]>`SELECT count(*) FROM qa_assignment_attempts WHERE assignment_id=${f.assignmentId}`;
     expect(row.count).toBe(1n);
@@ -123,13 +124,13 @@ describe.skipIf(!enabled)('Classroom and immutable assignments — isolated Post
     const attempt=await service.start(f.student.id,f.assignmentId);
     await expect(db.$executeRaw`DELETE FROM qa_assignment_attempts WHERE id=${attempt.id}`).rejects.toThrow();
     await expect(db.$executeRaw`UPDATE qa_assignment_attempts SET deadline=deadline+interval '1 minute' WHERE id=${attempt.id}`).rejects.toThrow();
-    expect(await service.submit(f.student.id,attempt.id,{1:'A'})).toEqual({score:10,totalScore:10});
+    expect(await service.submit(f.student.id,attempt.id,{1:'A'})).toEqual({score:10,totalScore:10,alreadySubmitted:false});
     await expect(db.$executeRaw`UPDATE qa_assignment_attempts SET score=0 WHERE id=${attempt.id}`).rejects.toThrow();
     await expect(db.$executeRaw`UPDATE qa_assignment_attempts SET answers='{}'::jsonb WHERE id=${attempt.id}`).rejects.toThrow();
     await expect(db.$executeRaw`DELETE FROM qa_assignment_attempts WHERE id=${attempt.id}`).rejects.toThrow();
     const [row]=await db.$queryRaw<{score:number;answers:object;deadline:Date}[]>`SELECT score,answers,deadline FROM qa_assignment_attempts WHERE id=${attempt.id}`;
     expect(row).toEqual({score:10,answers:{1:'A'},deadline:attempt.deadline});
-    expect(await service.submit(f.student.id,attempt.id,{1:'B'})).toEqual({score:10,totalScore:10});
+    expect(await service.submit(f.student.id,attempt.id,{1:'B'})).toEqual({score:10,totalScore:10,alreadySubmitted:true});
   });
 
 });

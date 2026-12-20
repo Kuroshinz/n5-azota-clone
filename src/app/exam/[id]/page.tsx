@@ -206,6 +206,7 @@ function ExamSession() {
       }, 50);
     }
   };
+  const [duplicateReceipt,setDuplicateReceipt]=useState<string|null>(null);
   const [previewResult, setPreviewResult] = useState<Submission | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState(false);
@@ -287,6 +288,7 @@ function ExamSession() {
     let active = true;
     setReadyId('');
     setHasStarted(false);
+    setDuplicateReceipt(null);
     setPasswordInput('');
     ticket.current = '';
     version.current = '';
@@ -658,7 +660,14 @@ function ExamSession() {
         return;
       }
       finished.current = true;
-      try { if (storageKey.current&&indexKey.current&&draftSnapshot.current) clearAttemptDraft(sessionStorage,storageKey.current,indexKey.current,draftSnapshot.current); } catch {}
+      // An idempotent response confirms the first official grade, not that
+      // this tab's possibly divergent answers were accepted. Preserve both.
+      if(!isPreview&&data.alreadySubmitted===true){
+        setDuplicateReceipt(submission.id);
+        setHasStarted(false);
+        return;
+      }
+      if(data.alreadySubmitted===false)try { if (storageKey.current&&indexKey.current&&draftSnapshot.current) clearAttemptDraft(sessionStorage,storageKey.current,indexKey.current,draftSnapshot.current); } catch {}
       if (isPreview) {
         setHasStarted(false);
         setPreviewResult(submission);
@@ -737,6 +746,23 @@ function ExamSession() {
         Đang tải đề thi...
       </div>
     );
+  }
+
+  if(duplicateReceipt){
+    return <main className="mx-auto flex min-h-screen max-w-lg flex-col justify-center p-4 sm:p-6">
+      <section className="rounded-2xl border border-amber-200 bg-white p-6 text-center shadow-sm space-y-4">
+        <AlertTriangle className="mx-auto h-10 w-10 text-amber-600"/>
+        <h1 className="text-xl font-bold text-gray-900">Lượt thi này đã có bài nộp</h1>
+        <p className="break-words text-sm text-gray-600">{exam.title}</p>
+        <p role="status" className="text-sm text-amber-900">Máy chủ giữ nguyên bài nộp chính thức đầu tiên, không chấm lại các đáp án từ thẻ này. Hãy tải bản nháp hiện tại trước khi rời trang nếu cần đối chiếu.</p>
+        <div className="grid gap-2">
+          <button type="button" onClick={downloadDraft} className="rounded-xl border border-amber-300 px-4 py-3 text-sm font-semibold">Tải bản nháp hiện tại</button>
+          <button type="button" onClick={downloadSavedDraft} className="rounded-xl border border-slate-200 px-4 py-3 text-sm font-semibold">Tải bản nháp đã lưu</button>
+          {accessError&&<p role="alert" className="text-sm text-amber-900">{accessError}</p>}
+          <Link href={`/exam/${encodeURIComponent(exam.id)}/result/${encodeURIComponent(duplicateReceipt)}`} className="zenox-primary rounded-xl px-4 py-3 text-sm font-semibold">Xem bài đã nộp</Link>
+        </div>
+      </section>
+    </main>;
   }
 
   // A test run is never persisted, so show its result in this session instead of
