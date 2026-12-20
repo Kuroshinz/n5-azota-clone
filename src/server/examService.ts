@@ -1,3 +1,4 @@
+import {requireExamAuthority,type ExamMutationAuthority} from './examAuthority';
 import { readStoredAnswers, answersFitQuestions, InvalidAnswersForExam } from './submissionPayload';
 import { normalizeProctoringReport, readProctoringReport } from './proctoringPayload';
 import { protect, visibleSettings, migratePin, storeLocalPin, permitsStoredPin, ExamAccessChanged } from './examPin';
@@ -51,8 +52,8 @@ export class ExamService {
     return parsed;
   }
 
-  public async saveExam(exam: Exam, { durable = false, source = '', sourceRevision, expected, createOnly = false }: {
-    durable?: boolean; source?: string; sourceRevision?: string; expected?: Exam; createOnly?: boolean;
+  public async saveExam(exam: Exam, { durable = false, source = '', sourceRevision, expected, createOnly = false, authority }: {
+    durable?: boolean; source?: string; sourceRevision?: string; expected?: Exam; createOnly?: boolean; authority?:ExamMutationAuthority;
   } = {}): Promise<Exam> {
     if (!exam.settings) exam.settings = { ...DEFAULT_EXAM_SETTINGS };
     if (durable && !isDatabaseConfigured && process.env.NODE_ENV === 'production') {
@@ -102,13 +103,18 @@ export class ExamService {
     const saved=await prisma.$transaction(async tx => {
       // Serialize all question writes with grading and deletion. A separate
       // count after taking the row lock sees committed concurrent submissions.
+      let sourceAuthorId:string|null|undefined;
       if(source){
         await tx.$queryRaw(Prisma.sql`SELECT id FROM exams WHERE id = ${source} FOR UPDATE`);
         const sourceRow=await tx.exam.findUnique({where:{id:source}});
         checkSource(sourceRow?rowEditRevision(sourceRow):undefined);
+        sourceAuthorId=sourceRow?.authorId;
       }
       await tx.$queryRaw(Prisma.sql`SELECT id FROM exams WHERE id = ${exam.id} FOR UPDATE`);
       const row = await tx.exam.findUnique({where:{id:exam.id}});
+      if(authority)await requireExamAuthority(tx,authority,[
+        ...(source?[sourceAuthorId]:[]),row?row.authorId:safeAuthorId,safeAuthorId
+      ]);
       const current = row ? {id:row.id,questions:JSON.parse(row.questionsJson),authorId:row.authorId,editRevision:rowEditRevision(row)} : null;
       checkExisting(current);
       if (current && examVersion(current) !== examVersion(exam) && await tx.submission.count({where:{examId:exam.id}})) {
@@ -263,9 +269,9 @@ export class ExamService {
     }));
   }
 
-  public async deleteExam(id: string,expectedRevision?:string): Promise<boolean> {
+  public async deleteExam(id: string,expectedRevision?:string,authority?:ExamMutationAuthority): Promise<boolean> {
     if (isDatabaseConfigured) {
-      const count = await deleteEmptyExams([id],expectedRevision?{id,revision:expectedRevision}:undefined);
+      const count = await deleteEmptyExams([id],expectedRevision?{id,revision:expectedRevision}:undefined,authority);
       if (!count) return false;
     } else {
       if (process.env.NODE_ENV === 'production') throw new Error('PostgreSQL is required to delete an exam');

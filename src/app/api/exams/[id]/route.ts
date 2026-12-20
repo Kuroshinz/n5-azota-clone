@@ -1,3 +1,4 @@
+import {ExamMutationForbidden} from '@/server/examAuthority';
 import {examPublicationError} from '@/utils/examPublication';
 import {privateExamClone} from '@/server/examClone';
 import { studentPaper } from '@/server/studentPaper';
@@ -121,11 +122,12 @@ export async function PUT(
     if(existing.isPublic===false&&updatedExam.isPublic===true){
       const issue=examPublicationError(updatedExam);if(issue)return NextResponse.json({success:false,error:issue},{status:400});
     }
-    await examService.saveExam(updatedExam, {durable:true,expected:existing});
+    await examService.saveExam(updatedExam, {durable:true,expected:existing,authority:{actorId:currentUser.userId}});
     return NextResponse.json({ success: true, exam: updatedExam });
   } catch (error: any) {
     const authFailure = authErrorResponse(error);
     if (authFailure) return authFailure;
+    if(error instanceof ExamMutationForbidden)return NextResponse.json({success:false,code:error.code,error:error.message},{status:403});
     if (error instanceof ExamEditConflict) return NextResponse.json({success:false,code:'EXAM_EDIT_CONFLICT',error:error.message},{status:409});
     return NextResponse.json({ success: false, error: 'Máy chủ chưa xác nhận lưu đề.' }, { status: 503 });
   }
@@ -160,7 +162,7 @@ export async function DELETE(
     if(confirmed!==null&&!validEditRevision(confirmed))return NextResponse.json({success:false,error:'Phiên bản xác nhận xóa đề không hợp lệ.'},{status:400});
     checkEditRevision(confirmed??undefined,existing);
     if(!existing.editRevision)throw new ExamEditConflict();
-    const success = await examService.deleteExam(id,existing.editRevision);
+    const success = await examService.deleteExam(id,existing.editRevision,{actorId:currentUser.userId});
     if (!success) {
       return NextResponse.json({ success: false, error: 'Không thể xóa đề thi' }, { status: 400 });
     }
@@ -168,6 +170,7 @@ export async function DELETE(
   } catch (error: any) {
     const authFailure = authErrorResponse(error);
     if (authFailure) return authFailure;
+    if(error instanceof ExamMutationForbidden)return NextResponse.json({success:false,code:error.code,error:error.message},{status:403});
     if (error instanceof ExamHasSubmissions) return NextResponse.json({success:false,error:examDeletionBlocked}, {status:409});
     if(error instanceof ExamEditConflict)return NextResponse.json({success:false,code:'EXAM_EDIT_CONFLICT',error:'Đề đã thay đổi kể từ lúc xác nhận. Tải lại danh sách và kiểm tra trước khi xóa.'},{status:409});
     return NextResponse.json({ success: false, error: 'Máy chủ chưa xác nhận xóa đề.' }, { status: 503 });
@@ -205,11 +208,12 @@ export async function POST(
       body.title!==undefined&&(typeof body.title!=='string'||!body.title.trim()))
       return NextResponse.json({success:false,error:'Dữ liệu nhân bản không hợp lệ.'},{status:400});
     const clonedExam=privateExamClone(existing,currentUser.userId,body.title?.trim()||existing.title+' (Bản sao)');
-    await examService.saveExam(clonedExam,{source:id,sourceRevision:existing.editRevision,durable:true,createOnly:true});
+    await examService.saveExam(clonedExam,{source:id,sourceRevision:existing.editRevision,durable:true,createOnly:true,authority:{actorId:currentUser.userId}});
     return NextResponse.json({ success: true, exam: clonedExam });
   } catch (error: any) {
     const authFailure = authErrorResponse(error);
     if (authFailure) return authFailure;
+    if(error instanceof ExamMutationForbidden)return NextResponse.json({success:false,code:error.code,error:error.message},{status:403});
     if(error instanceof ExamEditConflict)return NextResponse.json({success:false,code:'EXAM_EDIT_CONFLICT',error:error.message},{status:409});
     return NextResponse.json({success:false,error:'Chưa xác nhận được bản sao. Kiểm tra danh sách đề trước khi thử lại.'},{status:503});
   }
