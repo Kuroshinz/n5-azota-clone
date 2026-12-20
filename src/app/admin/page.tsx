@@ -437,11 +437,15 @@ export default function AdminDashboardPage() {
 
   // Exam Actions: Toggle Public/Private
   const handleToggleVisibility = async (examId: string, currentPublic: boolean) => {
+    const exam=examsList.find(e=>e.id===examId);
+    const editRevision=exam?.editRevision;
+    if(typeof editRevision!=='string'||!/^[a-f0-9]{64}$/.test(editRevision)){showToast('Chưa xác nhận phiên bản đề. Hãy tải lại danh sách.','error');return;}
+    if(!currentPublic&&!window.confirm(`Công khai đề thi \"${exam.title}\" để học sinh có thể truy cập theo cấu hình hiện tại?`))return;
     try {
       const res = await fetch('/api/admin/exams', {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ examId, isPublic: !currentPublic }),
+        body: JSON.stringify({ examId, isPublic: !currentPublic, editRevision }),
       });
       const data = await res.json();
       if (data.success) {
@@ -449,6 +453,7 @@ export default function AdminDashboardPage() {
         loadExams();
       } else {
         showToast(data.error || 'Cập nhật thất bại', 'error');
+        if(data.code==='EXAM_EDIT_CONFLICT')loadExams();
       }
     } catch {
       showToast('Lỗi máy chủ', 'error');
@@ -457,15 +462,18 @@ export default function AdminDashboardPage() {
 
   // Exam Actions: Delete Exam
   const handleDeleteExam = async (examId: string, title: string) => {
+    const revision=examsList.find(e=>e.id===examId)?.editRevision;
+    if(typeof revision!=='string'||!/^[a-f0-9]{64}$/.test(revision)){showToast('Chưa xác nhận được phiên bản đề. Hãy tải lại danh sách trước khi xóa.', 'error');return;}
     if (!window.confirm(`Bạn có chắc muốn xóa đề thi "${title}"? Chỉ đề chưa có bài nộp mới được xóa.`)) return;
     try {
-      const res = await fetch(`/api/admin/exams?examId=${examId}`, { method: 'DELETE' });
+      const res = await fetch(`/api/admin/exams?examId=${encodeURIComponent(examId)}`, { method: 'DELETE', headers:{'x-exam-edit-revision':revision} });
       const data = await res.json();
       if (data.success) {
         showToast('Đã xóa đề thi thành công');
         loadExams();
       } else {
         showToast(data.error || 'Xóa đề thi thất bại', 'error');
+        if(data.code==='EXAM_EDIT_CONFLICT')loadExams();
       }
     } catch {
       showToast('Lỗi máy chủ', 'error');
@@ -741,11 +749,15 @@ export default function AdminDashboardPage() {
 
   const handleBulkExamVisibility = async (isPublic: boolean) => {
     if (selectedExamIds.size === 0) return;
+    const examIds=Array.from(selectedExamIds);
+    const editRevisions=examIds.map(id=>({id,revision:examsList.find(e=>e.id===id)?.editRevision}));
+    if(editRevisions.some(e=>typeof e.revision!=='string'||!/^[a-f0-9]{64}$/.test(e.revision))){showToast('Chưa xác nhận phiên bản của tất cả đề đã chọn. Hãy tải lại danh sách.','error');return;}
+    if(isPublic&&!window.confirm(`Công khai ${examIds.length} đề đã chọn? Nếu một đề thay đổi hoặc chưa hợp lệ, toàn bộ thao tác bị từ chối.`))return;
     try {
       const res = await fetch('/api/admin/exams', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action: 'bulk_visibility', examIds: Array.from(selectedExamIds), isPublic }),
+        body: JSON.stringify({ action: 'bulk_visibility', examIds, isPublic, editRevisions }),
       });
       const data = await res.json();
       if (data.success) {
@@ -754,6 +766,7 @@ export default function AdminDashboardPage() {
         loadExams();
       } else {
         showToast(data.error || 'Thao tác thất bại', 'error');
+        if(data.code==='EXAM_EDIT_CONFLICT')loadExams();
       }
     } catch {
       showToast('Lỗi kết nối máy chủ', 'error');
@@ -762,12 +775,15 @@ export default function AdminDashboardPage() {
 
   const handleBulkExamDelete = async () => {
     if (selectedExamIds.size === 0) return;
-    if (!confirm(`Bạn có chắc chắn muốn xóa ${selectedExamIds.size} đề thi đã chọn? Nếu có đề đã có bài nộp, toàn bộ thao tác bị từ chối.`)) return;
+    const examIds=Array.from(selectedExamIds);
+    const editRevisions=examIds.map(id=>({id,revision:examsList.find(e=>e.id===id)?.editRevision}));
+    if(editRevisions.some(e=>typeof e.revision!=='string'||!/^[a-f0-9]{64}$/.test(e.revision))){showToast('Chưa xác nhận được phiên bản của tất cả đề đã chọn. Hãy tải lại danh sách.', 'error');return;}
+    if (!confirm(`Bạn có chắc chắn muốn xóa ${examIds.length} đề thi đã chọn? Nếu có đề đã thay đổi hoặc có bài nộp, toàn bộ thao tác bị từ chối.`)) return;
     try {
       const res = await fetch('/api/admin/exams', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action: 'bulk_delete', examIds: Array.from(selectedExamIds) }),
+        body: JSON.stringify({ action: 'bulk_delete', examIds, editRevisions }),
       });
       const data = await res.json();
       if (data.success) {
@@ -776,6 +792,7 @@ export default function AdminDashboardPage() {
         loadExams();
       } else {
         showToast(data.error || 'Thao tác thất bại', 'error');
+        if(data.code==='EXAM_EDIT_CONFLICT')loadExams();
       }
     } catch {
       showToast('Lỗi kết nối máy chủ', 'error');
@@ -1646,6 +1663,7 @@ export default function AdminDashboardPage() {
                         <input
                           type="checkbox"
                           checked={selectedExamIds.has(e.id)}
+                          aria-label={`Chọn đề ${e.title}`}
                           onChange={() => handleToggleSelectExam(e.id)}
                           className="rounded text-indigo-600 cursor-pointer"
                         />
@@ -1673,6 +1691,7 @@ export default function AdminDashboardPage() {
                       <td className="px-4 py-3">
                         <button
                           onClick={() => handleToggleVisibility(e.id, e.isPublic)}
+                          aria-label={e.isPublic?`Chuyển đề ${e.title} sang riêng tư`:`Công khai đề ${e.title}`}
                           className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-bold cursor-pointer transition ${
                             e.isPublic
                               ? 'bg-emerald-50 text-emerald-700 border border-emerald-200 hover:bg-emerald-100'
@@ -1787,6 +1806,7 @@ export default function AdminDashboardPage() {
                       <input
                         type="checkbox"
                         checked={selectedExamIds.has(e.id)}
+                          aria-label={`Chọn đề ${e.title}`}
                         onChange={() => handleToggleSelectExam(e.id)}
                         className="rounded text-indigo-600 cursor-pointer h-4 w-4 mt-0.5 shrink-0"
                       />
@@ -1797,7 +1817,8 @@ export default function AdminDashboardPage() {
                     </div>
 
                     <button
-                      onClick={() => handleToggleVisibility(e.id, !e.isPublic)}
+                      onClick={() => handleToggleVisibility(e.id, e.isPublic)}
+                          aria-label={e.isPublic?`Chuyển đề ${e.title} sang riêng tư`:`Công khai đề ${e.title}`}
                       className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold shrink-0 ${
                         e.isPublic
                           ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'

@@ -1,10 +1,12 @@
+import {updateExamVisibility,InvalidExamPublication} from '@/server/examVisibility';
+import {examPublicationError} from '@/utils/examPublication';
 import {privateExamClone} from '@/server/examClone';
 import {buildExamAnalytics} from '@/server/adminExamAnalytics';
 import { authErrorResponse } from '@/server/authErrors';
-import { ExamEditConflict, validEditRevision, checkEditRevision } from '@/server/examVersion';
+import { ExamEditConflict, validEditRevision, checkEditRevision, rowEditRevision } from '@/server/examVersion';
 import { examCode, normalizeExamCode } from '@/utils/examCode';
 import { examSettingsError, mergeExamSettings } from '@/utils/examSettings';
-import { deleteEmptyExams, ExamHasSubmissions, examDeletionBlocked, ExamHasAssignments, examAssignmentDeletionBlocked } from '@/server/examDeletion';
+import { deleteEmptyExams, ExamHasSubmissions, examDeletionBlocked, ExamHasAssignments, examAssignmentDeletionBlocked, type ExamDeletionRevision } from '@/server/examDeletion';
 import { safeJSON, migratePin } from '@/server/examPin';
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma, isDatabaseConfigured } from '@/server/prisma';
@@ -83,6 +85,8 @@ export async function GET(req: NextRequest) {
           totalQuestions: true,
           isPublic: true,
           settingsJson: true,
+          questionsJson: true,
+          authorId: true,
           createdAt: true,
           author: {
             select: { id: true, fullName: true, phone: true, email: true }
@@ -93,12 +97,20 @@ export async function GET(req: NextRequest) {
         }
       });
 
-      for (const row of exams) {
-        if (row.settingsJson && JSON.parse(row.settingsJson)?.password) {
-          await migratePin(row.id,row.settingsJson);
-        }
+      const summaries = [];
+      for (const row of exams.filter(e=>!code || examCode(e.id)===code)) {
+        // If a legacy PIN is upgraded, calculate the revision from the exact
+        // post-migration state rather than handing the UI an already stale hash.
+        const settingsJson=row.settingsJson&&JSON.parse(row.settingsJson)?.password
+          ? JSON.stringify(await migratePin(row.id,row.settingsJson)) : row.settingsJson;
+        const {questionsJson,authorId,...summary}=row;
+        let editRevision:string|null=null;
+        // A malformed historical question payload remains visible, but cannot
+        // be confirmed for deletion from the UI. Never expose it to the list.
+        try { editRevision=rowEditRevision({...row,settingsJson}); } catch {}
+        summaries.push({...summary,settingsJson:safeJSON(settingsJson),editRevision});
       }
-      return NextResponse.json({ success: true, exams:exams.filter(e=>!code || examCode(e.id)===code).map(e => ({...e,settingsJson:safeJSON(e.settingsJson)})) });
+      return NextResponse.json({success:true,exams:summaries},{headers:{'Cache-Control':'private, no-store'}});
     } catch { return unavailable(); }
   } catch (err: any) {
     const authFailure = authErrorResponse(err);
@@ -134,10 +146,18 @@ export async function POST(req: NextRequest) {
         return NextResponse.json({ success:false, error:'Danh sách đề hoặc trạng thái không hợp lệ.' }, {status:400});
       }
       const ids = Array.from(new Set<string>(examIds));
-      const where = { id: { in: ids } };
+      let revisions:ExamDeletionRevision[]|undefined;
+      if(body.editRevisions!==undefined){
+        const entries:unknown=body.editRevisions;
+        if(!Array.isArray(entries)||entries.length!==ids.length||
+          entries.some(entry=>!entry||typeof entry!=='object'||!ids.includes(entry.id)||!validEditRevision(entry.revision))||
+          new Set(entries.map(entry=>entry.id)).size!==ids.length)
+          return NextResponse.json({success:false,error:'Danh sách phiên bản xác nhận không hợp lệ.'},{status:400});
+        revisions=entries.map(({id,revision})=>({id,revision}));
+      }
       const result = action === 'bulk_delete'
-        ? {count: await deleteEmptyExams(ids)}
-        : await prisma.exam.updateMany({where, data:{isPublic}});
+        ? {count: await deleteEmptyExams(ids,revisions)}
+        : await updateExamVisibility(ids,isPublic,revisions);
       const verb = action === 'bulk_delete' ? 'xóa' : 'cập nhật';
       return NextResponse.json({success:true, count:result.count,
         message: `Đã ${verb} ${result.count}/${ids.length} đề thi.`});
@@ -167,9 +187,10 @@ export async function POST(req: NextRequest) {
   } catch (err: any) {
     const authFailure = authErrorResponse(err);
     if (authFailure) return authFailure;
+    if (err instanceof InvalidExamPublication) return NextResponse.json({success:false,error:err.message},{status:400});
     if (err instanceof ExamHasSubmissions) return NextResponse.json({success:false,error:examDeletionBlocked}, {status:409});
     if (err instanceof ExamHasAssignments) return NextResponse.json({success:false,code:'EXAM_HAS_ASSIGNMENTS',error:examAssignmentDeletionBlocked}, {status:409});
-    if (err instanceof ExamEditConflict) return NextResponse.json({success:false,code:'EXAM_EDIT_CONFLICT',error:err.message},{status:409});
+    if (err instanceof ExamEditConflict) return NextResponse.json({success:false,code:'EXAM_EDIT_CONFLICT',error:'Đề đã thay đổi kể từ lúc xác nhận. Hãy tải lại danh sách và kiểm tra trước khi tiếp tục.'},{status:409});
     return unavailable();
   }
 }
@@ -225,6 +246,9 @@ export async function PUT(req: NextRequest) {
       settings: mergedSettings,
     };
 
+    if(existing.isPublic===false&&updated.isPublic===true){
+      const issue=examPublicationError(updated);if(issue)return invalid(issue);
+    }
     await examService.saveExam(updated, {durable:true,expected:existing});
     return NextResponse.json({
       success: true,
@@ -254,30 +278,20 @@ export async function PATCH(req: NextRequest) {
     }
     if (!isDatabaseConfigured) return unavailable();
 
-    const body = await req.json();
-    const { examId, isPublic } = body;
-
-    if (!examId || typeof isPublic !== 'boolean') {
-      return NextResponse.json(
-        { success: false, error: 'Dữ liệu không hợp lệ' },
-        { status: 400 }
-      );
-    }
-
-
-
-    try {
-      const updated = await prisma.exam.update({
-        where: { id: examId },
-        data: { isPublic },
-        select: { id: true, title: true, isPublic: true }
-      });
-
-      return NextResponse.json({ success: true, exam: updated });
-    } catch { return unavailable(); }
+    const body=await req.json().catch(()=>null);
+    if(!body||typeof body!=='object'||Array.isArray(body)||
+      typeof body.examId!=='string'||!body.examId.trim()||typeof body.isPublic!=='boolean'||
+      body.editRevision!==undefined&&!validEditRevision(body.editRevision))
+      return NextResponse.json({success:false,error:'Dữ liệu hoặc phiên bản xác nhận không hợp lệ.'},{status:400});
+    const {examId,isPublic,editRevision}=body;
+    const updated=await updateExamVisibility([examId],isPublic,editRevision===undefined?undefined:[{id:examId,revision:editRevision}]);
+    if(!updated.count)return NextResponse.json({success:false,error:'Không tìm thấy đề thi'},{status:404});
+    return NextResponse.json({success:true,exam:updated.exam});
   } catch (err: any) {
-    const authFailure = authErrorResponse(err);
-    if (authFailure) return authFailure;
+    const authFailure=authErrorResponse(err);
+    if(authFailure)return authFailure;
+    if(err instanceof InvalidExamPublication)return NextResponse.json({success:false,error:err.message},{status:400});
+    if(err instanceof ExamEditConflict)return NextResponse.json({success:false,code:'EXAM_EDIT_CONFLICT',error:'Đề đã thay đổi. Hãy tải lại danh sách trước khi đổi trạng thái.'},{status:409});
     return unavailable();
   }
 }
@@ -309,7 +323,9 @@ export async function DELETE(req: NextRequest) {
 
 
 
-    const count = await deleteEmptyExams([examId]);
+    const revision=req.headers.get('x-exam-edit-revision');
+    if(revision!==null&&!validEditRevision(revision))return NextResponse.json({success:false,error:'Phiên bản xác nhận không hợp lệ.'},{status:400});
+    const count = await deleteEmptyExams([examId],revision===null?undefined:{id:examId,revision});
     if (!count) return NextResponse.json({success:false,error:'Không tìm thấy đề thi'}, {status:404});
     return NextResponse.json({ success: true, message: 'Đã xóa đề thi thành công' });
   } catch (err: any) {
@@ -317,6 +333,7 @@ export async function DELETE(req: NextRequest) {
     if (authFailure) return authFailure;
     if (err instanceof ExamHasSubmissions) return NextResponse.json({success:false,error:examDeletionBlocked}, {status:409});
     if (err instanceof ExamHasAssignments) return NextResponse.json({success:false,code:'EXAM_HAS_ASSIGNMENTS',error:examAssignmentDeletionBlocked}, {status:409});
+    if (err instanceof ExamEditConflict) return NextResponse.json({success:false,code:'EXAM_EDIT_CONFLICT',error:'Đề đã thay đổi kể từ lúc xác nhận. Tải lại danh sách và kiểm tra trước khi xóa.'},{status:409});
     return unavailable();
   }
 }

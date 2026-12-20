@@ -1,3 +1,4 @@
+import {examPublicationError} from '@/utils/examPublication';
 import {privateExamClone} from '@/server/examClone';
 import { studentPaper } from '@/server/studentPaper';
 import { authErrorResponse } from '@/server/authErrors';
@@ -117,6 +118,9 @@ export async function PUT(
       questions,
       totalQuestions: questions.length,
     };
+    if(existing.isPublic===false&&updatedExam.isPublic===true){
+      const issue=examPublicationError(updatedExam);if(issue)return NextResponse.json({success:false,error:issue},{status:400});
+    }
     await examService.saveExam(updatedExam, {durable:true,expected:existing});
     return NextResponse.json({ success: true, exam: updatedExam });
   } catch (error: any) {
