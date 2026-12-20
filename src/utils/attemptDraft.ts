@@ -130,3 +130,39 @@ export function pendingDraftProof(raw:string|null) {
     return {attemptId:saved.attemptId as string,examVersion:saved.examVersion as string,attemptToken:saved.attemptToken as string};
   }catch{return null;}
 }
+
+export type DraftStorageSnapshot={raw:string|null;index:string|null};
+type DraftWriter=Pick<Storage,'getItem'|'setItem'|'removeItem'>;
+export function captureDraftStorage(storage:DraftReader,key:string,index:string):DraftStorageSnapshot {
+  return {raw:storage.getItem(key),index:storage.getItem(index)};
+}
+export function draftStorageMatches(storage:DraftReader,key:string,index:string,expected:DraftStorageSnapshot) {
+  const observed=captureDraftStorage(storage,key,index);
+  return observed.raw===expected.raw&&observed.index===expected.index;
+}
+
+/** Best-effort compare-and-write within this tab. Track partial success (e.g. quota
+ * error writing the index) so retry cannot accidentally overwrite another draft.
+ * This is not a cross-device or cross-tab locking mechanism. */
+export function writeAttemptDraft(storage:DraftWriter,key:string,index:string,expected:DraftStorageSnapshot,raw:string) {
+  let snapshot=expected;
+  try{
+    if(!draftStorageMatches(storage,key,index,expected))return {kind:'conflict',snapshot} as const;
+    storage.setItem(key,raw);
+    snapshot={...snapshot,raw};
+    storage.setItem(index,key);
+    snapshot={...snapshot,index:key};
+    return {kind:'saved',snapshot} as const;
+  }catch{return {kind:'unavailable',snapshot} as const;}
+}
+
+/** Only remove the exact bytes/index this attempt last stored. A later change
+ * may belong to another view; successful grading does not authorize erasing it. */
+export function clearAttemptDraft(storage:DraftWriter,key:string,index:string,expected:DraftStorageSnapshot) {
+  try{
+    if(!draftStorageMatches(storage,key,index,expected))return false;
+    storage.removeItem(key);
+    if(expected.index===key&&storage.getItem(index)===key)storage.removeItem(index);
+    return true;
+  }catch{return false;}
+}
