@@ -3,6 +3,7 @@ import { NextRequest } from 'next/server';
 import type { PrismaClient } from '@prisma/client';
 import { authService } from '@/server/authService';
 import { GET,POST } from '@/app/api/qa/classroom/route';
+import { classroomQaEnabled } from './guard';
 import { localClassroomDb } from './service';
 
 const req=(token?:string,body?:object)=>new NextRequest('http://localhost/api/qa/classroom',{
@@ -17,9 +18,7 @@ it('QA endpoints return 404 before authentication if DB configuration is not exp
     expect((await POST(req(undefined,{action:'create_class',name:'not authorized'}))).status).toBe(404);
   }finally{vi.unstubAllEnvs();}
 });
-const enabled=process.env.ZENOX_QA_LOCAL_DB==='1'&&
-  /^postgresql:\/\/[^/]+@127\.0\.0\.1:\d+\/zenox_qa_classroom$/.test(process.env.ZENOX_CLASSROOM_QA_URL||'')&&
-  process.env.DATABASE_URL===process.env.ZENOX_CLASSROOM_QA_URL;
+const enabled=classroomQaEnabled();
 describe.skipIf(!enabled)('Classroom API permissions (disposable localhost only)',()=>{
   let db:PrismaClient;
   beforeAll(()=>{db=localClassroomDb();});
@@ -74,6 +73,38 @@ describe.skipIf(!enabled)('Classroom API permissions (disposable localhost only)
     expect(own.submitted_count).toBe(1);expect(own.assigned_count).toBe(1);
     expect((await (await get(student.token)).json()).assigned[0].score).toBe(10);
   });
+  it('shows only the learner’s own submitted snapshot when frozen policy permits answer review',async()=>{
+    const [teacher,student,sibling,outsider]=await Promise.all([account(),account(),account(),account()]);
+    const question={id:1,type:'multiple_choice',rawText:'QA',content:'Review?',score:10,options:[{key:'A',content:'A'},{key:'B',content:'B'}],correctAnswer:'A',explanation:'Frozen explanation'};
+    const exam=await db.exam.create({data:{id:crypto.randomUUID(),title:'QA review',authorId:teacher.user.id,questionsJson:JSON.stringify([question]),settingsJson:JSON.stringify({showResultAfterSubmit:'score_and_answers'}),totalQuestions:1,durationMinutes:10}});
+    const {id:classId}=await (await post(teacher.token,{action:'create_class',name:'QA review class'})).json();
+    for(const learner of [student,sibling])expect((await post(teacher.token,{action:'enroll',classId,phone:learner.user.phone})).status).toBe(200);
+    const schedule={opensAt:new Date(Date.now()-60000).toISOString(),closesAt:new Date(Date.now()+600000).toISOString()};
+    const {id:assignmentId}=await (await post(teacher.token,{action:'assign',classId,examId:exam.id,...schedule})).json();
+    const review=(token:string,id=assignmentId)=>post(token,{action:'review',assignmentId:id});
+    for(const actor of [student,sibling,outsider,teacher])expect((await review(actor.token)).status).toBe(403);
+    const {attempt}=await (await post(student.token,{action:'start',assignmentId})).json();
+    expect(attempt.questions[0]).not.toHaveProperty('correctAnswer');
+    expect((await review(student.token)).status).toBe(403);
+    await db.exam.update({where:{id:exam.id},data:{questionsJson:JSON.stringify([{...question,correctAnswer:'B',explanation:'New source'}]),settingsJson:JSON.stringify({showResultAfterSubmit:'hidden'})}});
+    expect((await post(student.token,{action:'submit',attemptId:attempt.id,answers:{1:'A'}})).status).toBe(200);
+    const res=await review(student.token);expect(res.status).toBe(200);expect(res.headers.get('cache-control')).toContain('no-store');
+    const body=(await res.json()).review;
+    expect(body).toMatchObject({assignmentId,version:attempt.version,answers:{1:'A'},score:10,totalScore:10,questions:[{correctAnswer:'A',explanation:'Frozen explanation'}]});
+    for(const actor of [sibling,outsider,teacher])expect((await review(actor.token)).status).toBe(403);
+    expect((await (await get(student.token)).json()).assigned[0].can_review).toBe(true);
+    expect((await (await get(sibling.token)).json()).assigned[0].can_review).toBe(false);
+    expect((await post(teacher.token,{action:'cancel_assignment',assignmentId})).status).toBe(200);
+    expect((await review(student.token)).status).toBe(200);
+    // Freeze score_only on another assignment, then relax the source policy.
+    await db.exam.update({where:{id:exam.id},data:{settingsJson:JSON.stringify({showResultAfterSubmit:'score_only'})}});
+    const {id:scoreOnly}=await (await post(teacher.token,{action:'assign',classId,examId:exam.id,...schedule})).json();
+    const {attempt:only}=await (await post(student.token,{action:'start',assignmentId:scoreOnly})).json();
+    expect((await post(student.token,{action:'submit',attemptId:only.id,answers:{1:'B'}})).status).toBe(200);
+    await db.exam.update({where:{id:exam.id},data:{settingsJson:JSON.stringify({showResultAfterSubmit:'score_and_answers'})}});
+    expect((await review(student.token,scoreOnly)).status).toBe(403);
+    expect((await (await get(student.token)).json()).assigned.find((a:{id:string})=>a.id===scoreOnly).can_review).toBe(false);
+  });
   it('freezes hidden score policy and exposes grades only to the assignment owner',async()=>{
     const [teacher,student,outsider]=await Promise.all([account(),account(),account()]);
     const question={id:1,type:'multiple_choice',rawText:'QA',content:'QA ?',score:10,options:[{key:'A',content:'A'},{key:'B',content:'B'}],correctAnswer:'A'};
@@ -88,7 +119,8 @@ describe.skipIf(!enabled)('Classroom API permissions (disposable localhost only)
     const retry=await (await post(student.token,{action:'submit',attemptId:attempt.id,answers:{1:'B'}})).json();
     expect(retry.result).toEqual(first.result);
     const assigned=(await (await get(student.token)).json()).assigned[0];
-    expect(assigned.score).toBeNull();expect(assigned.total_score).toBeNull();expect(assigned.submitted_at).not.toBeNull();
+    expect(assigned.score).toBeNull();expect(assigned.total_score).toBeNull();expect(assigned.submitted_at).not.toBeNull();expect(assigned.can_review).toBe(false);
+    expect((await post(student.token,{action:'review',assignmentId})).status).toBe(403);
     for(const actor of [student,outsider])expect((await post(actor.token,{action:'gradebook',assignmentId})).status).toBe(403);
     const report=await (await post(teacher.token,{action:'gradebook',assignmentId})).json();
     expect(report.rows).toEqual([expect.objectContaining({user_id:student.user.id,score:10,total_score:10})]);

@@ -1,6 +1,8 @@
 /** Isolated QA prototype only; never import this module from the production application. */
 import { PrismaClient } from '@prisma/client';
 import { randomUUID } from 'node:crypto';
+import { classroomQaEnabled } from './guard';
+import { readStoredAnswers } from '../../src/server/submissionPayload';
 import { examVersion } from '../../src/server/examVersion';
 import { calculateScore } from '../../src/storage/examStorage';
 import { validExamQuestionSet } from '../../src/utils/examReview';
@@ -8,7 +10,7 @@ import type { Exam, Question, StudentAnswerValue } from '../../src/types/exam';
 
 export function localClassroomDb() {
   const url=process.env.ZENOX_CLASSROOM_QA_URL||'';
-  if(process.env.ZENOX_QA_LOCAL_DB!=='1'||!/^postgresql:\/\/[^/]+@127\.0\.0\.1:\d+\/zenox_qa_classroom$/.test(url)) {
+  if(!classroomQaEnabled()) {
     throw new Error('Requires explicitly enabled disposable localhost classroom database');
   }
   return new PrismaClient({datasourceUrl:url});
@@ -42,7 +44,8 @@ export class ClassroomQA {
           WHEN now()>=COALESCE(makeup.closes_at,a.closes_at) THEN 'closed'
           ELSE 'available' END AS status,
         CASE WHEN a.result_policy='hidden' THEN NULL ELSE t.score END AS score,
-        CASE WHEN a.result_policy='hidden' THEN NULL ELSE t.total_score END AS total_score
+        CASE WHEN a.result_policy='hidden' THEN NULL ELSE t.total_score END AS total_score,
+        (a.result_policy='score_and_answers' AND t.submitted_at IS NOT NULL) AS can_review
         FROM qa_assignment_roster r JOIN qa_assignments a ON a.id=r.assignment_id
         JOIN qa_classrooms c ON c.id=a.classroom_id
         LEFT JOIN qa_assignment_attempts t ON t.assignment_id=a.id AND t.user_id=r.user_id
@@ -53,6 +56,20 @@ export class ClassroomQA {
         WHERE r.user_id=${actorId} ORDER BY a.opens_at DESC`,
     ]);
     return {classes,members,exams,owned,assigned};
+  }
+  async review(studentId:string,assignmentId:string){
+    // The submitted attempt and its immutable snapshot are the only sources.
+    // No read of the mutable source exam, another learner's answers, or an
+    // unsubmitted assignment is permitted.
+    const [row]=await this.db.$queryRaw<{id:string;title:string;version:string;questions:unknown;answers:unknown;score:number;total_score:number;submitted_at:Date}[]>`SELECT a.id,a.title,a.version,a.questions,t.answers,t.score,t.total_score,t.submitted_at
+      FROM qa_assignment_attempts t JOIN qa_assignments a ON a.id=t.assignment_id
+      WHERE a.id=${assignmentId} AND t.user_id=${studentId}
+        AND t.submitted_at IS NOT NULL AND a.result_policy='score_and_answers'`;
+    if(!row)throw new Error('ASSIGNMENT_REVIEW_DENIED');
+    const stored=readStoredAnswers(JSON.stringify(row.answers));
+    if(stored.answersUnavailable||!validExamQuestionSet(row.questions))throw new Error('ASSIGNMENT_REVIEW_UNAVAILABLE');
+    return {assignmentId:row.id,title:row.title,version:row.version,questions:row.questions,answers:stored.answers,
+      score:row.score,totalScore:row.total_score,submittedAt:row.submitted_at};
   }
   async gradebook(ownerId:string,assignmentId:string){
     const found=await this.db.$queryRaw<{id:string}[]>`SELECT a.id FROM qa_assignments a JOIN qa_classrooms c ON c.id=a.classroom_id WHERE a.id=${assignmentId} AND c.owner_id=${ownerId}`;

@@ -25,6 +25,8 @@ const failure=(error:unknown)=>{
     ASSIGNMENT_ACCESS_DENIED:[403,'Bạn không được giao bài hoặc lượt thi này.'],
     CLASS_OR_STUDENT_NOT_FOUND:[404,'Không tìm thấy lớp hoặc tài khoản học sinh.'],
     INVALID_EXAM:[409,'Đề nguồn chưa hợp lệ. Hãy kiểm tra câu hỏi và đáp án.'],
+    ASSIGNMENT_REVIEW_DENIED:[403,'Bạn chưa nộp bài này hoặc đề không cho xem đáp án.'],
+    ASSIGNMENT_REVIEW_UNAVAILABLE:[503,'Chưa thể xác minh dữ liệu bài đã nộp; điểm lưu vẫn được giữ.'],
     ASSIGNMENT_CLOSED:[409,'Bài giao chưa mở hoặc đã hết hạn.'],
     ASSIGNMENT_REVOKED:[409,'Bài giao của bạn đã được thu hồi. Bản nháp chưa bị xóa.'],
     ASSIGNMENT_CANCELLED:[409,'Bài giao đã được hủy. Bản nháp và bài đã nộp vẫn được giữ.'],
@@ -85,6 +87,9 @@ export async function POST(req:NextRequest){
       case 'extend_attempt':
         if(!id(body.assignmentId)||!id(body.attemptId)||!Number.isInteger(body.minutes)||body.minutes<5||body.minutes>120)return bad();
         return reply({success:true,deadline:await service.extend(actorId,body.assignmentId,body.attemptId,body.minutes)});
+      case 'review':
+        if(!id(body.assignmentId))return bad();
+        return reply({success:true,review:await service.review(actorId,body.assignmentId)});
       case 'gradebook':
         if(!id(body.assignmentId))return bad();
         return reply({success:true,rows:await service.gradebook(actorId,body.assignmentId)});

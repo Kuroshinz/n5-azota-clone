@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { randomUUID } from 'node:crypto';
 import type { PrismaClient } from '@prisma/client';
+import { classroomQaEnabled } from './guard';
 import { ClassroomQA, localClassroomDb } from './service';
 
 it('refuses non-local connection strings even when explicitly opted in',()=>{
@@ -8,8 +9,7 @@ it('refuses non-local connection strings even when explicitly opted in',()=>{
   try{expect(()=>localClassroomDb()).toThrow('Requires explicitly enabled disposable localhost');}
   finally{vi.unstubAllEnvs();}
 });
-const enabled=process.env.ZENOX_QA_LOCAL_DB==='1' &&
-  /^postgresql:\/\/[^/]+@127\.0\.0\.1:\d+\/zenox_qa_classroom$/.test(process.env.ZENOX_CLASSROOM_QA_URL||'');
+const enabled=classroomQaEnabled();
 describe.skipIf(!enabled)('Classroom and immutable assignments — isolated PostgreSQL',()=>{
   let db:PrismaClient,service:ClassroomQA;
   beforeAll(()=>{db=localClassroomDb();service=new ClassroomQA();});

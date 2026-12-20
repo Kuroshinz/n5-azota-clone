@@ -5,7 +5,7 @@ import { getAuthUser, isAdminOrOwner } from '@/server/authService';
 import { examService } from '@/server/examService';
 import { admits } from '@/server/examPin';
 import { examVersion } from '@/server/examVersion';
-import { ExamScheduleConflict, issueAttempt } from '@/server/examAttempt';
+import { ExamScheduleConflict, issueAttempt, expectedAttemptIdentityMatches, attemptIdentityChanged } from '@/server/examAttempt';
 
 export async function POST(req:NextRequest,{params}:{params:{id:string}}) {
   const reply=(body:object,status=200)=>NextResponse.json(body,{status,headers:{'Cache-Control':'private, no-store'}});
@@ -15,6 +15,7 @@ export async function POST(req:NextRequest,{params}:{params:{id:string}}) {
     const exam=await examService.getExam(params.id);
     if(!exam)return reply({success:false,error:'Không tìm thấy đề thi.'},404);
     const viewer=await getAuthUser(req, { rejectInvalid: true });
+    if(!expectedAttemptIdentityMatches(body.expectedUserId,viewer?.userId??null))return reply({success:false,code:'ATTEMPT_IDENTITY_CHANGED',error:attemptIdentityChanged},409);
     const manager=viewer&&(viewer.userId===exam.authorId||isAdminOrOwner(viewer));
     if(!manager&&(exam.isPublic===false||(exam.settings?.password&&!await admits(exam.id,body.ticket))))return reply({success:false,error:'Vui lòng xác thực lại quyền vào thi.'},403);
     if(body.examVersion!==examVersion(exam))return reply({success:false,code:'EXAM_VERSION_CHANGED',error:'Phiên bản đề đã thay đổi. Hãy tải lại trước khi làm bài.'},409);

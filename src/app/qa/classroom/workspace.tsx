@@ -2,19 +2,21 @@
 import {classroomGradeCsv,gradeStatusLabel,type GradeStatus} from '../../../../qa/classroom/gradeExport';
 import {inspectClassroomDraft,parseClassroomDraft,writeClassroomDraft,removeClassroomDraft} from '../../../../qa/classroom/draft';
 import { useEffect,useRef,useState } from 'react';
+import { QuestionCard } from '@/components/QuestionCard';
 import { Navbar } from '@/components/Navbar';
 import { fromLocalDateTime,toLocalDateTime } from '@/utils/examSettings';
-import type { StudentAnswerValue } from '@/types/exam';
+import type { Question as ReviewQuestion, StudentAnswerValue } from '@/types/exam';
 
 type ClassRow={id:string;name:string};
 type Member={class_id:string;user_id:string;full_name:string;phone:string};
 type ExamRow={id:string;title:string};
-type Assignment={id:string;class_id:string;class_name:string;title:string;version?:string;opens_at:string;closes_at:string;duration_minutes:number;cancelled_at:string|null;status?:'submitted'|'cancelled'|'expired'|'in_progress'|'not_open'|'closed'|'available'|'revoked';revoked_at?:string|null;revoked_count?:number;attempt_deadline?:string|null;extended_minutes?:number|null;makeup_closes_at?:string|null;attempt_id?:string|null;submitted_at?:string|null;score?:number|null;total_score?:number|null;assigned_count?:number;submitted_count?:number};
+type Assignment={id:string;class_id:string;class_name:string;title:string;version?:string;opens_at:string;closes_at:string;duration_minutes:number;cancelled_at:string|null;status?:'submitted'|'cancelled'|'expired'|'in_progress'|'not_open'|'closed'|'available'|'revoked';revoked_at?:string|null;revoked_count?:number;attempt_deadline?:string|null;extended_minutes?:number|null;makeup_closes_at?:string|null;attempt_id?:string|null;submitted_at?:string|null;score?:number|null;total_score?:number|null;assigned_count?:number;submitted_count?:number;can_review?:boolean};
 type Workspace={actorId:string;classes:ClassRow[];members:Member[];exams:ExamRow[];owned:Assignment[];assigned:Assignment[]};
 type Question={id:number;type?:string;content:string;score:number;options:{key:string;content:string}[];subItems?:{key:'a'|'b'|'c'|'d';content:string}[]};
 type Attempt={id:string;deadline:string;serverNow:number;version:string;submitted:boolean;questions:Question[]};
 type GradeRow={status:GradeStatus;user_id:string;attempt_id:string|null;extended_minutes:number|null;can_extend:boolean;can_makeup:boolean;can_revoke:boolean;revoked_at:string|null;makeup_closes_at:string|null;full_name:string;started_at:string|null;deadline:string|null;submitted_at:string|null;score:number|null;total_score:number|null};
 type Answers=Record<number,StudentAnswerValue>;
+type Review={assignmentId:string;title:string;version:string;questions:ReviewQuestion[];answers:Answers;score:number;totalScore:number;submittedAt:string};
 const field='w-full min-w-0 rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm';
 const button='rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 px-4 py-2 text-sm font-semibold text-white';
 const panel='min-w-0 rounded-2xl border border-slate-200 bg-white p-4 sm:p-5 space-y-3 shadow-sm';
@@ -29,6 +31,9 @@ export default function ClassroomWorkspace(){
   const [busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState('');
   const [attempt,setAttempt]=useState<Attempt|null>(null),[answers,setAnswers]=useState<Answers>({});
   const [remaining,setRemaining]=useState(0),[result,setResult]=useState<{score:number|null;totalScore:number|null}|null>(null);
+  const [review,setReview]=useState<{actorId:string;paper:Review}|null>(null);
+  const reviewSection=useRef<HTMLElement>(null);
+  useEffect(()=>{if(review)reviewSection.current?.scrollIntoView({block:'start',behavior:'smooth'});},[review]);
   const [gradebook,setGradebook]=useState<{id:string;rows:GradeRow[]}|null>(null);
   const [draftFailed,setDraftFailed]=useState(false);
   const [protectedDraft,setProtectedDraft]=useState(false);
@@ -48,6 +53,7 @@ export default function ClassroomWorkspace(){
   async function refresh(){
     const r=await fetch(api,{cache:'no-store'});const body=await r.json();
     if(!r.ok||!body.success)throw new Error(body.error||'Không tải được lớp.');
+    setReview(last=>last?.actorId===body.actorId?last:null);
     setData(body);setSelected(last=>body.classes.some((c:ClassRow)=>c.id===last)?last:body.classes[0]?.id||'');
     setExamId(last=>body.exams.some((e:ExamRow)=>e.id===last)?last:body.exams[0]?.id||'');
   }
@@ -111,7 +117,7 @@ export default function ClassroomWorkspace(){
     writeDraft(next);
   }
   function begin(assignmentId:string){
-    setResult(null);
+    setReview(null);setResult(null);
     void action({action:'start',assignmentId},body=>{
       const current:Attempt=body.attempt;receivedAt.current=performance.now();setAttempt(current);
       if(attempt?.id===current.id)return; // retain unsaved in-memory answers or blocked draft
@@ -156,6 +162,11 @@ export default function ClassroomWorkspace(){
   function downloadText(content:string,type:string,name:string){
     const url=URL.createObjectURL(new Blob([content],{type}));
     const link=document.createElement('a');link.href=url;link.download=name;link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+  }
+  function openReview(assignment:Assignment){
+    if(!data)return;
+    const actorId=data.actorId;
+    void action({action:'review',assignmentId:assignment.id},body=>setReview({actorId,paper:body.review}));
   }
   function exportGradebook(assignment:Assignment){
     if(!assignment.version){setError('Chưa xác nhận được phiên bản đề đã giao. Hãy tải lại danh sách.');return;}
@@ -222,6 +233,20 @@ export default function ClassroomWorkspace(){
           </div>
         </section>}
         {result&&<p role="status" className="rounded-xl border border-emerald-200 bg-emerald-50 p-3 font-bold">{result.score===null?'Đã nộp bài. Điểm chưa được công bố.':'Đã nộp bài: '+result.score+'/'+result.totalScore+' điểm'}</p>}
+        {review&&review.actorId===data.actorId&&<section ref={reviewSection} className={panel}>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="font-bold text-lg">Đáp án bài giao đã nộp</h2>
+            <button className="rounded-lg border px-3 py-2 text-sm" onClick={()=>setReview(null)}>Đóng đáp án</button>
+          </div>
+          <p className="font-semibold break-words">{review.paper.title}</p>
+          <p className="text-sm text-slate-600">Điểm đã ghi nhận: {review.paper.score}/{review.paper.totalScore} · Nộp lúc {display(review.paper.submittedAt)}</p>
+          {review.paper.questions.map((q,i)=>{
+            const answer=review.paper.answers[q.id];
+            return <QuestionCard key={q.id} question={q} displayNumber={i+1}
+              selectedOption={(!q.type||q.type==='multiple_choice')&&typeof answer==='string'?answer.trim().toUpperCase():answer}
+              readOnly showAnswer/>;
+          })}
+        </section>}
         <section className={panel}>
           <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="font-bold text-lg">Bài được giao cho tôi</h2><button disabled={busy} className="rounded-lg border px-3 py-2 text-sm" onClick={()=>refresh().catch(e=>setError(e.message))}>Làm mới danh sách</button></div>
           {!data.assigned.length&&<p className="text-sm text-slate-500">Chưa có bài được giao.</p>}
@@ -237,7 +262,8 @@ export default function ClassroomWorkspace(){
               {!!a.extended_minutes&&<p className="text-xs font-semibold text-indigo-700">Đã gia hạn {a.extended_minutes} phút cho lượt này</p>}
               {a.status==='expired'&&<p className="text-sm font-semibold text-rose-700">Lượt thi đã hết hạn</p>}
               {a.status==='in_progress'&&a.attempt_deadline&&<p className="text-xs text-indigo-700">Hạn lượt đang làm: {display(a.attempt_deadline)}</p>}
-              {a.submitted_at?<p className="text-sm text-emerald-700 font-semibold">{a.score===null?'Đã nộp. Điểm chưa được công bố.':'Đã nộp: '+a.score+'/'+a.total_score+' điểm'}</p>:
+              {a.submitted_at?<div className="space-y-2"><p className="text-sm text-emerald-700 font-semibold">{a.score===null?'Đã nộp. Điểm chưa được công bố.':'Đã nộp: '+a.score+'/'+a.total_score+' điểm'}</p>
+                {a.can_review&&<button disabled={busy} className="rounded-lg border px-3 py-2 text-sm font-semibold" onClick={()=>openReview(a)}>Xem đáp án bài giao</button>}</div>:
                <div className="flex flex-wrap gap-2">
                  <button disabled={busy||!['available','in_progress'].includes(a.status||'')} className={button} onClick={()=>begin(a.id)}>{a.attempt_id?'Tiếp tục làm bài':'Bắt đầu bài giao'}</button>
                  {a.attempt_id&&<button className="rounded-xl border px-3 py-2 text-sm" onClick={()=>downloadSaved(a.attempt_id!)}>Tải bản nháp đã lưu</button>}

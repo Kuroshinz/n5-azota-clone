@@ -122,6 +122,15 @@ assert.equal(dbUrl.search,'');assert.equal(dbUrl.hash,'');
    r=await pending;assert.equal(r.status(),200,await r.text());assert.deepEqual((await r.json()).result,{score:10,totalScore:10});
    await s.getByText('Đã nộp bài: 10/10 điểm',{exact:true}).waitFor();
    await s.reload();await s.getByText('Đã nộp: 10/10 điểm',{exact:true}).waitFor();
+   pending=wait(s,'review');await s.getByRole('button',{name:'Xem đáp án bài giao'}).click();r=await pending;
+   assert.equal(r.status(),200,await r.text());const review=(await r.json()).review;
+   assert.equal(review.version,first.version);assert.equal(review.questions[0].correctAnswer,'A');assert.deepEqual(review.answers,{1:'A'});
+   await s.getByRole('heading',{name:'Đáp án bài giao đã nộp'}).waitFor();
+   await s.getByText('Điểm đã ghi nhận: 10/10',{exact:false}).waitFor();
+   assert.equal((await outsider.request.post(base+route,{data:{action:'review',assignmentId}})).status(),403);
+   const [reviewWidth,viewportWidth]=await s.evaluate(()=>[document.documentElement.scrollWidth,innerWidth]);assert.ok(reviewWidth<=viewportWidth+1);
+   await s.getByRole('button',{name:'Đóng đáp án'}).click();
+
    await t.reload();await t.getByText('1/1 đã nộp',{exact:false}).waitFor();
    await t.getByRole('button',{name:'Xem sổ điểm'}).click();
    await t.getByText('Sổ điểm bài giao',{exact:true}).waitFor();
@@ -138,6 +147,10 @@ assert.equal(dbUrl.search,'');assert.equal(dbUrl.hash,'');
    r=await pending;assert.equal(r.status(),200,await r.text());assert.deepEqual((await r.json()).result,{score:null,totalScore:null});
    await s.getByText('Đã nộp bài. Điểm chưa được công bố.',{exact:true}).waitFor();
    await s.reload();await s.getByText('Đã nộp. Điểm chưa được công bố.',{exact:true}).waitFor();
+   assert.equal((await student.request.post(base+route,{data:{action:'review',assignmentId:hiddenAssignment}})).status(),403);
+   const hiddenCard=s.locator('article').filter({has:s.getByText('Đã nộp. Điểm chưa được công bố.',{exact:true})});
+   assert.equal(await hiddenCard.getByRole('button',{name:'Xem đáp án bài giao'}).count(),0);
+
    r=await student.request.post(base+route,{data:{action:'gradebook',assignmentId:hiddenAssignment}});assert.equal(r.status(),403);
    r=await outsider.request.post(base+route,{data:{action:'gradebook',assignmentId:hiddenAssignment}});assert.equal(r.status(),403);
    await t.reload();
