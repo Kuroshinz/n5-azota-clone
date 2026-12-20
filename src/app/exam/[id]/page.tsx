@@ -154,7 +154,10 @@ function ExamSession() {
   const [versionConflict, setVersionConflict] = useState(false);
   const [passwordInput, setPasswordInput] = useState('');
   const [accessError, setAccessError] = useState<string | null>(null);
-  const { user } = useAuth();
+  const { user, loading: authLoading } = useAuth();
+  const starting = useRef(false);
+  const candidate = useRef<{userId:string|null;name:string;phone:string|null}|null>(null);
+  const [identityError, setIdentityError] = useState<string|null>(null);
 
   useEffect(() => {
     if (user?.fullName) {
@@ -402,6 +405,12 @@ function ExamSession() {
   };
 
   const handleStartExam = async () => {
+    if (authLoading || starting.current || hasStarted) return;
+    starting.current = true;
+    try { await startExam(); } finally { starting.current = false; }
+  };
+
+  const startExam = async () => {
     // Validate candidate name if not logged in
     const activeName = user?.fullName || studentName.trim();
     if (!activeName) {
@@ -409,6 +418,7 @@ function ExamSession() {
       return;
     }
 
+    const startingCandidate = {userId:user?.id??null,name:activeName,phone:user?.phone||studentPhone.trim()||null};
     // Validate access (password / time limits)
     if (readyId !== examId || checking) return;
     const check = validateExamAccess(exam.settings ? {...exam.settings,password:undefined} : undefined, '',new Date(serverTime()));
@@ -515,27 +525,15 @@ function ExamSession() {
       deadline.current = saved.deadline;
       pendingAttempt.current = saved.attemptId;
       attemptToken.current=saved.attemptToken;
-      setAnswers(saved.answers);
-      setFlaggedIds(new Set(saved.flags));
-      setViewMode(saved.mode);
-      setCurrentQuestionIndex(saved.current);
-      setRestored(true);
-      if (saved.examVersion && saved.examVersion !== version.current) {
+      if (resumedDifferentVersion) {
         // Never attach old answers to a new answer key, even if visible questions are unchanged.
-        version.current = saved.examVersion;
-        setVersionConflict(true);
-        timeoutSent.current = true;
-        setSubmitError(true);
-      }
-      if (saved.submitted) {
-        timeoutSent.current = true;
-        setSubmitError(true);
+        version.current = saved.examVersion!;
       }
     }
     if(!isPreview && !attemptToken.current && !resumedDifferentVersion){
       setChecking(true);
       try{
-        const response=await fetch('/api/exams/'+encodeURIComponent(examId)+'/attempt',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({attemptId:pendingAttempt.current,examVersion:version.current,ticket:ticket.current})});
+        const response=await fetch('/api/exams/'+encodeURIComponent(examId)+'/attempt',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({attemptId:pendingAttempt.current,examVersion:version.current,ticket:ticket.current,expectedUserId:startingCandidate.userId})});
         const data=await response.json();
         if(!response.ok||!data.success||typeof data.attemptToken!=='string'||!Number.isFinite(data.deadline)||!Number.isFinite(data.serverNow)){
           setAccessError(data.error||'Máy chủ chưa xác nhận bắt đầu bài thi. Hãy thử lại.');
@@ -558,7 +556,20 @@ function ExamSession() {
       exam.settings?.shuffleOptions ?? false
     );
     setDisplayQuestions(resume?.ordered ?? shuffled);
+    // Only restore UI answers after a successful lease (or an existing saved
+    // lease). A rejected start must not carry one candidate's answers into
+    // somebody else's new attempt on the same page.
+    setAnswers(resume?.saved.answers ?? {});
+    setFlaggedIds(new Set(resume?.saved.flags ?? []));
+    setViewMode(resume?.saved.mode ?? 'all');
+    setCurrentQuestionIndex(resume?.saved.current ?? 0);
+    setRestored(Boolean(resume));
+    setVersionConflict(resumedDifferentVersion);
+    timeoutSent.current = resumedDifferentVersion || Boolean(resume?.saved.submitted);
+    setSubmitError(timeoutSent.current);
 
+
+    candidate.current = startingCandidate;
     setHasStarted(true);
 
     if (isProctoringEnabled) {
@@ -579,6 +590,7 @@ function ExamSession() {
     setIsSubmitting(true);
     setSubmitError(false);
     setPayloadError(null);
+    setIdentityError(null);
     try {
       const finalReport = getReport();
       const response = await fetch('/api/submissions', {
@@ -590,8 +602,9 @@ function ExamSession() {
           attemptId: pendingAttempt.current,
           examVersion:version.current,
           attemptToken:attemptToken.current,
-          studentName: user?.fullName || studentName.trim() || 'Học sinh',
-          studentPhone: user?.phone || studentPhone.trim() || null,
+          expectedUserId: candidate.current?.userId,
+          studentName: candidate.current?.name || 'Học sinh',
+          studentPhone: candidate.current?.phone ?? null,
           answers,
           proctoringReport: finalReport,
           isPreview,
@@ -600,6 +613,7 @@ function ExamSession() {
       const data = await response.json();
       const submission: Submission | undefined = data.submission;
       if (!response.ok || !data.success || !submission?.id) {
+        if(data.code==='ATTEMPT_IDENTITY_CHANGED')setIdentityError(data.error||'Phiên đăng nhập đã thay đổi. Hãy dùng lại đúng tài khoản ban đầu.');
         if(data.code==='INVALID_SUBMISSION_PAYLOAD')setPayloadError(data.error||'Dữ liệu bài nộp không hợp lệ. Hãy tải bản nháp.');
         if (data.code === 'EXAM_VERSION_CHANGED') { setVersionConflict(true); timeoutSent.current = true; }
         if(['EXAM_NOT_STARTED','EXAM_ENDED','EXAM_ATTEMPT_EXPIRED','EXAM_ATTEMPT_INVALID','EXAM_ACCESS_CHANGED','AUTH_SESSION_INVALID'].includes(data.code)){setDeadlineConflict(data.error||'Đã hết thời gian làm bài.');timeoutSent.current=true;}
@@ -888,11 +902,11 @@ function ExamSession() {
           <div className="space-y-2">
             <button
               type="button"
-              disabled={checking || readyId !== examId || Boolean(scheduleBlocked) || (locked && !passwordInput.trim())}
+              disabled={authLoading || checking || readyId !== examId || Boolean(scheduleBlocked) || (locked && !passwordInput.trim())}
               onClick={handleStartExam}
               className="flex w-full items-center justify-center gap-2 rounded-xl bg-indigo-600 py-3 text-sm font-semibold text-white shadow-lg shadow-indigo-200 hover:bg-indigo-700 active:scale-95 transition"
             >
-              <span>{checking ? 'Đang mở đề…' : isProctoringEnabled ? 'Bật Fullscreen & Bắt đầu thi' : 'Bắt đầu làm bài thi'}</span>
+              <span>{authLoading ? 'Đang xác thực tài khoản…' : checking ? 'Đang mở đề…' : isProctoringEnabled ? 'Bật Fullscreen & Bắt đầu thi' : 'Bắt đầu làm bài thi'}</span>
               <ArrowRight className="h-4 w-4" />
             </button>
 
@@ -933,7 +947,7 @@ function ExamSession() {
     <div className="zenox-workspace min-h-screen pb-16">
       {submitError && (
         <div role="alert" className="fixed inset-x-3 top-3 z-[70] mx-auto flex max-w-xl flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950 shadow-md">
-          <p>{versionConflict ? 'Phiên bản đề đã thay đổi. Bài chưa được nộp; hãy tải bản nháp và liên hệ giáo viên.' : deadlineConflict || payloadError || 'Máy chủ chưa xác nhận nộp bài. Câu trả lời đang được giữ.'}</p>
+          <p>{versionConflict ? 'Phiên bản đề đã thay đổi. Bài chưa được nộp; hãy tải bản nháp và liên hệ giáo viên.' : deadlineConflict || payloadError || identityError || 'Máy chủ chưa xác nhận nộp bài. Câu trả lời đang được giữ.'}</p>
           {versionConflict || deadlineConflict || payloadError ? (
             <button type="button" onClick={downloadDraft} className="zenox-primary rounded-lg px-3 py-2 font-semibold">Tải bản nháp</button>
           ) : (
@@ -962,7 +976,7 @@ function ExamSession() {
             <div className="min-w-0">
               <h1 className="text-xs sm:text-sm font-bold text-gray-900 truncate max-w-[140px] xs:max-w-[180px] sm:max-w-md">{exam.title}</h1>
               <p className="text-[11px] sm:text-xs text-gray-500 truncate">
-                Thí sinh: <strong>{user?.fullName || studentName || 'Học sinh'}</strong>
+                Thí sinh: <strong>{candidate.current?.name || 'Học sinh'}</strong>
               </p>
             </div>
 

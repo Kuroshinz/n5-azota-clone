@@ -72,6 +72,29 @@ describe('Server exam schedule',()=>{
   expect((await startAttempt(req(exam,{attemptId:crypto.randomUUID(),examVersion:version}),{params:{id:exam.id}})).status).toBe(409);
   expect(await examService.getSubmissions(exam.id)).toHaveLength(1);
  });
+ it('does not issue or grade an attempt when the browser identity differs from the verified session',async()=>{
+  const exam=await create();clock(start+1000);
+  const account=authService.createToken({userId:'identity-qa',role:'USER',fullName:'QA'});
+  const other=authService.createToken({userId:'other-identity-qa',role:'USER',fullName:'QA other'});
+  const version=(await (await get(exam)).json()).examVersion;
+  const attemptId=crypto.randomUUID();
+  const attempt=(expectedUserId:string|null,token?:string)=>startAttempt(req(exam,{attemptId,examVersion:version,expectedUserId},token),{params:{id:exam.id}});
+  for(const [expected,token] of [[null,account],['identity-qa',undefined],['identity-qa',other]] as const){
+   const rejected=await attempt(expected,token);
+   expect(rejected.status).toBe(409);expect(await rejected.json()).toMatchObject({code:'ATTEMPT_IDENTITY_CHANGED'});
+  }
+  const response=await attempt('identity-qa',account);
+  expect(response.status).toBe(200);const lease=await response.json();
+  const data={examVersion:version,attemptToken:lease.attemptToken,expectedUserId:'identity-qa'};
+  for(const token of [undefined,other]){
+   const rejected=await submit(exam,attemptId,data,token);
+   expect(rejected.status).toBe(409);expect(await rejected.json()).toMatchObject({code:'ATTEMPT_IDENTITY_CHANGED'});
+  }
+  expect(await examService.getSubmissions(exam.id)).toHaveLength(0);
+  expect((await submit(exam,attemptId,data,account)).status).toBe(200);
+  expect((await submit(exam,attemptId,data,account)).status).toBe(200);
+  expect(await examService.getSubmissions(exam.id)).toHaveLength(1);
+ });
  it('rejects stale unsubmitted tokens after the individual duration even within the overall window',async()=>{
   const exam=await create();
   exam.durationMinutes=1;
