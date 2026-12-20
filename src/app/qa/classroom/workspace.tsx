@@ -11,7 +11,7 @@ import { fromLocalDateTime,toLocalDateTime } from '@/utils/examSettings';
 import type { Question as ReviewQuestion, StudentAnswerValue } from '@/types/exam';
 
 type ClassRow={id:string;name:string;join_code:string|null;rosterRevision:string};
-type Member={class_id:string;user_id:string;full_name:string;phone:string};
+type Member={class_id:string;user_id:string;full_name:string;phone:string;approval_id:string|null};
 type ExamRow={id:string;title:string;editRevision:string|null};
 type Assignment={id:string;class_id:string;class_name:string;title:string;version?:string;opens_at:string;closes_at:string;duration_minutes:number;cancelled_at:string|null;status?:'submitted'|'cancelled'|'expired'|'in_progress'|'not_open'|'closed'|'available'|'revoked';revoked_at?:string|null;revoked_count?:number;attempt_deadline?:string|null;extended_minutes?:number|null;makeup_closes_at?:string|null;attempt_id?:string|null;submitted_at?:string|null;score?:number|null;total_score?:number|null;assigned_count?:number;submitted_count?:number;can_review?:boolean};
 type JoinRequest={id:string;class_id:string;full_name:string;created_at:string};
@@ -390,7 +390,7 @@ export default function ClassroomWorkspace(){
               <div className="flex flex-wrap gap-2"><button disabled={busy} className={button} onClick={()=>void action({action:'approve_join',requestId:request.id},async()=>{await refresh();setNotice('Đã duyệt học sinh vào lớp.');})}>Duyệt tham gia</button>
               <button disabled={busy} className="rounded-lg border px-2 py-1 text-rose-700" onClick={()=>void action({action:'reject_join',requestId:request.id},async()=>{await refresh();setNotice('Đã từ chối yêu cầu.');})}>Từ chối</button></div></li>)}</ul>
             <ul className="divide-y text-sm">
-              {data.members.filter(m=>m.class_id===selected).map(m=><li key={m.user_id} className="flex flex-wrap gap-2 items-center justify-between py-2"><span className="min-w-0 break-words">{m.full_name} · {m.phone}</span><button disabled={busy} className="rounded-lg border text-rose-700 px-2 py-1" onClick={()=>void action({action:'remove_member',classId:selected,studentId:m.user_id},async()=>{await refresh();setNotice('Đã bỏ khỏi lớp; bài đã giao trước đó vẫn được giữ.');})}>Bỏ khỏi lớp</button></li>)}
+              {data.members.filter(m=>m.class_id===selected).map(m=><li key={m.user_id} className="flex flex-wrap gap-2 items-center justify-between py-2"><span className="min-w-0 break-words">{m.full_name} · {m.phone}</span><button disabled={busy} className="rounded-lg border text-rose-700 px-2 py-1" onClick={()=>{if(m.approval_id===undefined){setError('Chưa xác nhận tư cách thành viên. Hãy làm mới danh sách.');return;}if(window.confirm('Bỏ '+m.full_name+' khỏi lớp? Bài đã giao, bản nháp và điểm cũ vẫn được giữ.'))void action({action:'remove_member',classId:selected,studentId:m.user_id,expectedApprovalId:m.approval_id},async()=>{await refresh();setNotice('Đã bỏ khỏi lớp; bài đã giao trước đó vẫn được giữ.');});}}>Bỏ khỏi lớp</button></li>)}
             </ul>
           </>}
         </section>

@@ -102,8 +102,8 @@ export async function POST(req:NextRequest){
         await service.leaveClass(actorId,body.classId,body.expectedApprovalId);
         return reply({success:true});
       case 'remove_member':
-        if(!id(body.classId)||!id(body.studentId))return bad();
-        await service.removeMember(actorId,body.classId,body.studentId);return reply({success:true});
+        if(!id(body.classId)||!id(body.studentId)||(body.expectedApprovalId!==undefined&&body.expectedApprovalId!==null&&!id(body.expectedApprovalId)))return bad();
+        await service.removeMember(actorId,body.classId,body.studentId,body.expectedApprovalId);return reply({success:true});
       case 'assign':
         if(!id(body.classId)||!id(body.examId)||typeof body.opensAt!=='string'||typeof body.closesAt!=='string'||
           !body.opensAt||!body.closesAt||examScheduleError({startTime:body.opensAt,endTime:body.closesAt})||

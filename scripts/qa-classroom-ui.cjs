@@ -176,8 +176,21 @@ assert.equal(dbUrl.search,'');assert.equal(dbUrl.hash,'');
    await t.getByRole('button',{name:'Làm mới danh sách'}).click();await t.getByRole('button',{name:'Bỏ khỏi lớp'}).waitFor({state:'hidden'});
    await enroll(student);
    await t.getByRole('button',{name:'Làm mới danh sách'}).click();await t.getByRole('button',{name:'Bỏ khỏi lớp'}).waitFor();
+   // Teacher has an old membership view while the learner leaves and rejoins.
+   const currentMembership=(await (await student.request.get(base+route)).json()).myMemberships.find(m=>m.class_id===classId);
+   assert.ok(currentMembership.approval_id);
+   r=await student.request.post(base+route,{data:{action:'leave_class',classId,expectedApprovalId:currentMembership.approval_id}});assert.equal(r.status(),200,await r.text());
+   await enroll(student);
+   const renewedMembership=(await (await student.request.get(base+route)).json()).myMemberships.find(m=>m.class_id===classId);
+   assert.notEqual(renewedMembership.approval_id,currentMembership.approval_id);
+   t.once('dialog',d=>d.accept());
    pending=wait(t,'remove_member');await t.getByRole('button',{name:'Bỏ khỏi lớp'}).click();
-   r=await pending;assert.equal(r.status(),200,await r.text());await t.getByText('Đã bỏ khỏi lớp; bài đã giao trước đó vẫn được giữ.',{exact:true}).waitFor();
+   r=await pending;assert.equal(r.status(),409,await r.text());assert.equal(r.request().postDataJSON().expectedApprovalId,currentMembership.approval_id);
+   assert.equal((await (await student.request.get(base+route)).json()).myMemberships.find(m=>m.class_id===classId).approval_id,renewedMembership.approval_id);
+   await t.getByText('Tư cách thành viên đã thay đổi.',{exact:false}).waitFor();
+   t.once('dialog',d=>d.accept());
+   pending=wait(t,'remove_member');await t.getByRole('button',{name:'Bỏ khỏi lớp'}).click();
+   r=await pending;assert.equal(r.status(),200,await r.text());assert.equal(r.request().postDataJSON().expectedApprovalId,renewedMembership.approval_id);await t.getByText('Đã bỏ khỏi lớp; bài đã giao trước đó vẫn được giữ.',{exact:true}).waitFor();
    const current=(await (await teacher.request.get(base+'/api/exams/'+id)).json()).exam;
    r=await teacher.request.put(base+'/api/exams/'+id,{data:{questions:[{...question,correctAnswer:'B'}],editRevision:current.editRevision}});assert.equal(r.status(),200,await r.text());
    // A second tab updates the same draft; stale tab must not overwrite or submit.
@@ -405,7 +418,7 @@ assert.equal(dbUrl.search,'');assert.equal(dbUrl.hash,'');
    for(const page of [t,s,o]){
     const dims=await page.evaluate(()=>[document.documentElement.scrollWidth,innerWidth]);assert.ok(dims[0]<=dims[1]+1,'Class page overflow '+dims);
    }
-   console.log('PASS',viewport,'stale source and roster refused before sealing; assignment acknowledgement lost, same ID and one sealed roster after reload; duplicate hidden receipt retains divergent answer downloads after reload, rotatable invitation/disable/reopen, learner self-leave and rejoin with old attempt retained, teacher class enrollment/assignment, outsider denied, durable attempt/draft reload, frozen roster and key, score retained, hidden result policy, owner-only gradebook, cancellation, expired status, draft retention and individual extension, one makeup window and selective revocation preserving draft and sibling grade, verified CSV export');
+   console.log('PASS',viewport,'stale source and roster refused before sealing; assignment acknowledgement lost, same ID and one sealed roster after reload; duplicate hidden receipt retains divergent answer downloads after reload, rotatable invitation/disable/reopen, stale teacher removal refused after learner rejoin, old attempt retained, teacher class enrollment/assignment, outsider denied, durable attempt/draft reload, frozen roster and key, score retained, hidden result policy, owner-only gradebook, cancellation, expired status, draft retention and individual extension, one makeup window and selective revocation preserving draft and sibling grade, verified CSV export');
    await Promise.all(contexts.map(c=>c.close()));
   }
  }finally{await browser.close();}

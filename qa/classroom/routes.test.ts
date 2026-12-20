@@ -120,11 +120,16 @@ describe.skipIf(!enabled)('Classroom API permissions (disposable localhost only)
     const assign={action:'assign',classId,examId:exam.id,opensAt:new Date(Date.now()-1000).toISOString(),closesAt:new Date(Date.now()+600000).toISOString()};
     const first=await post(teacher.token,assign);expect(first.status).toBe(200);const {id:assignmentId}=await first.json();
     const leave={action:'leave_class',classId,expectedApprovalId:membership.approval_id};
+    const member=(await (await get(teacher.token)).json()).members.find((m:{user_id:string})=>m.user_id===student.user.id);
+    expect(member.approval_id).toBe(membership.approval_id);
+    const remove={action:'remove_member',classId,studentId:student.user.id,expectedApprovalId:member.approval_id};
+    expect((await post(outsider.token,remove)).status).toBe(403);
     expect((await post(outsider.token,leave)).status).toBe(403);
     expect((await post(teacher.token,leave)).status).toBe(403);
     expect((await post(student.token,{...leave,expectedApprovalId:crypto.randomUUID()})).status).toBe(409);
     expect((await post(student.token,leave)).status).toBe(200);
     expect((await post(student.token,leave)).status).toBe(200);
+    expect((await post(teacher.token,remove)).status).toBe(200);
     expect((await mine()).myMemberships).toEqual([]);
     expect((await (await get(teacher.token)).json()).members.map((m:{user_id:string})=>m.user_id)).toEqual([sibling.user.id]);
     const newAssignment=await post(teacher.token,assign);expect(newAssignment.status).toBe(200);const {id:newId}=await newAssignment.json();
@@ -135,7 +140,11 @@ describe.skipIf(!enabled)('Classroom API permissions (disposable localhost only)
     expect((await enroll(teacher,student,classId)).status).toBe(200);
     const renewed=(await mine()).myMemberships[0];expect(renewed.approval_id).not.toBe(membership.approval_id);
     expect((await post(student.token,leave)).status).toBe(409);
+    expect((await post(teacher.token,remove)).status).toBe(409);
     expect((await mine()).myMemberships).toEqual([renewed]);
+    expect((await mine()).assigned[0].score).toBe(10);
+    expect((await post(teacher.token,{...remove,expectedApprovalId:renewed.approval_id})).status).toBe(200);
+    expect((await mine()).myMemberships).toEqual([]);
     expect((await mine()).assigned[0].score).toBe(10);
   });
   it('refuses unsupported source settings atomically under lock; valid corrected paper can be assigned',async()=>{
