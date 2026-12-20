@@ -40,6 +40,10 @@ describe.skipIf(!classroomQaEnabled())('Classroom deletion boundaries (disposabl
   const exam=(authorId:string)=>db.exam.create({data:{id:crypto.randomUUID(),title:'QA deletion paper',authorId,questionsJson:JSON.stringify([question]),totalQuestions:1,durationMinutes:10}});
   const req=(token:string,path:string,body?:object)=>new NextRequest('http://localhost'+path,{headers:{authorization:'Bearer '+token},method:body?'POST':'DELETE',...(body?{body:JSON.stringify(body)}:{})});
   const post=(token:string,body:object)=>classroom(req(token,'/api/qa/classroom',body));
+  const enroll=async(teacher:{token:string},student:{token:string},classId:string)=>{
+    const requested=await post(student.token,{action:'request_join',classId});expect(requested.status).toBe(200);
+    const {requestId}=await requested.json();expect(requestId).toBeTruthy();return post(teacher.token,{action:'approve_join',requestId});
+  };
   const createClass=async(token:string)=>{const res=await post(token,{action:'create_class',name:'QA deletion class'});expect(res.status).toBe(200);return (await res.json()).id as string;};
   const code=async(res:Response,status:number,value:string)=>{expect(res.status).toBe(status);expect(await res.json()).toMatchObject({code:value,success:false});};
 
@@ -47,7 +51,7 @@ describe.skipIf(!classroomQaEnabled())('Classroom deletion boundaries (disposabl
     const teacher=await account(),manager=await account('OWNER'),student=await account();
     const [assigned,empty]=await Promise.all([exam(teacher.user.id),exam(teacher.user.id)]);
     const classId=await createClass(teacher.token);
-    expect((await post(teacher.token,{action:'enroll',classId,phone:student.user.phone})).status).toBe(200);
+    expect((await enroll(teacher,student,classId)).status).toBe(200);
     const r=await post(teacher.token,{action:'assign',examId:assigned.id,classId,opensAt:new Date(Date.now()-60000).toISOString(),closesAt:new Date(Date.now()+600000).toISOString()});
     expect(r.status).toBe(200);const {id:assignmentId}=await r.json();
     await code(await teacherDelete(req(teacher.token,'/api/exams/'+assigned.id),{params:{id:assigned.id}}),409,'EXAM_HAS_ASSIGNMENTS');
@@ -62,7 +66,7 @@ describe.skipIf(!classroomQaEnabled())('Classroom deletion boundaries (disposabl
   it('retains class owner and inactive member even without any main exam/submission',async()=>{
     const manager=await account('OWNER'),teacher=await account(),student=await account(),empty=await account();
     const classId=await createClass(teacher.token);
-    expect((await post(teacher.token,{action:'enroll',classId,phone:student.user.phone})).status).toBe(200);
+    expect((await enroll(teacher,student,classId)).status).toBe(200);
     expect((await post(teacher.token,{action:'remove_member',classId,studentId:student.user.id})).status).toBe(200);
     for(const target of [teacher,student]){
       await code(await adminDeleteUser(req(manager.token,'/api/admin/users?userId='+target.user.id)),409,'USER_HAS_CLASSROOM_RECORDS');
@@ -73,6 +77,13 @@ describe.skipIf(!classroomQaEnabled())('Classroom deletion boundaries (disposabl
     expect((await adminDeleteUser(req(manager.token,'/api/admin/users?userId='+empty.user.id))).status).toBe(200);
   });
 
+  it('refuses account deletion for a pending consent request without adding a member',async()=>{
+    const manager=await account('OWNER'),teacher=await account(),student=await account();
+    const classId=await createClass(teacher.token);
+    expect((await post(student.token,{action:'request_join',classId})).status).toBe(200);
+    expect(await db.$queryRaw`SELECT user_id FROM qa_class_members WHERE classroom_id=${classId}`).toEqual([]);
+    await code(await adminDeleteUser(req(manager.token,'/api/admin/users?userId='+student.user.id)),409,'USER_HAS_CLASSROOM_RECORDS');
+  });
   it('waits for an uncommitted class enrollment and retains linked account',async()=>{
     const manager=await account('OWNER'),teacher=await account(),student=await account();
     const classId=await createClass(teacher.token);

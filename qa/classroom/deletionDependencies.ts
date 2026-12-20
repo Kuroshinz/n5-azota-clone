@@ -18,6 +18,7 @@ export async function hasClassroomAccountDependencies(tx: Prisma.TransactionClie
     SELECT EXISTS(
       SELECT 1 FROM qa_classrooms WHERE owner_id IN (SELECT id FROM targets)
       UNION ALL SELECT 1 FROM qa_class_members WHERE user_id IN (SELECT id FROM targets)
+      UNION ALL SELECT 1 FROM qa_class_join_requests WHERE user_id IN (SELECT id FROM targets) OR decided_by IN (SELECT id FROM targets)
       UNION ALL SELECT 1 FROM qa_assignment_roster WHERE user_id IN (SELECT id FROM targets)
       UNION ALL SELECT 1 FROM qa_assignment_cancellations WHERE actor_id IN (SELECT id FROM targets)
       UNION ALL SELECT 1 FROM qa_assignment_revocations WHERE actor_id IN (SELECT id FROM targets)

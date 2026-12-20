@@ -12,7 +12,9 @@ type ClassRow={id:string;name:string};
 type Member={class_id:string;user_id:string;full_name:string;phone:string};
 type ExamRow={id:string;title:string};
 type Assignment={id:string;class_id:string;class_name:string;title:string;version?:string;opens_at:string;closes_at:string;duration_minutes:number;cancelled_at:string|null;status?:'submitted'|'cancelled'|'expired'|'in_progress'|'not_open'|'closed'|'available'|'revoked';revoked_at?:string|null;revoked_count?:number;attempt_deadline?:string|null;extended_minutes?:number|null;makeup_closes_at?:string|null;attempt_id?:string|null;submitted_at?:string|null;score?:number|null;total_score?:number|null;assigned_count?:number;submitted_count?:number;can_review?:boolean};
-type Workspace={actorId:string;classes:ClassRow[];members:Member[];exams:ExamRow[];owned:Assignment[];assigned:Assignment[]};
+type JoinRequest={id:string;class_id:string;full_name:string;created_at:string};
+type MyRequest={id:string;class_name:string;status:'pending'|'approved'|'rejected'|'withdrawn';created_at:string;decided_at:string|null};
+type Workspace={joinRequests:JoinRequest[];myRequests:MyRequest[];actorId:string;classes:ClassRow[];members:Member[];exams:ExamRow[];owned:Assignment[];assigned:Assignment[]};
 type Question={id:number;type?:string;content:string;score:number;options:{key:string;content:string}[];subItems?:{key:'a'|'b'|'c'|'d';content:string}[]};
 type Attempt={id:string;deadline:string;serverNow:number;version:string;submitted:boolean;questions:Question[]};
 type GradeRow={status:GradeStatus;user_id:string;attempt_id:string|null;extended_minutes:number|null;can_extend:boolean;can_makeup:boolean;can_revoke:boolean;revoked_at:string|null;makeup_closes_at:string|null;full_name:string;started_at:string|null;deadline:string|null;submitted_at:string|null;score:number|null;total_score:number|null};
@@ -27,7 +29,7 @@ const draftKey=(actor:string,attempt:string)=>'zenox:qa-classroom:'+actor+':'+at
 
 export default function ClassroomWorkspace(){
   const [data,setData]=useState<Workspace|null>(null),[selected,setSelected]=useState('');
-  const [name,setName]=useState(''),[phone,setPhone]=useState(''),[examId,setExamId]=useState('');
+  const [name,setName]=useState(''),[joinCode,setJoinCode]=useState(''),[examId,setExamId]=useState('');
   const [opens,setOpens]=useState(''),[closes,setCloses]=useState('');
   const [busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState('');
   const [attempt,setAttempt]=useState<Attempt|null>(null),[answers,setAnswers]=useState<Answers>({});
@@ -273,6 +275,15 @@ export default function ClassroomWorkspace(){
           </div>
         </section>
         <section className={panel}>
+          <h2 className="font-bold text-lg">Tham gia lớp</h2><p className="text-sm text-slate-600">Khi bạn gửi yêu cầu, giáo viên thấy tên của bạn; sau khi duyệt, giáo viên quản lý lớp có thể thấy số điện thoại đăng ký.</p>
+          <form className="flex flex-col sm:flex-row gap-2" onSubmit={e=>{e.preventDefault();void action({action:'request_join',classId:joinCode.trim()},async()=>{await refresh();setJoinCode('');setNotice('Đã kiểm tra yêu cầu. Nếu lớp nhận yêu cầu, hãy chờ giáo viên duyệt.');});}}>
+            <input className={field} aria-label="Mã tham gia lớp" placeholder="Mã do giáo viên chia sẻ" value={joinCode} onChange={e=>setJoinCode(e.target.value)} required maxLength={36}/>
+            <button disabled={busy} className={button}>Gửi yêu cầu tham gia</button>
+          </form>
+          <ul className="divide-y text-sm">{data.myRequests.map(request=><li key={request.id} className="flex flex-wrap gap-2 items-center justify-between py-2"><span className="min-w-0 break-words">{request.class_name} · {{pending:'Chờ duyệt',approved:'Đã duyệt yêu cầu',rejected:'Đã từ chối',withdrawn:'Đã rút yêu cầu'}[request.status]}</span>
+            {request.status==='pending'&&<button disabled={busy} className="rounded-lg border px-2 py-1" onClick={()=>void action({action:'withdraw_join',requestId:request.id},async()=>{await refresh();setNotice('Đã rút yêu cầu tham gia.');})}>Rút yêu cầu</button>}</li>)}</ul>
+        </section>
+        <section className={panel}>
           <h2 className="font-bold text-lg">Lớp tôi quản lý</h2>
           <form className="flex flex-col sm:flex-row gap-2" onSubmit={e=>{e.preventDefault();void action({action:'create_class',name},async body=>{await refresh();setSelected(body.id);setName('');setNotice('Đã tạo lớp.');});}}>
             <input className={field} aria-label="Tên lớp" placeholder="Tên lớp (ví dụ 11A1)" value={name} onChange={e=>setName(e.target.value)} required maxLength={120}/>
@@ -280,10 +291,13 @@ export default function ClassroomWorkspace(){
           </form>
           {data.classes.length>0&&<>
             <label className="block text-sm font-semibold">Lớp đang chọn<select aria-label="Lớp đang chọn" className={field} value={selected} onChange={e=>setSelected(e.target.value)}>{data.classes.map(c=><option key={c.id} value={c.id}>{c.name}</option>)}</select></label>
-            <form className="flex flex-col sm:flex-row gap-2" onSubmit={e=>{e.preventDefault();void action({action:'enroll',classId:selected,phone},async()=>{await refresh();setPhone('');setNotice('Đã thêm học sinh.');});}}>
-              <input className={field} aria-label="Số điện thoại học sinh" placeholder="Số điện thoại đã đăng ký" value={phone} onChange={e=>setPhone(e.target.value)} required/>
-              <button disabled={busy} className={button}>Thêm học sinh</button>
-            </form>
+            <label className="block text-sm font-semibold">Mã tham gia lớp<input className={field} aria-label="Mã lớp để chia sẻ" readOnly value={selected}/></label>
+            <p className="text-xs text-slate-600">Chia sẻ mã cho học sinh; chỉ học sinh tự gửi yêu cầu và được bạn duyệt mới vào lớp.</p>
+            <h3 className="font-semibold text-sm">Yêu cầu chờ duyệt</h3>
+            {data.joinRequests.filter(r=>r.class_id===selected).length===0&&<p className="text-xs text-slate-500">Chưa có yêu cầu.</p>}
+            <ul className="divide-y text-sm">{data.joinRequests.filter(r=>r.class_id===selected).map(request=><li key={request.id} className="flex flex-wrap gap-2 items-center justify-between py-2"><span className="min-w-0 break-words">{request.full_name}</span>
+              <div className="flex flex-wrap gap-2"><button disabled={busy} className={button} onClick={()=>void action({action:'approve_join',requestId:request.id},async()=>{await refresh();setNotice('Đã duyệt học sinh vào lớp.');})}>Duyệt tham gia</button>
+              <button disabled={busy} className="rounded-lg border px-2 py-1 text-rose-700" onClick={()=>void action({action:'reject_join',requestId:request.id},async()=>{await refresh();setNotice('Đã từ chối yêu cầu.');})}>Từ chối</button></div></li>)}</ul>
             <ul className="divide-y text-sm">
               {data.members.filter(m=>m.class_id===selected).map(m=><li key={m.user_id} className="flex flex-wrap gap-2 items-center justify-between py-2"><span className="min-w-0 break-words">{m.full_name} · {m.phone}</span><button disabled={busy} className="rounded-lg border text-rose-700 px-2 py-1" onClick={()=>void action({action:'remove_member',classId:selected,studentId:m.user_id},async()=>{await refresh();setNotice('Đã bỏ khỏi lớp; bài đã giao trước đó vẫn được giữ.');})}>Bỏ khỏi lớp</button></li>)}
             </ul>

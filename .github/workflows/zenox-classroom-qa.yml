@@ -1,7 +1,7 @@
 name: Zenox classroom disposable localhost QA
 on:
   push:
-    branches: [qa/classroom-settings-contract-20261220]
+    branches: [qa/classroom-consent-20261220]
 permissions:
   contents: read
 jobs:

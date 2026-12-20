@@ -11,6 +11,39 @@ CREATE TABLE qa_class_members (
   active boolean NOT NULL DEFAULT true,
   PRIMARY KEY (classroom_id, user_id)
 );
+-- Explicit learner opt-in followed by owner approval; QA-only schema.
+CREATE TABLE qa_class_join_requests (
+  id text PRIMARY KEY,
+  classroom_id text NOT NULL REFERENCES qa_classrooms(id) ON DELETE RESTRICT,
+  user_id text NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
+  status text NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','approved','rejected','withdrawn')),
+  created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+  decided_at timestamptz,
+  decided_by text REFERENCES users(id) ON DELETE RESTRICT,
+  CHECK ((status='pending' AND decided_at IS NULL AND decided_by IS NULL) OR
+         (status<>'pending' AND decided_at IS NOT NULL AND decided_by IS NOT NULL))
+);
+CREATE UNIQUE INDEX qa_join_one_pending ON qa_class_join_requests(classroom_id,user_id) WHERE status='pending';
+CREATE INDEX qa_join_owner_pending ON qa_class_join_requests(classroom_id,status);
+CREATE INDEX qa_join_student_history ON qa_class_join_requests(user_id,created_at DESC);
+CREATE FUNCTION qa_join_request_transition() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  IF TG_OP='DELETE' THEN RAISE EXCEPTION 'Join request history retained'; END IF;
+  IF TG_OP='INSERT' THEN
+    IF NEW.status<>'pending' THEN RAISE EXCEPTION 'Join request must begin pending'; END IF;
+    RETURN NEW;
+  END IF;
+  IF OLD.status<>'pending' OR NEW.status='pending' OR
+     (NEW.id,NEW.classroom_id,NEW.user_id,NEW.created_at) IS DISTINCT FROM (OLD.id,OLD.classroom_id,OLD.user_id,OLD.created_at)
+     THEN RAISE EXCEPTION 'Join request transition invalid'; END IF;
+  IF (NEW.status='withdrawn' AND NEW.decided_by<>OLD.user_id) OR
+     (NEW.status IN ('approved','rejected') AND NOT EXISTS(SELECT 1 FROM qa_classrooms c WHERE c.id=OLD.classroom_id AND c.owner_id=NEW.decided_by))
+     THEN RAISE EXCEPTION 'Join request actor invalid'; END IF;
+  RETURN NEW;
+END;
+$$;
+CREATE TRIGGER qa_join_transition BEFORE INSERT OR UPDATE OR DELETE ON qa_class_join_requests
+  FOR EACH ROW EXECUTE FUNCTION qa_join_request_transition();
 CREATE TABLE qa_assignments (
   id text PRIMARY KEY,
   classroom_id text NOT NULL REFERENCES qa_classrooms(id) ON DELETE RESTRICT,

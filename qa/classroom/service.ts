@@ -23,7 +23,7 @@ export class ClassroomQA {
   private readonly db=localClassroomDb();
   close(){return this.db.$disconnect();}
   async workspace(actorId:string){
-    const [classes,members,exams,owned,assigned]=await Promise.all([
+    const [classes,members,exams,owned,assigned,joinRequests,myRequests]=await Promise.all([
       this.db.$queryRaw`SELECT id,name FROM qa_classrooms WHERE owner_id=${actorId} ORDER BY created_at DESC`,
       this.db.$queryRaw`SELECT m.classroom_id AS class_id,u.id AS user_id,u."fullName" AS full_name,u.phone
         FROM qa_class_members m JOIN qa_classrooms c ON c.id=m.classroom_id JOIN users u ON u.id=m.user_id
@@ -55,8 +55,14 @@ export class ClassroomQA {
         LEFT JOIN qa_assignment_cancellations cancel ON cancel.assignment_id=a.id
         LEFT JOIN qa_assignment_revocations rev ON rev.assignment_id=r.assignment_id AND rev.user_id=r.user_id
         WHERE r.user_id=${actorId} ORDER BY a.opens_at DESC`,
+      this.db.$queryRaw`SELECT j.id,j.classroom_id AS class_id,u."fullName" AS full_name,j.created_at
+        FROM qa_class_join_requests j JOIN qa_classrooms c ON c.id=j.classroom_id JOIN users u ON u.id=j.user_id
+        WHERE c.owner_id=${actorId} AND j.status='pending' ORDER BY j.created_at,j.id`,
+      this.db.$queryRaw`SELECT j.id,c.name AS class_name,j.status,j.created_at,j.decided_at
+        FROM qa_class_join_requests j JOIN qa_classrooms c ON c.id=j.classroom_id
+        WHERE j.user_id=${actorId} ORDER BY j.created_at DESC,j.id DESC LIMIT 30`,
     ]);
-    return {classes,members,exams,owned,assigned};
+    return {classes,members,exams,owned,assigned,joinRequests,myRequests};
   }
   async review(studentId:string,assignmentId:string){
     // The submitted attempt and its immutable snapshot are the only sources.
@@ -96,12 +102,42 @@ export class ClassroomQA {
       LEFT JOIN qa_assignment_revocations rev ON rev.assignment_id=r.assignment_id AND rev.user_id=r.user_id
       WHERE r.assignment_id=${assignmentId} AND c.owner_id=${ownerId} ORDER BY u."fullName",u.id`;
   }
-  async enrollByPhone(ownerId:string,classId:string,phone:string){
-    const count=await this.db.$executeRaw`INSERT INTO qa_class_members (classroom_id,user_id)
-      SELECT c.id,u.id FROM qa_classrooms c JOIN users u ON u.phone=${phone}
-      WHERE c.id=${classId} AND c.owner_id=${ownerId}
-      ON CONFLICT (classroom_id,user_id) DO UPDATE SET active=true`;
-    if(!count)throw new Error('CLASS_OR_STUDENT_NOT_FOUND');
+  async requestJoin(studentId:string,classId:string){
+    return this.db.$transaction(async tx=>{
+      const [classroom]=await tx.$queryRaw<{owner_id:string}[]>`SELECT owner_id FROM qa_classrooms WHERE id=${classId} FOR UPDATE`;
+      // Class IDs are random UUIDs, not a directory or phone lookup. Unknown,
+      // active and own classes return the same non-enrollment result.
+      if(!classroom||classroom.owner_id===studentId)return null;
+      const [student]=await tx.$queryRaw<{id:string}[]>`SELECT id FROM users WHERE id=${studentId} FOR UPDATE`;
+      if(!student)throw new Error('CLASS_ACCESS_DENIED');
+      const [member]=await tx.$queryRaw<{active:boolean}[]>`SELECT active FROM qa_class_members WHERE classroom_id=${classId} AND user_id=${studentId}`;
+      if(member?.active)return null;
+      const [pending]=await tx.$queryRaw<{id:string}[]>`SELECT id FROM qa_class_join_requests WHERE classroom_id=${classId} AND user_id=${studentId} AND status='pending'`;
+      if(pending)return pending.id;
+      const [limit]=await tx.$queryRaw<{count:number}[]>`SELECT count(*)::int FROM qa_class_join_requests WHERE user_id=${studentId} AND created_at>now()-interval '1 day'`;
+      if(limit.count>=10)throw new Error('CLASS_JOIN_LIMIT');
+      const [queue]=await tx.$queryRaw<{count:number}[]>`SELECT count(*)::int FROM qa_class_join_requests WHERE classroom_id=${classId} AND status='pending'`;
+      if(queue.count>=200)throw new Error('CLASS_JOIN_LIMIT');
+      const id=randomUUID();
+      await tx.$executeRaw`INSERT INTO qa_class_join_requests(id,classroom_id,user_id) VALUES(${id},${classId},${studentId})`;
+      return id;
+    });
+  }
+  async decideJoin(actorId:string,requestId:string,decision:'approved'|'rejected'|'withdrawn'){
+    return this.db.$transaction(async tx=>{
+      const [reference]=await tx.$queryRaw<{classroom_id:string}[]>`SELECT classroom_id FROM qa_class_join_requests WHERE id=${requestId}`;
+      if(!reference)throw new Error('CLASS_JOIN_DENIED');
+      // Serialize approval, withdrawal, removal and frozen roster creation.
+      const [classroom]=await tx.$queryRaw<{owner_id:string}[]>`SELECT owner_id FROM qa_classrooms WHERE id=${reference.classroom_id} FOR UPDATE`;
+      const [request]=await tx.$queryRaw<{user_id:string;status:string}[]>`SELECT user_id,status FROM qa_class_join_requests WHERE id=${requestId} FOR UPDATE`;
+      if(!request||!classroom||(decision==='withdrawn'?request.user_id!==actorId:classroom.owner_id!==actorId))throw new Error('CLASS_JOIN_DENIED');
+      if(request.status===decision)return;
+      if(request.status!=='pending')throw new Error('CLASS_JOIN_DECIDED');
+      if(decision==='approved'){
+        await tx.$executeRaw`INSERT INTO qa_class_members(classroom_id,user_id) VALUES(${reference.classroom_id},${request.user_id}) ON CONFLICT(classroom_id,user_id) DO UPDATE SET active=true`;
+      }
+      await tx.$executeRaw`UPDATE qa_class_join_requests SET status=${decision},decided_at=clock_timestamp(),decided_by=${actorId} WHERE id=${requestId}`;
+    });
   }
   async createClass(ownerId:string,name:string){
     const id=randomUUID();await this.db.$executeRaw`INSERT INTO qa_classrooms (id,owner_id,name) VALUES (${id},${ownerId},${name})`;return id;
@@ -113,9 +149,12 @@ export class ClassroomQA {
     if(!count)throw new Error('CLASS_ACCESS_DENIED');
   }
   async removeMember(ownerId:string,classId:string,studentId:string){
-    const count=await this.db.$executeRaw`UPDATE qa_class_members m SET active=false
-      FROM qa_classrooms c WHERE c.id=m.classroom_id AND c.id=${classId} AND c.owner_id=${ownerId} AND m.user_id=${studentId}`;
-    if(!count)throw new Error('CLASS_ACCESS_DENIED');
+    return this.db.$transaction(async tx=>{
+      const [classroom]=await tx.$queryRaw<{id:string}[]>`SELECT id FROM qa_classrooms WHERE id=${classId} AND owner_id=${ownerId} FOR UPDATE`;
+      if(!classroom)throw new Error('CLASS_ACCESS_DENIED');
+      const count=await tx.$executeRaw`UPDATE qa_class_members SET active=false WHERE classroom_id=${classId} AND user_id=${studentId}`;
+      if(!count)throw new Error('CLASS_ACCESS_DENIED');
+    });
   }
   async assign(ownerId:string,classId:string,examId:string,opens:Date,closes:Date) {
     return this.db.$transaction(async tx=>{

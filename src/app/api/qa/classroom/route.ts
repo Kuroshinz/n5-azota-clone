@@ -23,7 +23,9 @@ const failure=(error:unknown)=>{
     CLASS_ACCESS_DENIED:[403,'Bạn không quản lý lớp này.'],
     EXAM_ACCESS_DENIED:[403,'Bạn không sở hữu đề này.'],
     ASSIGNMENT_ACCESS_DENIED:[403,'Bạn không được giao bài hoặc lượt thi này.'],
-    CLASS_OR_STUDENT_NOT_FOUND:[404,'Không tìm thấy lớp hoặc tài khoản học sinh.'],
+    CLASS_JOIN_DENIED:[403,'Bạn không có quyền xử lý yêu cầu này.'],
+    CLASS_JOIN_DECIDED:[409,'Yêu cầu đã được xử lý. Hãy tải lại danh sách.'],
+    CLASS_JOIN_LIMIT:[429,'Đã đạt giới hạn yêu cầu tham gia. Hãy thử lại sau.'],
     EMPTY_ASSIGNMENT_ROSTER:[409,'Lớp chưa có học sinh đang hoạt động. Hãy thêm học sinh trước khi giao đề.'],
     INVALID_ASSIGNMENT_ANSWERS:[400,'Câu trả lời không khớp phiên bản đề đã giao; chưa lưu điểm. Bản nháp vẫn được giữ.'],
     INVALID_CLASSROOM_SETTINGS:[409,'Cấu hình đề nguồn không hợp lệ hoặc có tùy chọn chưa hỗ trợ. Hãy kiểm tra cấu hình trước khi giao.'],
@@ -72,9 +74,15 @@ export async function POST(req:NextRequest){
       case 'create_class':
         if(typeof body.name!=='string'||!body.name.trim()||body.name.trim().length>120)return bad();
         return reply({success:true,id:await service.createClass(actorId,body.name.trim())});
-      case 'enroll':
-        if(!id(body.classId)||typeof body.phone!=='string'||body.phone.trim().length<9||body.phone.trim().length>32)return bad();
-        await service.enrollByPhone(actorId,body.classId,body.phone.trim());return reply({success:true});
+      case 'request_join':
+        if(typeof body.classId!=='string'||!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(body.classId))return bad();
+        return reply({success:true,requestId:await service.requestJoin(actorId,body.classId.toLowerCase())});
+      case 'approve_join':
+      case 'reject_join':
+      case 'withdraw_join':
+        if(!id(body.requestId))return bad();
+        await service.decideJoin(actorId,body.requestId,body.action==='approve_join'?'approved':body.action==='reject_join'?'rejected':'withdrawn');
+        return reply({success:true});
       case 'remove_member':
         if(!id(body.classId)||!id(body.studentId))return bad();
         await service.removeMember(actorId,body.classId,body.studentId);return reply({success:true});

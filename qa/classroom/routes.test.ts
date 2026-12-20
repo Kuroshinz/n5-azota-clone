@@ -26,6 +26,12 @@ describe.skipIf(!enabled)('Classroom API permissions (disposable localhost only)
   const account=()=>authService.registerSession({fullName:'QA class fixture',phone:'09'+Math.random().toString().slice(2,12),password:'LocalFake-123'});
   const post=(token:string,body:object)=>POST(req(token,body));
   const get=(token:string)=>GET(req(token));
+  const enroll=async(teacher:{token:string},learner:{token:string},classId:string)=>{
+    const requested=await post(learner.token,{action:'request_join',classId});
+    expect(requested.status).toBe(200);const {requestId}=await requested.json();
+    expect(requestId).toBeTruthy();
+    return post(teacher.token,{action:'approve_join',requestId});
+  };
   it('requires a verified account, scopes classroom ownership, does not accept actor IDs from request body',async()=>{
     expect((await GET(req())).status).toBe(401);
     const [teacher,student]=await Promise.all([account(),account()]);
@@ -35,18 +41,48 @@ describe.skipIf(!enabled)('Classroom API permissions (disposable localhost only)
     const mine=await (await get(teacher.token)).json();
     expect(mine.classes).toEqual([{id,name:'Lớp QA 11A'}]);
     expect((await (await get(student.token)).json()).classes).toEqual([]);
-    expect((await post(student.token,{action:'enroll',classId:id,phone:student.user.phone,actorId:teacher.user.id})).status).toBe(404);
-    expect((await post(teacher.token,{action:'enroll',classId:id,phone:student.user.phone})).status).toBe(200);
+    expect((await post(teacher.token,{action:'enroll',classId:id,phone:student.user.phone})).status).toBe(400);
+    expect((await post(student.token,{action:'request_join',classId:crypto.randomUUID()})).status).toBe(200);
+    const requested=await post(student.token,{action:'request_join',classId:id,actorId:teacher.user.id});
+    expect(requested.status).toBe(200);const {requestId}=await requested.json();expect(requestId).toBeTruthy();
+    expect((await (await get(teacher.token)).json()).members).toEqual([]);
+    expect((await (await get(teacher.token)).json()).joinRequests[0]).not.toHaveProperty('phone');
+    expect((await (await get(student.token)).json()).joinRequests).toEqual([]);
+    expect((await post(student.token,{action:'approve_join',requestId})).status).toBe(403);
+    expect((await post(teacher.token,{action:'approve_join',requestId})).status).toBe(200);
     const member=(await (await get(teacher.token)).json()).members[0];
     expect(member.user_id).toBe(student.user.id);
     expect((await (await get(student.token)).json()).members).toEqual([]);
+  });
+  it('requires explicit learner consent, scopes request metadata, serializes approval and withdrawal, and prevents stale approval from re-enrolling',async()=>{
+    const [teacher,student,outsider]=await Promise.all([account(),account(),account()]);
+    const {id:classId}=await (await post(teacher.token,{action:'create_class',name:'QA consent'})).json();
+    const ask=async()=>(await (await post(student.token,{action:'request_join',classId})).json()).requestId;
+    let id=await ask();expect(await ask()).toBe(id);
+    expect((await (await get(outsider.token)).json()).joinRequests).toEqual([]);
+    expect((await (await get(outsider.token)).json()).myRequests).toEqual([]);
+    expect((await post(outsider.token,{action:'approve_join',requestId:id})).status).toBe(403);
+    expect((await post(teacher.token,{action:'withdraw_join',requestId:id})).status).toBe(403);
+    const [approve,withdraw]=await Promise.all([post(teacher.token,{action:'approve_join',requestId:id}),post(student.token,{action:'withdraw_join',requestId:id})]);
+    expect([approve.status,withdraw.status].sort()).toEqual([200,409]);
+    if(approve.status===200)expect((await post(teacher.token,{action:'remove_member',classId,studentId:student.user.id})).status).toBe(200);
+    expect((await (await get(teacher.token)).json()).members).toEqual([]);
+    id=await ask();expect(id).toBeTruthy();
+    expect((await post(teacher.token,{action:'reject_join',requestId:id})).status).toBe(200);
+    expect((await post(teacher.token,{action:'approve_join',requestId:id})).status).toBe(409);
+    id=await ask();expect((await post(teacher.token,{action:'approve_join',requestId:id})).status).toBe(200);
+    expect((await post(teacher.token,{action:'remove_member',classId,studentId:student.user.id})).status).toBe(200);
+    expect((await post(teacher.token,{action:'approve_join',requestId:id})).status).toBe(200);
+    expect((await (await get(teacher.token)).json()).members).toEqual([]);
+    expect(await ask()).not.toBe(id);
+    await expect(db.$executeRaw`UPDATE qa_class_join_requests SET status='pending',decided_at=NULL,decided_by=NULL WHERE id=${id}`).rejects.toThrow();
   });
   it('refuses unsupported source settings atomically under lock; valid corrected paper can be assigned',async()=>{
     const [teacher,student,outsider]=await Promise.all([account(),account(),account()]);
     const question={id:1,type:'multiple_choice',rawText:'QA',content:'QA?',score:10,options:[{key:'A',content:'A'},{key:'B',content:'B'}],correctAnswer:'A'};
     const exam=await db.exam.create({data:{id:crypto.randomUUID(),title:'Contract QA',authorId:teacher.user.id,questionsJson:JSON.stringify([question]),totalQuestions:1,durationMinutes:20}});
     const {id:classId}=await (await post(teacher.token,{action:'create_class',name:'Contract QA'})).json();
-    expect((await post(teacher.token,{action:'enroll',classId,phone:student.user.phone})).status).toBe(200);
+    expect((await enroll(teacher,student,classId)).status).toBe(200);
     const assign={action:'assign',classId,examId:exam.id,opensAt:new Date(Date.now()-1000).toISOString(),closesAt:new Date(Date.now()+600000).toISOString()};
     for(const [settingsJson,questionsJson,code] of [
       ['{"enableProctoring":true}',JSON.stringify([question]),'CLASSROOM_PROCTORING_UNSUPPORTED'],
@@ -72,7 +108,7 @@ describe.skipIf(!enabled)('Classroom API permissions (disposable localhost only)
     const question={id:1,type:'multiple_choice',rawText:'QA',content:'QA ?',score:10,options:[{key:'A',content:'A'},{key:'B',content:'B'}],correctAnswer:'A',explanation:'secret answer'};
     const exam=await db.exam.create({data:{id:crypto.randomUUID(),title:'QA paper',authorId:teacher.user.id,questionsJson:JSON.stringify([question]),totalQuestions:1,durationMinutes:10}});
     const {id:classId}=await (await post(teacher.token,{action:'create_class',name:'QA 11B'})).json();
-    expect((await post(teacher.token,{action:'enroll',classId,phone:student.user.phone})).status).toBe(200);
+    expect((await enroll(teacher,student,classId)).status).toBe(200);
     const schedule={opensAt:new Date(Date.now()-60000).toISOString(),closesAt:new Date(Date.now()+600000).toISOString()};
     expect((await post(outsider.token,{action:'assign',classId,examId:exam.id,...schedule})).status).toBe(403);
     const empty=await (await post(teacher.token,{action:'create_class',name:'QA empty class'})).json();
@@ -116,7 +152,7 @@ describe.skipIf(!enabled)('Classroom API permissions (disposable localhost only)
     const question={id:1,type:'multiple_choice',rawText:'QA',content:'Review?',score:10,options:[{key:'A',content:'A'},{key:'B',content:'B'}],correctAnswer:'A',explanation:'Frozen explanation'};
     const exam=await db.exam.create({data:{id:crypto.randomUUID(),title:'QA review',authorId:teacher.user.id,questionsJson:JSON.stringify([question]),settingsJson:JSON.stringify({showResultAfterSubmit:'score_and_answers'}),totalQuestions:1,durationMinutes:10}});
     const {id:classId}=await (await post(teacher.token,{action:'create_class',name:'QA review class'})).json();
-    for(const learner of [student,sibling])expect((await post(teacher.token,{action:'enroll',classId,phone:learner.user.phone})).status).toBe(200);
+    for(const learner of [student,sibling])expect((await enroll(teacher,learner,classId)).status).toBe(200);
     const schedule={opensAt:new Date(Date.now()-60000).toISOString(),closesAt:new Date(Date.now()+600000).toISOString()};
     const {id:assignmentId}=await (await post(teacher.token,{action:'assign',classId,examId:exam.id,...schedule})).json();
     const review=(token:string,id=assignmentId)=>post(token,{action:'review',assignmentId:id});
@@ -148,7 +184,7 @@ describe.skipIf(!enabled)('Classroom API permissions (disposable localhost only)
     const question={id:1,type:'multiple_choice',rawText:'QA',content:'QA ?',score:10,options:[{key:'A',content:'A'},{key:'B',content:'B'}],correctAnswer:'A'};
     const exam=await db.exam.create({data:{id:crypto.randomUUID(),title:'Hidden QA paper',authorId:teacher.user.id,questionsJson:JSON.stringify([question]),settingsJson:JSON.stringify({showResultAfterSubmit:'hidden'}),totalQuestions:1,durationMinutes:10}});
     const {id:classId}=await (await post(teacher.token,{action:'create_class',name:'QA hidden'})).json();
-    await post(teacher.token,{action:'enroll',classId,phone:student.user.phone});
+    await enroll(teacher,student,classId);
     const {id:assignmentId}=await (await post(teacher.token,{action:'assign',classId,examId:exam.id,opensAt:new Date(Date.now()-60000).toISOString(),closesAt:new Date(Date.now()+600000).toISOString()})).json();
     const {attempt}=await (await post(student.token,{action:'start',assignmentId})).json();
     await db.exam.update({where:{id:exam.id},data:{settingsJson:JSON.stringify({showResultAfterSubmit:'score_and_answers'})}});
@@ -170,7 +206,7 @@ describe.skipIf(!enabled)('Classroom API permissions (disposable localhost only)
     const question={id:1,type:'multiple_choice',rawText:'QA',content:'QA ?',score:10,options:[{key:'A',content:'A'},{key:'B',content:'B'}],correctAnswer:'A'};
     const exam=await db.exam.create({data:{id:crypto.randomUUID(),title:'Cancel QA',authorId:teacher.user.id,questionsJson:JSON.stringify([question]),totalQuestions:1,durationMinutes:10}});
     const {id:classId}=await (await post(teacher.token,{action:'create_class',name:'QA cancel'})).json();
-    for(const actor of [student,second,third])await post(teacher.token,{action:'enroll',classId,phone:actor.user.phone});
+    for(const actor of [student,second,third])await enroll(teacher,actor,classId);
     const {id:assignmentId}=await (await post(teacher.token,{action:'assign',classId,examId:exam.id,opensAt:new Date(Date.now()-60000).toISOString(),closesAt:new Date(Date.now()+600000).toISOString()})).json();
     const a=await (await post(student.token,{action:'start',assignmentId})).json();
     const b=await (await post(second.token,{action:'start',assignmentId})).json();
@@ -196,7 +232,7 @@ describe.skipIf(!enabled)('Classroom API permissions (disposable localhost only)
     const question={id:1,type:'multiple_choice',rawText:'QA',content:'QA ?',score:10,options:[{key:'A',content:'A'},{key:'B',content:'B'}],correctAnswer:'A'};
     const exam=await db.exam.create({data:{id:crypto.randomUUID(),title:'Expiry QA',authorId:teacher.user.id,questionsJson:JSON.stringify([question]),totalQuestions:1,durationMinutes:10}});
     const {id:classId}=await (await post(teacher.token,{action:'create_class',name:'QA expiry'})).json();
-    await post(teacher.token,{action:'enroll',classId,phone:student.user.phone});
+    await enroll(teacher,student,classId);
     async function assign(open:number,close:number){
       const {id}=await (await post(teacher.token,{action:'assign',classId,examId:exam.id,opensAt:new Date(Date.now()+open).toISOString(),closesAt:new Date(Date.now()+close).toISOString()})).json();return id;
     }
@@ -221,7 +257,7 @@ describe.skipIf(!enabled)('Classroom API permissions (disposable localhost only)
     const question={id:1,type:'multiple_choice',rawText:'QA',content:'QA ?',score:10,options:[{key:'A',content:'A'},{key:'B',content:'B'}],correctAnswer:'A'};
     const exam=await db.exam.create({data:{id:crypto.randomUUID(),title:'Extend QA',authorId:teacher.user.id,questionsJson:JSON.stringify([question]),totalQuestions:1,durationMinutes:10}});
     const {id:classId}=await (await post(teacher.token,{action:'create_class',name:'QA extend'})).json();
-    for(const actor of [student,second])await post(teacher.token,{action:'enroll',classId,phone:actor.user.phone});
+    for(const actor of [student,second])await enroll(teacher,actor,classId);
     const {id:assignmentId}=await (await post(teacher.token,{action:'assign',classId,examId:exam.id,opensAt:new Date(Date.now()-60000).toISOString(),closesAt:new Date(Date.now()+600000).toISOString()})).json();
     const ownerWorkspace=(await (await get(teacher.token)).json()).owned.find((a:any)=>a.id===assignmentId);
     const attempt={id:crypto.randomUUID(),version:ownerWorkspace.version};
@@ -264,7 +300,7 @@ describe.skipIf(!enabled)('Classroom API permissions (disposable localhost only)
     const question={id:1,type:'multiple_choice',rawText:'QA',content:'QA ?',score:10,options:[{key:'A',content:'A'},{key:'B',content:'B'}],correctAnswer:'A'};
     const exam=await db.exam.create({data:{id:crypto.randomUUID(),title:'Makeup QA',authorId:teacher.user.id,questionsJson:JSON.stringify([question]),totalQuestions:1,durationMinutes:10}});
     const {id:classId}=await (await post(teacher.token,{action:'create_class',name:'QA makeup'})).json();
-    for(const actor of [student,other])await post(teacher.token,{action:'enroll',classId,phone:actor.user.phone});
+    for(const actor of [student,other])await enroll(teacher,actor,classId);
     const {id:assignmentId}=await (await post(teacher.token,{action:'assign',classId,examId:exam.id,opensAt:new Date(Date.now()-120000).toISOString(),closesAt:new Date(Date.now()-60000).toISOString()})).json();
     const grant={action:'grant_makeup',assignmentId,studentId:student.user.id,minutes:15};
     expect((await post(student.token,{action:'start',assignmentId})).status).toBe(409);
@@ -302,7 +338,7 @@ describe.skipIf(!enabled)('Classroom API permissions (disposable localhost only)
     const q={id:1,type:'multiple_choice',rawText:'QA',content:'QA?',score:10,options:[{key:'A',content:'A'},{key:'B',content:'B'}],correctAnswer:'A'};
     const exam=await db.exam.create({data:{id:crypto.randomUUID(),title:'QA revoke',authorId:teacher.user.id,questionsJson:JSON.stringify([q]),durationMinutes:10,totalQuestions:1}});
     const {id:classId}=await (await post(teacher.token,{action:'create_class',name:'QA revoke'})).json();
-    for(const user of [student,sibling])expect((await post(teacher.token,{action:'enroll',classId,phone:user.user.phone})).status).toBe(200);
+    for(const user of [student,sibling])expect((await enroll(teacher,user,classId)).status).toBe(200);
     const schedule={opensAt:new Date(Date.now()-60000).toISOString(),closesAt:new Date(Date.now()+600000).toISOString()};
     const {id:assignmentId}=await (await post(teacher.token,{action:'assign',classId,examId:exam.id,...schedule})).json();
     const {attempt}=await (await post(student.token,{action:'start',assignmentId})).json();
