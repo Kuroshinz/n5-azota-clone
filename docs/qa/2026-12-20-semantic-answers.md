@@ -1,0 +1,7 @@
+# P0 — Answer semantics under the grading lock (QA only)
+
+Base `5f0a64f`. Existing payload validation verifies syntax but previously accepted an answer ID not in the paper, a true/false object for a multiple-choice question, a string for true/false, or an unknown option, then persisted an apparently valid grade. New grading validates IDs and value types against the exact locked question set, after access/version/time checks and prior idempotent submission lookup. Preview uses the same validation; no schema or historical grade changes.
+
+- Legitimate blank, partial true/false, normalized (trim/uppercase) multiple-choice, and incorrect free-text short answers are still accepted. Malformed semantic data returns 400 `INVALID_SUBMISSION_PAYLOAD`; client retains and exports draft. Retry of a previously confirmed attempt remains idempotent; no grade recalculation.
+- Unit/API regression on 3 question types, preview, no grade on rejected payload, valid partial and normalized result, repeated accepted attempt. Browser test intercepts only the synthetic submission to add an unknown question ID, confirms 400, no database record, exported draft unchanged, reload and retry yields exactly one result. Desktop/mobile plus all existing regression scripts.
+- Gate: full TypeScript/Vitest/build, 13 PostgreSQL opt-ins and 15 Chromium scripts, isolated PostgreSQL localhost. QA-only workflow; promote tested source only if everything passes and verified latest main.

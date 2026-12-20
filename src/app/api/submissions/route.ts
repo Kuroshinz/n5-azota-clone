@@ -1,5 +1,5 @@
 import { normalizeProctoringReport } from '@/server/proctoringPayload';
-import { isObject,validAttemptId,validAnswerMap,validGuestLabel } from '@/server/submissionPayload';
+import { isObject,validAttemptId,validAnswerMap,validGuestLabel,answersFitQuestions,InvalidAnswersForExam } from '@/server/submissionPayload';
 import { authErrorResponse } from '@/server/authErrors';
 import { ExamScheduleConflict } from '@/server/examAttempt';
 import { ExamVersionChanged, examVersion } from '@/server/examVersion';
@@ -84,6 +84,7 @@ export async function POST(request: NextRequest) {
     // Handle Teacher Test Run / Preview mode (grade without persisting to database/leaderboard)
     if (body.isPreview) {
       if (version !== examVersion(paper)) throw new ExamVersionChanged();
+      if(!answersFitQuestions(paper.questions,answers))throw new InvalidAnswersForExam();
       const { calculateScore } = await import('@/storage/examStorage');
       const { score, totalScore } = calculateScore(paper, answers);
       const previewSub = {
@@ -123,6 +124,7 @@ export async function POST(request: NextRequest) {
   } catch (error) {
     const authFailure = authErrorResponse(error);
     if (authFailure) return authFailure;
+    if(error instanceof InvalidAnswersForExam)return NextResponse.json({success:false,code:'INVALID_SUBMISSION_PAYLOAD',error:error.message},{status:400,headers:privateResultHeaders});
     if(error instanceof ExamAccessChanged)return NextResponse.json({success:false,code:error.code,error:error.message},{status:403,headers:privateResultHeaders});
     if(error instanceof ExamScheduleConflict)return NextResponse.json({success:false,code:error.code,error:error.message},{status:409,headers:privateResultHeaders});
     if (error instanceof ExamVersionChanged) return NextResponse.json({success:false,code:'EXAM_VERSION_CHANGED',error:error.message},{status:409,headers:privateResultHeaders});
