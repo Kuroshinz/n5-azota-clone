@@ -8,7 +8,7 @@ import { Navbar } from '@/components/Navbar';
 import { fromLocalDateTime,toLocalDateTime } from '@/utils/examSettings';
 import type { Question as ReviewQuestion, StudentAnswerValue } from '@/types/exam';
 
-type ClassRow={id:string;name:string};
+type ClassRow={id:string;name:string;join_code:string|null};
 type Member={class_id:string;user_id:string;full_name:string;phone:string};
 type ExamRow={id:string;title:string};
 type Assignment={id:string;class_id:string;class_name:string;title:string;version?:string;opens_at:string;closes_at:string;duration_minutes:number;cancelled_at:string|null;status?:'submitted'|'cancelled'|'expired'|'in_progress'|'not_open'|'closed'|'available'|'revoked';revoked_at?:string|null;revoked_count?:number;attempt_deadline?:string|null;extended_minutes?:number|null;makeup_closes_at?:string|null;attempt_id?:string|null;submitted_at?:string|null;score?:number|null;total_score?:number|null;assigned_count?:number;submitted_count?:number;can_review?:boolean};
@@ -87,7 +87,7 @@ export default function ClassroomWorkspace(){
       const body=await r.json();
       if(!r.ok||!body.success){
         rejected?.(body);
-        if(['ASSIGNMENT_CANCELLED','ASSIGNMENT_EXPIRED','ASSIGNMENT_CLOSED','ASSIGNMENT_REVOKED'].includes(body.code))await refresh().catch(()=>undefined);
+        if(['ASSIGNMENT_CANCELLED','ASSIGNMENT_EXPIRED','ASSIGNMENT_CLOSED','ASSIGNMENT_REVOKED','CLASS_JOIN_CODE_CHANGED'].includes(body.code))await refresh().catch(()=>undefined);
         throw new Error(body.error||'Thao tác thất bại.');
       }
       await after?.(body);
@@ -276,7 +276,7 @@ export default function ClassroomWorkspace(){
         </section>
         <section className={panel}>
           <h2 className="font-bold text-lg">Tham gia lớp</h2><p className="text-sm text-slate-600">Khi bạn gửi yêu cầu, giáo viên thấy tên của bạn; sau khi duyệt, giáo viên quản lý lớp có thể thấy số điện thoại đăng ký.</p>
-          <form className="flex flex-col sm:flex-row gap-2" onSubmit={e=>{e.preventDefault();void action({action:'request_join',classId:joinCode.trim()},async()=>{await refresh();setJoinCode('');setNotice('Đã kiểm tra yêu cầu. Nếu lớp nhận yêu cầu, hãy chờ giáo viên duyệt.');});}}>
+          <form className="flex flex-col sm:flex-row gap-2" onSubmit={e=>{e.preventDefault();void action({action:'request_join',joinCode:joinCode.trim()},async()=>{await refresh();setJoinCode('');setNotice('Đã kiểm tra yêu cầu. Nếu lớp nhận yêu cầu, hãy chờ giáo viên duyệt.');});}}>
             <input className={field} aria-label="Mã tham gia lớp" placeholder="Mã do giáo viên chia sẻ" value={joinCode} onChange={e=>setJoinCode(e.target.value)} required maxLength={36}/>
             <button disabled={busy} className={button}>Gửi yêu cầu tham gia</button>
           </form>
@@ -291,8 +291,18 @@ export default function ClassroomWorkspace(){
           </form>
           {data.classes.length>0&&<>
             <label className="block text-sm font-semibold">Lớp đang chọn<select aria-label="Lớp đang chọn" className={field} value={selected} onChange={e=>setSelected(e.target.value)}>{data.classes.map(c=><option key={c.id} value={c.id}>{c.name}</option>)}</select></label>
-            <label className="block text-sm font-semibold">Mã tham gia lớp<input className={field} aria-label="Mã lớp để chia sẻ" readOnly value={selected}/></label>
-            <p className="text-xs text-slate-600">Chia sẻ mã cho học sinh; chỉ học sinh tự gửi yêu cầu và được bạn duyệt mới vào lớp.</p>
+            {data.classes.find(c=>c.id===selected)&&(()=>{
+              const current=data.classes.find(c=>c.id===selected)!.join_code;
+              return <div className="space-y-2">
+                <label className="block text-sm font-semibold">Mã tham gia lớp<input className={field} aria-label="Mã lớp để chia sẻ" readOnly value={current??''} placeholder="Đã đóng nhận yêu cầu"/></label>
+                <p className="text-xs text-slate-600">Đổi hoặc đóng mã chỉ chặn yêu cầu mới bằng mã cũ; học sinh, yêu cầu đang chờ và bài giao hiện có không đổi.</p>
+                <div className="flex flex-wrap gap-2">
+                  <button disabled={busy} className="rounded-lg border px-3 py-2 text-sm font-semibold" onClick={()=>{if(!current||window.confirm('Đổi mã tham gia? Mã cũ sẽ không còn nhận yêu cầu mới.'))void action({action:'rotate_join_code',classId:selected,expectedCode:current},async()=>{await refresh();setNotice('Đã tạo mã tham gia mới.');});}}>{current?'Đổi mã tham gia':'Mở nhận yêu cầu'}</button>
+                  {current&&<button disabled={busy} className="rounded-lg border px-3 py-2 text-sm font-semibold text-rose-700" onClick={()=>{if(window.confirm('Đóng nhận yêu cầu mới? Các yêu cầu đã gửi vẫn giữ nguyên.'))void action({action:'disable_join_code',classId:selected,expectedCode:current},async()=>{await refresh();setNotice('Đã đóng nhận yêu cầu mới.');});}}>Đóng nhận yêu cầu</button>}
+                </div>
+              </div>;
+            })()}
+
             <h3 className="font-semibold text-sm">Yêu cầu chờ duyệt</h3>
             {data.joinRequests.filter(r=>r.class_id===selected).length===0&&<p className="text-xs text-slate-500">Chưa có yêu cầu.</p>}
             <ul className="divide-y text-sm">{data.joinRequests.filter(r=>r.class_id===selected).map(request=><li key={request.id} className="flex flex-wrap gap-2 items-center justify-between py-2"><span className="min-w-0 break-words">{request.full_name}</span>

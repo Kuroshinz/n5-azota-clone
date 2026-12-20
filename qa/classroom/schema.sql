@@ -3,6 +3,8 @@ CREATE TABLE qa_classrooms (
   id text PRIMARY KEY,
   owner_id text NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
   name text NOT NULL CHECK (length(trim(name)) BETWEEN 1 AND 120),
+  -- Rotatable invitation is separate from the durable classroom ID. NULL closes new requests.
+  join_code text UNIQUE CHECK (join_code IS NULL OR (join_code <> id AND join_code ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$')),
   created_at timestamptz NOT NULL DEFAULT now()
 );
 CREATE TABLE qa_class_members (

@@ -26,8 +26,9 @@ describe.skipIf(!enabled)('Classroom API permissions (disposable localhost only)
   const account=()=>authService.registerSession({fullName:'QA class fixture',phone:'09'+Math.random().toString().slice(2,12),password:'LocalFake-123'});
   const post=(token:string,body:object)=>POST(req(token,body));
   const get=(token:string)=>GET(req(token));
+  const classCode=async(token:string,classId:string)=>(await (await get(token)).json()).classes.find((c:{id:string})=>c.id===classId).join_code as string;
   const enroll=async(teacher:{token:string},learner:{token:string},classId:string)=>{
-    const requested=await post(learner.token,{action:'request_join',classId});
+    const requested=await post(learner.token,{action:'request_join',joinCode:await classCode(teacher.token,classId)});
     expect(requested.status).toBe(200);const {requestId}=await requested.json();
     expect(requestId).toBeTruthy();
     return post(teacher.token,{action:'approve_join',requestId});
@@ -39,11 +40,12 @@ describe.skipIf(!enabled)('Classroom API permissions (disposable localhost only)
     expect(created.status).toBe(200);
     const {id}=await created.json();
     const mine=await (await get(teacher.token)).json();
-    expect(mine.classes).toEqual([{id,name:'Lớp QA 11A'}]);
+    expect(mine.classes).toEqual([{id,name:'Lớp QA 11A',join_code:expect.any(String)}]);
+    expect(mine.classes[0].join_code).not.toBe(id);
     expect((await (await get(student.token)).json()).classes).toEqual([]);
     expect((await post(teacher.token,{action:'enroll',classId:id,phone:student.user.phone})).status).toBe(400);
-    expect((await post(student.token,{action:'request_join',classId:crypto.randomUUID()})).status).toBe(200);
-    const requested=await post(student.token,{action:'request_join',classId:id,actorId:teacher.user.id});
+    expect((await post(student.token,{action:'request_join',joinCode:crypto.randomUUID()})).status).toBe(200);
+    const requested=await post(student.token,{action:'request_join',joinCode:mine.classes[0].join_code,actorId:teacher.user.id});
     expect(requested.status).toBe(200);const {requestId}=await requested.json();expect(requestId).toBeTruthy();
     expect((await (await get(teacher.token)).json()).members).toEqual([]);
     expect((await (await get(teacher.token)).json()).joinRequests[0]).not.toHaveProperty('phone');
@@ -57,7 +59,7 @@ describe.skipIf(!enabled)('Classroom API permissions (disposable localhost only)
   it('requires explicit learner consent, scopes request metadata, serializes approval and withdrawal, and prevents stale approval from re-enrolling',async()=>{
     const [teacher,student,outsider]=await Promise.all([account(),account(),account()]);
     const {id:classId}=await (await post(teacher.token,{action:'create_class',name:'QA consent'})).json();
-    const ask=async()=>(await (await post(student.token,{action:'request_join',classId})).json()).requestId;
+    const ask=async()=>(await (await post(student.token,{action:'request_join',joinCode:await classCode(teacher.token,classId)})).json()).requestId;
     let id=await ask();expect(await ask()).toBe(id);
     expect((await (await get(outsider.token)).json()).joinRequests).toEqual([]);
     expect((await (await get(outsider.token)).json()).myRequests).toEqual([]);
@@ -76,6 +78,33 @@ describe.skipIf(!enabled)('Classroom API permissions (disposable localhost only)
     expect((await (await get(teacher.token)).json()).members).toEqual([]);
     expect(await ask()).not.toBe(id);
     await expect(db.$executeRaw`UPDATE qa_class_join_requests SET status='pending',decided_at=NULL,decided_by=NULL WHERE id=${id}`).rejects.toThrow();
+  });
+  it('rotates and disables invitation codes, preserves pending consent and existing membership, refuses stale owner actions',async()=>{
+    const [teacher,student,outsider]=await Promise.all([account(),account(),account()]);
+    const {id:classId}=await (await post(teacher.token,{action:'create_class',name:'QA rotating invite'})).json();
+    const original=await classCode(teacher.token,classId);
+    expect(original).not.toBe(classId);
+    const ask=async(token:string,joinCode:string)=>await (await post(token,{action:'request_join',joinCode})).json();
+    expect((await ask(student.token,classId)).requestId).toBeNull();
+    const pending=(await ask(student.token,original)).requestId;expect(pending).toBeTruthy();
+    const rotate={action:'rotate_join_code',classId,expectedCode:original};
+    expect((await post(outsider.token,rotate)).status).toBe(403);
+    const race=await Promise.all([post(teacher.token,rotate),post(teacher.token,rotate)]);
+    expect(race.map(r=>r.status).sort()).toEqual([200,409]);
+    const fresh=await classCode(teacher.token,classId);expect(fresh).not.toBe(original);
+    expect((await ask(outsider.token,original)).requestId).toBeNull();
+    expect((await ask(student.token,fresh)).requestId).toBe(pending);
+    expect((await post(teacher.token,{action:'approve_join',requestId:pending})).status).toBe(200);
+    expect((await post(teacher.token,{action:'disable_join_code',classId,expectedCode:original})).status).toBe(409);
+    expect((await post(teacher.token,{action:'disable_join_code',classId,expectedCode:fresh})).status).toBe(200);
+    expect(await classCode(teacher.token,classId)).toBeNull();
+    expect((await ask(outsider.token,fresh)).requestId).toBeNull();
+    expect((await (await get(teacher.token)).json()).members[0].user_id).toBe(student.user.id);
+    expect((await post(teacher.token,{action:'rotate_join_code',classId,expectedCode:null})).status).toBe(200);
+    const reopened=await classCode(teacher.token,classId);expect(reopened).not.toBe(fresh);
+    expect((await ask(outsider.token,reopened)).requestId).toBeTruthy();
+    const learnerView=await (await get(student.token)).json();
+    expect(learnerView.classes).toEqual([]);expect(JSON.stringify(learnerView)).not.toContain(reopened);
   });
   it('refuses unsupported source settings atomically under lock; valid corrected paper can be assigned',async()=>{
     const [teacher,student,outsider]=await Promise.all([account(),account(),account()]);

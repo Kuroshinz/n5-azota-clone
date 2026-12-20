@@ -40,8 +40,9 @@ describe.skipIf(!classroomQaEnabled())('Classroom deletion boundaries (disposabl
   const exam=(authorId:string)=>db.exam.create({data:{id:crypto.randomUUID(),title:'QA deletion paper',authorId,questionsJson:JSON.stringify([question]),totalQuestions:1,durationMinutes:10}});
   const req=(token:string,path:string,body?:object)=>new NextRequest('http://localhost'+path,{headers:{authorization:'Bearer '+token},method:body?'POST':'DELETE',...(body?{body:JSON.stringify(body)}:{})});
   const post=(token:string,body:object)=>classroom(req(token,'/api/qa/classroom',body));
+  const classCode=async(classId:string)=>(await db.$queryRaw<{join_code:string}[]>`SELECT join_code FROM qa_classrooms WHERE id=${classId}`)[0].join_code;
   const enroll=async(teacher:{token:string},student:{token:string},classId:string)=>{
-    const requested=await post(student.token,{action:'request_join',classId});expect(requested.status).toBe(200);
+    const requested=await post(student.token,{action:'request_join',joinCode:await classCode(classId)});expect(requested.status).toBe(200);
     const {requestId}=await requested.json();expect(requestId).toBeTruthy();return post(teacher.token,{action:'approve_join',requestId});
   };
   const createClass=async(token:string)=>{const res=await post(token,{action:'create_class',name:'QA deletion class'});expect(res.status).toBe(200);return (await res.json()).id as string;};
@@ -80,7 +81,7 @@ describe.skipIf(!classroomQaEnabled())('Classroom deletion boundaries (disposabl
   it('refuses account deletion for a pending consent request without adding a member',async()=>{
     const manager=await account('OWNER'),teacher=await account(),student=await account();
     const classId=await createClass(teacher.token);
-    expect((await post(student.token,{action:'request_join',classId})).status).toBe(200);
+    expect((await post(student.token,{action:'request_join',joinCode:await classCode(classId)})).status).toBe(200);
     expect(await db.$queryRaw`SELECT user_id FROM qa_class_members WHERE classroom_id=${classId}`).toEqual([]);
     await code(await adminDeleteUser(req(manager.token,'/api/admin/users?userId='+student.user.id)),409,'USER_HAS_CLASSROOM_RECORDS');
   });

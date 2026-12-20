@@ -38,8 +38,14 @@ assert.equal(dbUrl.search,'');assert.equal(dbUrl.hash,'');
    let pending=wait(t,'create_class');await t.getByRole('button',{name:'Tạo lớp',exact:true}).click();
    r=await pending;assert.equal(r.status(),200,await r.text());const classId=(await r.json()).id;
    await t.getByText('Đã tạo lớp.',{exact:true}).waitFor();
-   assert.equal(await t.getByLabel('Mã lớp để chia sẻ').inputValue(),classId);
-   await s.getByLabel('Mã tham gia lớp').fill(classId);
+   const codeField=t.getByLabel('Mã lớp để chia sẻ');
+   const original=await codeField.inputValue();assert.notEqual(original,classId);assert.match(original,/^[0-9a-f-]{36}$/);
+   t.once('dialog',d=>d.accept());
+   pending=wait(t,'rotate_join_code');await t.getByRole('button',{name:'Đổi mã tham gia'}).click();
+   r=await pending;assert.equal(r.status(),200,await r.text());await t.getByText('Đã tạo mã tham gia mới.',{exact:true}).waitFor();
+   let joinCode=await codeField.inputValue();assert.notEqual(joinCode,original);
+   r=await outsider.request.post(base+route,{data:{action:'request_join',joinCode:original}});assert.equal(r.status(),200);assert.equal((await r.json()).requestId,null);
+   await s.getByLabel('Mã tham gia lớp').fill(joinCode);
    pending=wait(s,'request_join');await s.getByRole('button',{name:'Gửi yêu cầu tham gia'}).click();
    r=await pending;assert.equal(r.status(),200,await r.text());const requestId=(await r.json()).requestId;
    await s.getByText(/Chờ duyệt/).waitFor();
@@ -49,8 +55,16 @@ assert.equal(dbUrl.search,'');assert.equal(dbUrl.hash,'');
    assert.equal(await t.getByRole('button',{name:'Bỏ khỏi lớp'}).count(),0);
    pending=wait(t,'approve_join');await t.getByRole('button',{name:'Duyệt tham gia'}).click();
    r=await pending;assert.equal(r.status(),200,await r.text());await t.getByText('Đã duyệt học sinh vào lớp.',{exact:true}).waitFor();
+   t.once('dialog',d=>d.accept());
+   pending=wait(t,'disable_join_code');await t.getByRole('button',{name:'Đóng nhận yêu cầu',exact:true}).click();
+   r=await pending;assert.equal(r.status(),200,await r.text());await t.getByText('Đã đóng nhận yêu cầu mới.',{exact:true}).waitFor();
+   assert.equal(await codeField.inputValue(),'');assert.ok(await t.getByRole('button',{name:'Bỏ khỏi lớp'}).isVisible());
+   r=await outsider.request.post(base+route,{data:{action:'request_join',joinCode}});assert.equal(r.status(),200);assert.equal((await r.json()).requestId,null);
+   pending=wait(t,'rotate_join_code');await t.getByRole('button',{name:'Mở nhận yêu cầu'}).click();
+   r=await pending;assert.equal(r.status(),200,await r.text());await t.getByText('Đã tạo mã tham gia mới.',{exact:true}).waitFor();
+   const openCode=await codeField.inputValue();assert.notEqual(openCode,joinCode);joinCode=openCode;
    const enroll=async(ctx)=>{
-    const requested=await ctx.request.post(base+route,{data:{action:'request_join',classId}});
+    const requested=await ctx.request.post(base+route,{data:{action:'request_join',joinCode}});
     assert.equal(requested.status(),200,await requested.text());const {requestId}=await requested.json();assert.ok(requestId);
     const approved=await teacher.request.post(base+route,{data:{action:'approve_join',requestId}});
     assert.equal(approved.status(),200,await approved.text());return approved;
@@ -332,7 +346,7 @@ assert.equal(dbUrl.search,'');assert.equal(dbUrl.hash,'');
    for(const page of [t,s,o]){
     const dims=await page.evaluate(()=>[document.documentElement.scrollWidth,innerWidth]);assert.ok(dims[0]<=dims[1]+1,'Class page overflow '+dims);
    }
-   console.log('PASS',viewport,'teacher class enrollment/assignment, outsider denied, durable attempt/draft reload, frozen roster and key, score retained, hidden result policy, owner-only gradebook, cancellation, expired status, draft retention and individual extension, one makeup window and selective revocation preserving draft and sibling grade, verified CSV export');
+   console.log('PASS',viewport,'rotatable invitation/disable/reopen, teacher class enrollment/assignment, outsider denied, durable attempt/draft reload, frozen roster and key, score retained, hidden result policy, owner-only gradebook, cancellation, expired status, draft retention and individual extension, one makeup window and selective revocation preserving draft and sibling grade, verified CSV export');
    await Promise.all(contexts.map(c=>c.close()));
   }
  }finally{await browser.close();}

@@ -24,7 +24,7 @@ export class ClassroomQA {
   close(){return this.db.$disconnect();}
   async workspace(actorId:string){
     const [classes,members,exams,owned,assigned,joinRequests,myRequests]=await Promise.all([
-      this.db.$queryRaw`SELECT id,name FROM qa_classrooms WHERE owner_id=${actorId} ORDER BY created_at DESC`,
+      this.db.$queryRaw`SELECT id,name,join_code FROM qa_classrooms WHERE owner_id=${actorId} ORDER BY created_at DESC`,
       this.db.$queryRaw`SELECT m.classroom_id AS class_id,u.id AS user_id,u."fullName" AS full_name,u.phone
         FROM qa_class_members m JOIN qa_classrooms c ON c.id=m.classroom_id JOIN users u ON u.id=m.user_id
         WHERE c.owner_id=${actorId} AND m.active=true ORDER BY u."fullName",u.id`,
@@ -102,12 +102,13 @@ export class ClassroomQA {
       LEFT JOIN qa_assignment_revocations rev ON rev.assignment_id=r.assignment_id AND rev.user_id=r.user_id
       WHERE r.assignment_id=${assignmentId} AND c.owner_id=${ownerId} ORDER BY u."fullName",u.id`;
   }
-  async requestJoin(studentId:string,classId:string){
+  async requestJoin(studentId:string,joinCode:string){
     return this.db.$transaction(async tx=>{
-      const [classroom]=await tx.$queryRaw<{owner_id:string}[]>`SELECT owner_id FROM qa_classrooms WHERE id=${classId} FOR UPDATE`;
-      // Class IDs are random UUIDs, not a directory or phone lookup. Unknown,
-      // active and own classes return the same non-enrollment result.
+      const [classroom]=await tx.$queryRaw<{id:string;owner_id:string}[]>`SELECT id,owner_id FROM qa_classrooms WHERE join_code=${joinCode} FOR UPDATE`;
+      // The code condition is rechecked after a concurrent row update. Old,
+      // disabled, unknown, active-member and own-class codes do not enroll.
       if(!classroom||classroom.owner_id===studentId)return null;
+      const classId=classroom.id;
       const [student]=await tx.$queryRaw<{id:string}[]>`SELECT id FROM users WHERE id=${studentId} FOR UPDATE`;
       if(!student)throw new Error('CLASS_ACCESS_DENIED');
       const [member]=await tx.$queryRaw<{active:boolean}[]>`SELECT active FROM qa_class_members WHERE classroom_id=${classId} AND user_id=${studentId}`;
@@ -140,7 +141,17 @@ export class ClassroomQA {
     });
   }
   async createClass(ownerId:string,name:string){
-    const id=randomUUID();await this.db.$executeRaw`INSERT INTO qa_classrooms (id,owner_id,name) VALUES (${id},${ownerId},${name})`;return id;
+    const id=randomUUID(),joinCode=randomUUID();await this.db.$executeRaw`INSERT INTO qa_classrooms (id,owner_id,name,join_code) VALUES (${id},${ownerId},${name},${joinCode})`;return id;
+  }
+  async changeJoinCode(ownerId:string,classId:string,expectedCode:string|null,enable:boolean){
+    return this.db.$transaction(async tx=>{
+      const [classroom]=await tx.$queryRaw<{join_code:string|null}[]>`SELECT join_code FROM qa_classrooms WHERE id=${classId} AND owner_id=${ownerId} FOR UPDATE`;
+      if(!classroom)throw new Error('CLASS_ACCESS_DENIED');
+      if(classroom.join_code!==expectedCode)throw new Error('CLASS_JOIN_CODE_CHANGED');
+      const joinCode=enable?randomUUID():null;
+      await tx.$executeRaw`UPDATE qa_classrooms SET join_code=${joinCode} WHERE id=${classId}`;
+      return joinCode;
+    });
   }
   async enroll(ownerId:string,classId:string,studentId:string){
     const count=await this.db.$executeRaw`INSERT INTO qa_class_members (classroom_id,user_id)

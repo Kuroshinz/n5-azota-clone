@@ -9,6 +9,7 @@ import type { StudentAnswerValue } from '@/types/exam';
 export const dynamic='force-dynamic';
 const reply=(body:object,status=200)=>NextResponse.json(body,{status,headers:{'Cache-Control':'private, no-store'}});
 const id=(v:unknown):v is string=>typeof v==='string'&&v.length>0&&v.length<=128;
+const joinCode=(v:unknown):v is string=>typeof v==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v);
 const answerSet=(v:unknown):v is Record<number,StudentAnswerValue>=>{
   if(!v||typeof v!=='object'||Array.isArray(v)||Object.keys(v).length>500)return false;
   return Object.entries(v).every(([key,value])=>/^[1-9]\d{0,8}$/.test(key)&&(
@@ -25,6 +26,7 @@ const failure=(error:unknown)=>{
     ASSIGNMENT_ACCESS_DENIED:[403,'Bạn không được giao bài hoặc lượt thi này.'],
     CLASS_JOIN_DENIED:[403,'Bạn không có quyền xử lý yêu cầu này.'],
     CLASS_JOIN_DECIDED:[409,'Yêu cầu đã được xử lý. Hãy tải lại danh sách.'],
+    CLASS_JOIN_CODE_CHANGED:[409,'Mã tham gia đã đổi ở phiên khác. Hãy kiểm tra mã mới trước khi thực hiện lại.'],
     CLASS_JOIN_LIMIT:[429,'Đã đạt giới hạn yêu cầu tham gia. Hãy thử lại sau.'],
     EMPTY_ASSIGNMENT_ROSTER:[409,'Lớp chưa có học sinh đang hoạt động. Hãy thêm học sinh trước khi giao đề.'],
     INVALID_ASSIGNMENT_ANSWERS:[400,'Câu trả lời không khớp phiên bản đề đã giao; chưa lưu điểm. Bản nháp vẫn được giữ.'],
@@ -75,8 +77,12 @@ export async function POST(req:NextRequest){
         if(typeof body.name!=='string'||!body.name.trim()||body.name.trim().length>120)return bad();
         return reply({success:true,id:await service.createClass(actorId,body.name.trim())});
       case 'request_join':
-        if(typeof body.classId!=='string'||!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(body.classId))return bad();
-        return reply({success:true,requestId:await service.requestJoin(actorId,body.classId.toLowerCase())});
+        if(!joinCode(body.joinCode))return bad();
+        return reply({success:true,requestId:await service.requestJoin(actorId,body.joinCode.toLowerCase())});
+      case 'rotate_join_code':
+      case 'disable_join_code':
+        if(!id(body.classId)||(body.expectedCode!==null&&!joinCode(body.expectedCode)))return bad();
+        return reply({success:true,joinCode:await service.changeJoinCode(actorId,body.classId,body.expectedCode?.toLowerCase()??null,body.action==='rotate_join_code')});
       case 'approve_join':
       case 'reject_join':
       case 'withdraw_join':
