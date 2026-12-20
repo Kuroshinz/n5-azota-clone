@@ -520,13 +520,13 @@ export default function AdminDashboardPage() {
       });
       const data = await res.json();
       if (data.success) {
-        showToast(`Đã nhân bản đề "${title}" thành công!`);
+        showToast(`Đã tạo bản sao riêng tư của "${title}". Cần đặt lịch trước khi công khai.`);
         loadExams();
       } else {
         showToast(data.error || 'Nhân bản thất bại', 'error');
       }
     } catch {
-      showToast('Lỗi kết nối máy chủ khi nhân bản', 'error');
+      showToast('Chưa xác nhận bản sao. Kiểm tra danh sách đề trước khi thử lại.', 'error');
     }
   };
 

@@ -51,14 +51,20 @@ export class ExamService {
     return parsed;
   }
 
-  public async saveExam(exam: Exam, { durable = false, source = '', expected, createOnly = false }: {
-    durable?: boolean; source?: string; expected?: Exam; createOnly?: boolean;
+  public async saveExam(exam: Exam, { durable = false, source = '', sourceRevision, expected, createOnly = false }: {
+    durable?: boolean; source?: string; sourceRevision?: string; expected?: Exam; createOnly?: boolean;
   } = {}): Promise<Exam> {
     if (!exam.settings) exam.settings = { ...DEFAULT_EXAM_SETTINGS };
     if (durable && !isDatabaseConfigured && process.env.NODE_ENV === 'production') {
       throw new Error('PostgreSQL is required to publish an exam');
     }
 
+    // A cloned paper must come from one coherent source revision, including
+    // the masked PIN and ownership. No lock on the destination can prove that.
+    const checkSource=(revision:string|undefined)=>{
+      if(source&&(!sourceRevision||revision!==sourceRevision))
+        throw new ExamEditConflict('Đề gốc đã thay đổi. Tải lại danh sách trước khi nhân bản.');
+    };
     const privateSettings = await protect(exam.id, exam.settings, source, false);
     const checkExisting = (current: Pick<Exam,'id'|'questions'|'authorId'|'editRevision'> | null) => {
       if (createOnly && current || expected && (!current || current.authorId !== expected.authorId ||
@@ -67,6 +73,7 @@ export class ExamService {
       }
     };
     if (!isDatabaseConfigured) {
+      if(source)checkSource(getLocalExam(source)?.editRevision);
       const current = getLocalExam(exam.id) ?? null;
       checkExisting(current);
       if (current && examVersion(current) !== examVersion(exam) && getLocalSubmissions(exam.id).length) {
@@ -95,6 +102,11 @@ export class ExamService {
     const saved=await prisma.$transaction(async tx => {
       // Serialize all question writes with grading and deletion. A separate
       // count after taking the row lock sees committed concurrent submissions.
+      if(source){
+        await tx.$queryRaw(Prisma.sql`SELECT id FROM exams WHERE id = ${source} FOR UPDATE`);
+        const sourceRow=await tx.exam.findUnique({where:{id:source}});
+        checkSource(sourceRow?rowEditRevision(sourceRow):undefined);
+      }
       await tx.$queryRaw(Prisma.sql`SELECT id FROM exams WHERE id = ${exam.id} FOR UPDATE`);
       const row = await tx.exam.findUnique({where:{id:exam.id}});
       const current = row ? {id:row.id,questions:JSON.parse(row.questionsJson),authorId:row.authorId,editRevision:rowEditRevision(row)} : null;
