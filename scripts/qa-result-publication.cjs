@@ -19,9 +19,20 @@ const base = 'http://127.0.0.1:' + port;
    await reg(teacher,'QA Teacher '+suffix,'09111'+String(suffix).padStart(5,'0'));
    await reg(student,'QA Student '+suffix,'09222'+String(suffix).padStart(5,'0'));
    const id='qa-publication-'+suffix;
-   const settings={shuffleQuestions:false,shuffleOptions:false,enableProctoring:false,maxViolations:3,showResultAfterSubmit:'hidden'};
-   const publish = await teacher.request.post(base+'/api/exams',{data:{publish:true,exam:{id,title:'QA Publication '+suffix,durationMinutes:20,totalQuestions:1,questions:[{id:1,type:'multiple_choice',rawText:'SECRET RAW ANSWER',content:'Hai cộng hai?',score:10,options:[{key:'A',content:'Ba'},{key:'B',content:'Bốn'}],correctAnswer:'B',explanation:'QA Secret Explanation'}],settings,isPublic:true,createdAt:new Date().toISOString()}}});
+   const settings={privateMemo:'QA_PRIVATE_SETTING',shuffleQuestions:false,shuffleOptions:false,enableProctoring:false,maxViolations:3,showResultAfterSubmit:'hidden'};
+   const publish = await teacher.request.post(base+'/api/exams',{data:{publish:true,exam:{id,title:'QA Publication '+suffix,durationMinutes:20,totalQuestions:1,questions:[{id:1,type:'multiple_choice',rawText:'SECRET RAW ANSWER',content:'Hai cộng hai?',score:10,options:[{key:'A',content:'Ba',metadata:'QA_PRIVATE_OPTION'},{key:'B',content:'Bốn'}],correctAnswer:'B',explanation:'QA Secret Explanation'}],settings,isPublic:true,createdAt:new Date().toISOString()}}});
    assert.equal(publish.status(),200,await publish.text());
+   // Actual DB-backed detail, not a mock: non-manager responses must be minimal.
+   for(const ctx of [guest,student]){
+    const response=await ctx.request.get(base+'/api/exams/'+id);assert.equal(response.status(),200,await response.text());
+    const body=await response.json();assert.equal(body.exam.author,undefined);assert.equal(body.exam.authorId,undefined);assert.equal(body.exam.editRevision,undefined);
+    assert.deepEqual(body.exam.questions[0].options,[{key:'A',content:'Ba'},{key:'B',content:'Bốn'}]);
+    assert.ok(!JSON.stringify(body).includes('QA_PRIVATE_'));assert.ok(!JSON.stringify(body).includes('SECRET RAW ANSWER'));
+    assert.equal(body.exam.questions[0].correctAnswer,undefined);
+   }
+   const owner=(await (await teacher.request.get(base+'/api/exams/'+id)).json()).exam;
+   assert.equal(owner.author.phone,'09111'+String(suffix).padStart(5,'0'));assert.equal(owner.questions[0].correctAnswer,'B');
+   assert.equal(owner.questions[0].options[0].metadata,'QA_PRIVATE_OPTION');
    const page=await student.newPage();
    page.on('pageerror',err=>console.error('PAGE ERROR',err));
    await page.goto(base+'/exam/'+id);
@@ -61,6 +72,9 @@ const base = 'http://127.0.0.1:' + port;
    await page.reload();
    await page.getByText('Câu đúng',{exact:true}).first().waitFor();
    await page.getByText('QA Secret Explanation',{exact:true}).first().waitFor();
+   const published=(await (await student.request.get(base+'/api/submissions/'+sub.id)).json());
+   assert.equal(published.exam.questions[0].correctAnswer,'B');assert.equal(published.exam.questions[0].explanation,'QA Secret Explanation');
+   assert.ok(!JSON.stringify(published).includes('QA_PRIVATE_'));assert.ok(!JSON.stringify(published).includes('SECRET RAW ANSWER'));
    await overflow(page,'full result');
    await page.goto(base+'/exam/'+id+'/leaderboard?highlight='+sub.id);
    await page.getByText('Thứ hạng của bạn',{exact:true}).waitFor();
@@ -76,7 +90,7 @@ const base = 'http://127.0.0.1:' + port;
    const guestSub=(await guestRes.json()).submission;
    await guestPage.goto(base+'/exam/'+id+'/result/'+guestSub.id);
    await guestPage.getByText('Kết quả được ẩn',{exact:true}).waitFor();
-   console.log('PASS',viewport,'hidden, score-only, answers, student isolation, teacher review, history, leaderboard, guest');
+   console.log('PASS',viewport,'public detail and result allowlist, owner metadata, hidden, score-only, answers, student isolation, teacher review, history, leaderboard, guest');
    await teacher.close(); await student.close(); await guest.close();
   }
  } finally { await browser.close(); }
