@@ -3,3 +3,5 @@ A teacher retry after DB commit/response loss previously created a second assign
 Tests: pure storage/identity/calendar/refusal contract; isolated PostgreSQL route concurrent retries, changed source/roster, mismatch, unauthorized actor, cross-class race. Actual desktop/mobile browser simulates commit followed by lost response, reload, identical payload and one original sealed gradebook, then full class regressions. Full gate pending.
 
 Verified exact assignment retry commit 3dd53f6: [QA run 50621157401](https://github.com/Kuroshinz/n5-azota-clone/actions/runs/50621157401) passed TypeScript, production build, 333 ordinary + 32 disposable PostgreSQL Vitest, full desktop/mobile classroom browser regression. This follow-up merges main 7ff2371 (learner payload privacy); rerun required. Classroom remains QA-only pending production schema approval.
+
+Verified main-privacy sync 45848fa: [run 50621985429](https://github.com/Kuroshinz/n5-azota-clone/actions/runs/50621985429) passed TypeScript/build, 337 ordinary + 32 disposable class PostgreSQL tests and 2/2 desktop/mobile classroom lifecycle checks.

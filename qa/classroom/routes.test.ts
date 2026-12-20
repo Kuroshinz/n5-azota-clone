@@ -265,7 +265,7 @@ describe.skipIf(!enabled)('Classroom API permissions (disposable localhost only)
   });
   it('shows only the learner’s own submitted snapshot when frozen policy permits answer review',async()=>{
     const [teacher,student,sibling,outsider]=await Promise.all([account(),account(),account(),account()]);
-    const question={id:1,type:'multiple_choice',rawText:'QA',content:'Review?',score:10,options:[{key:'A',content:'A'},{key:'B',content:'B'}],correctAnswer:'A',explanation:'Frozen explanation'};
+    const question={id:1,type:'multiple_choice',rawText:'PRIVATE_IMPORT_METADATA',content:'Review?',score:10,options:[{key:'A',content:'A',teacherMetadata:'PRIVATE_OPTION_METADATA'},{key:'B',content:'B'}],correctAnswer:'A',explanation:'Frozen explanation',teacherMetadata:'PRIVATE_QUESTION_METADATA'};
     const exam=await db.exam.create({data:{id:crypto.randomUUID(),title:'QA review',authorId:teacher.user.id,questionsJson:JSON.stringify([question]),settingsJson:JSON.stringify({showResultAfterSubmit:'score_and_answers'}),totalQuestions:1,durationMinutes:10}});
     const {id:classId}=await (await post(teacher.token,{action:'create_class',name:'QA review class'})).json();
     for(const learner of [student,sibling])expect((await enroll(teacher,learner,classId)).status).toBe(200);
@@ -280,7 +280,10 @@ describe.skipIf(!enabled)('Classroom API permissions (disposable localhost only)
     expect((await post(student.token,{action:'submit',attemptId:attempt.id,answers:{1:'A'}})).status).toBe(200);
     const res=await review(student.token);expect(res.status).toBe(200);expect(res.headers.get('cache-control')).toContain('no-store');
     const body=(await res.json()).review;
-    expect(body).toMatchObject({assignmentId,version:attempt.version,answers:{1:'A'},score:10,totalScore:10,questions:[{correctAnswer:'A',explanation:'Frozen explanation'}]});
+    expect(body).toMatchObject({assignmentId,version:attempt.version,answers:{1:'A'},score:10,totalScore:10,questions:[{correctAnswer:'A',explanation:'Frozen explanation',rawText:'Review?'}]});
+    expect(JSON.stringify(body)).not.toContain('PRIVATE_');
+    const [sealed]=await db.$queryRaw<{questions:unknown}[]>`SELECT questions FROM qa_assignments WHERE id=${assignmentId}`;
+    expect(JSON.stringify(sealed.questions)).toContain('PRIVATE_IMPORT_METADATA');
     for(const actor of [sibling,outsider,teacher])expect((await review(actor.token)).status).toBe(403);
     expect((await (await get(student.token)).json()).assigned[0].can_review).toBe(true);
     expect((await (await get(sibling.token)).json()).assigned[0].can_review).toBe(false);

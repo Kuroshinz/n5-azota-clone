@@ -5,6 +5,7 @@ import {inspectClassroomDraft,parseClassroomDraft,writeClassroomDraft,removeClas
 import { useEffect,useRef,useState } from 'react';
 import { MathView } from '@/components/MathView';
 import { QuestionCard } from '@/components/QuestionCard';
+import {evaluateQuestion,formatQuestionPoints} from '@/utils/questionGrade';
 import { Navbar } from '@/components/Navbar';
 import { fromLocalDateTime,toLocalDateTime } from '@/utils/examSettings';
 import type { Question as ReviewQuestion, StudentAnswerValue } from '@/types/exam';
@@ -307,9 +308,13 @@ export default function ClassroomWorkspace(){
           <p className="text-sm text-slate-600">Điểm đã ghi nhận: {review.paper.score}/{review.paper.totalScore} · Nộp lúc {display(review.paper.submittedAt)}</p>
           {review.paper.questions.map((q,i)=>{
             const answer=review.paper.answers[q.id];
-            return <QuestionCard key={q.id} question={q} displayNumber={i+1}
-              selectedOption={(!q.type||q.type==='multiple_choice')&&typeof answer==='string'?answer.trim().toUpperCase():answer}
-              readOnly showAnswer/>;
+            const credit=evaluateQuestion(q,answer);
+            return <div key={q.id} className="space-y-1">
+              <p className="text-xs font-semibold text-slate-700">Điểm câu: {formatQuestionPoints(credit.earnedScore)} / {formatQuestionPoints(credit.maxScore)} · {credit.status==='correct'?'Đúng':credit.status==='unanswered'?'Chưa làm':credit.earnedScore>0?'Đúng một phần':'Sai'}</p>
+              <QuestionCard question={q} displayNumber={i+1}
+                selectedOption={(!q.type||q.type==='multiple_choice')&&typeof answer==='string'?answer.trim().toUpperCase():answer}
+                readOnly showAnswer/>
+            </div>;
           })}
         </section>}
         <section className={panel}>

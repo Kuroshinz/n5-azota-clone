@@ -2,6 +2,7 @@ import {buildExamAnalytics} from '@/server/adminExamAnalytics';
 import { authErrorResponse } from '@/server/authErrors';
 import { ExamEditConflict, validEditRevision, checkEditRevision } from '@/server/examVersion';
 import { examCode, normalizeExamCode } from '@/utils/examCode';
+import { examSettingsError, mergeExamSettings } from '@/utils/examSettings';
 import { deleteEmptyExams, ExamHasSubmissions, examDeletionBlocked, ExamHasAssignments, examAssignmentDeletionBlocked } from '@/server/examDeletion';
 import { safeJSON, migratePin } from '@/server/examPin';
 import { NextRequest, NextResponse } from 'next/server';
@@ -194,12 +195,18 @@ export async function PUT(req: NextRequest) {
     }
     if (!isDatabaseConfigured) return unavailable();
 
-    const body = await req.json();
+    const body = await req.json().catch(()=>null);
+    const invalid=(error:string)=>NextResponse.json({success:false,error},{status:400,headers:{'Cache-Control':'private, no-store'}});
+    if(!body||typeof body!=='object'||Array.isArray(body))return invalid('Dữ liệu cập nhật không hợp lệ.');
     const { examId, title, durationMinutes, isPublic, settings, authorId } = body;
-
-    if (!examId) {
-      return NextResponse.json({ success: false, error: 'Thiếu examId' }, { status: 400 });
-    }
+    if(typeof examId!=='string'||!examId.trim())return invalid('Thiếu mã đề thi hợp lệ.');
+    if(title!==undefined&&(typeof title!=='string'||!title.trim())||
+      durationMinutes!==undefined&&(!Number.isInteger(durationMinutes)||durationMinutes<1||durationMinutes>300)||
+      isPublic!==undefined&&typeof isPublic!=='boolean'||
+      authorId!==undefined&&(typeof authorId!=='string'||!authorId.trim()))
+      return invalid('Kiểm tra tên đề, thời gian (1–300 phút), trạng thái công khai và người sở hữu.');
+    const settingsIssue=examSettingsError(settings);
+    if(settingsIssue)return invalid(settingsIssue);
 
     const { examService } = await import('@/server/examService');
     const existing = await examService.getExam(examId);
@@ -209,13 +216,19 @@ export async function PUT(req: NextRequest) {
 
     if(body.editRevision!==undefined&&!validEditRevision(body.editRevision))return NextResponse.json({success:false,error:'Phiên bản chỉnh sửa không hợp lệ.'},{status:400});
     checkEditRevision(body.editRevision,existing);
+    const mergedSettings=settings===undefined?existing.settings:mergeExamSettings(existing.settings,settings);
+    const mergedIssue=settings===undefined?null:examSettingsError(mergedSettings);
+    if(mergedIssue)return invalid(mergedIssue);
+    if(authorId!==undefined && authorId!==existing.authorId &&
+      !await prisma.user.findUnique({where:{id:authorId},select:{id:true}}))
+      return invalid('Không tìm thấy tài khoản nhận quyền sở hữu đề thi.');
     const updated = {
       ...existing,
-      title: title !== undefined ? String(title).trim() : existing.title,
-      durationMinutes: durationMinutes !== undefined ? Number(durationMinutes) : existing.durationMinutes,
-      isPublic: isPublic !== undefined ? Boolean(isPublic) : existing.isPublic,
-      authorId: authorId !== undefined ? authorId : existing.authorId,
-      settings: settings !== undefined ? { ...existing.settings, ...settings } : existing.settings,
+      title: title !== undefined ? title.trim() : existing.title,
+      durationMinutes: durationMinutes ?? existing.durationMinutes,
+      isPublic: isPublic ?? existing.isPublic,
+      authorId: authorId ?? existing.authorId,
+      settings: mergedSettings,
     };
 
     await examService.saveExam(updated, {durable:true,expected:existing});

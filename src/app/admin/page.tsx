@@ -543,7 +543,7 @@ export default function AdminDashboardPage() {
       setTargetExamForEdit(fresh);
       setQuickEditError('');
       setQuickTitle(fresh.title||'');
-      setQuickDuration(fresh.durationMinutes||45);
+      setQuickDuration(fresh.durationMinutes??45);
       setQuickIsPublic(fresh.isPublic!==false);
       setQuickAuthorId(fresh.author?.id||fresh.authorId||'');
       const settings=fresh.settings||{};
@@ -561,7 +561,11 @@ export default function AdminDashboardPage() {
   const handleSaveQuickEdit = async () => {
     if (!targetExamForEdit) return;
     if (!quickTitle.trim()) {
-      showToast('Tiêu đề không được để trống', 'error');
+      setQuickEditError('Tiêu đề không được để trống.');
+      return;
+    }
+    if(!Number.isInteger(quickDuration)||quickDuration<1||quickDuration>300){
+      setQuickEditError('Thời gian làm bài phải là số nguyên từ 1–300 phút.');
       return;
     }
     setIsSavingQuickEdit(true);
@@ -574,7 +578,7 @@ export default function AdminDashboardPage() {
           examId: targetExamForEdit.id,
           editRevision:targetExamForEdit.editRevision,
           title: quickTitle.trim(),
-          durationMinutes: Number(quickDuration) || 45,
+          durationMinutes: quickDuration,
           isPublic: quickIsPublic,
           authorId: quickAuthorId || undefined,
           settings: {
@@ -2832,10 +2836,10 @@ export default function AdminDashboardPage() {
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-bold text-gray-700 mb-1">Thời gian làm bài (phút)</label>
+                  <label htmlFor="quick-exam-duration" className="block text-xs font-bold text-gray-700 mb-1">Thời gian làm bài (phút)</label>
                   <input
-                    type="number"
-                    min="1"
+                    type="number" id="quick-exam-duration"
+                    min="1" max="300" step="1"
                     value={quickDuration}
                     onChange={(e) => setQuickDuration(Number(e.target.value))}
                     className="w-full px-3.5 py-2 bg-slate-50 border border-gray-200 rounded-xl text-xs font-medium focus:bg-white focus:outline-none focus:ring-2 focus:ring-purple-500/20"

@@ -5,6 +5,7 @@ import { classroomQaEnabled } from './guard';
 import { classroomAssignmentContract } from './assignmentContract';
 import { answersFitQuestions, readStoredAnswers } from '../../src/server/submissionPayload';
 import { examVersion } from '../../src/server/examVersion';
+import { studentQuestion } from '../../src/server/studentPaper';
 import { calculateSubmissionScore } from '../../src/server/submissionScore';
 import { validExamQuestionSet } from '../../src/utils/examReview';
 import type { Exam, Question, StudentAnswerValue } from '../../src/types/exam';
@@ -79,7 +80,7 @@ export class ClassroomQA {
     if(!row)throw new Error('ASSIGNMENT_REVIEW_DENIED');
     const stored=readStoredAnswers(JSON.stringify(row.answers));
     if(stored.answersUnavailable||!validExamQuestionSet(row.questions)||!answersFitQuestions(row.questions,stored.answers))throw new Error('ASSIGNMENT_REVIEW_UNAVAILABLE');
-    return {assignmentId:row.id,title:row.title,version:row.version,questions:row.questions,answers:stored.answers,
+    return {assignmentId:row.id,title:row.title,version:row.version,questions:row.questions.map(q=>studentQuestion(q,true)),answers:stored.answers,
       score:row.score,totalScore:row.total_score,submittedAt:row.submitted_at};
   }
   async gradebook(ownerId:string,assignmentId:string){
@@ -329,10 +330,7 @@ export class ClassroomQA {
       const [extension]=await tx.$queryRaw<{deadline:Date}[]>`SELECT deadline FROM qa_attempt_extensions WHERE attempt_id=${attempt.id}`;
       const deadline=extension?.deadline??attempt.deadline;
       if(!attempt.submitted_at&&now>deadline)throw new Error('ASSIGNMENT_EXPIRED');
-      const questions=attempt.submitted_at?[]:assignment.questions.map(q=>({
-        id:q.id,type:q.type,content:q.content,score:q.score,options:q.options.map(({key,content})=>({key,content})),
-        subItems:q.subItems?.map(({key,content})=>({key,content})),
-      }));
+      const questions=attempt.submitted_at?[]:assignment.questions.map(q=>studentQuestion(q));
       return {id:attempt.id,deadline,serverNow:now.getTime(),version:assignment.version,submitted:!!attempt.submitted_at,questions};
     });
   }
