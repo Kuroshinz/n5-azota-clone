@@ -1,6 +1,7 @@
 import { Prisma } from '@prisma/client';
 import { isAdminOrOwner, isOwner } from './authService';
 import { prisma } from './prisma';
+import { hasClassroomAccountDependencies } from '../../qa/classroom/deletionDependencies';
 
 export const accountDeletionBlocked = 'Không thể xóa tài khoản đã tạo đề hoặc có bài nộp. Giữ lại tài khoản để bảo toàn lịch sử và quyền xem kết quả.';
 
@@ -37,6 +38,9 @@ export async function deleteUnusedAccounts(actorId: string, ids: string[]): Prom
     const submissionCount = await tx.submission.count({where:{userId:{in:targets}}});
     if (examCount || submissionCount) {
       throw new AccountDeletionConflict(409, 'USER_HAS_RECORDS', accountDeletionBlocked);
+    }
+    if (await hasClassroomAccountDependencies(tx, targets)) {
+      throw new AccountDeletionConflict(409, 'USER_HAS_CLASSROOM_RECORDS', 'Tài khoản có liên kết lớp học hoặc lịch sử giao đề. Hãy giữ lại để bảo toàn hồ sơ và bảng điểm.');
     }
     const result = await tx.user.deleteMany({where:{id:{in:targets}}});
     return result.count;

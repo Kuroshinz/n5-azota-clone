@@ -1,9 +1,15 @@
 import { Prisma } from '@prisma/client';
 import { prisma } from './prisma';
+import { hasClassroomExamDependencies } from '../../qa/classroom/deletionDependencies';
 
 export const examDeletionBlocked = 'Đề đã có bài nộp. Hãy chuyển đề sang riêng tư để giữ lại bảng điểm và lịch sử.';
 export class ExamHasSubmissions extends Error {
   constructor() { super(examDeletionBlocked); }
+}
+
+export const examAssignmentDeletionBlocked = 'Đề đã được giao cho lớp. Hãy giữ lại đề để bảo toàn phiên bản và bảng điểm đã giao.';
+export class ExamHasAssignments extends Error {
+  constructor() { super(examAssignmentDeletionBlocked); }
 }
 
 // A PostgreSQL FK insert takes a key-share lock on its parent exam. Acquire
@@ -21,6 +27,7 @@ export async function deleteEmptyExams(ids: string[]): Promise<number> {
     if (!existingIds.length) return 0;
     const count = await tx.submission.count({where:{examId:{in:existingIds}}});
     if (count > 0) throw new ExamHasSubmissions();
+    if (await hasClassroomExamDependencies(tx, existingIds)) throw new ExamHasAssignments();
     const result = await tx.exam.deleteMany({where:{id:{in:existingIds}}});
     return result.count;
   }, {isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted});

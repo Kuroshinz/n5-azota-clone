@@ -2,7 +2,7 @@ import {buildExamAnalytics} from '@/server/adminExamAnalytics';
 import { authErrorResponse } from '@/server/authErrors';
 import { ExamEditConflict, validEditRevision, checkEditRevision } from '@/server/examVersion';
 import { examCode, normalizeExamCode } from '@/utils/examCode';
-import { deleteEmptyExams, ExamHasSubmissions, examDeletionBlocked } from '@/server/examDeletion';
+import { deleteEmptyExams, ExamHasSubmissions, examDeletionBlocked, ExamHasAssignments, examAssignmentDeletionBlocked } from '@/server/examDeletion';
 import { safeJSON, migratePin } from '@/server/examPin';
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma, isDatabaseConfigured } from '@/server/prisma';
@@ -174,6 +174,7 @@ export async function POST(req: NextRequest) {
     const authFailure = authErrorResponse(err);
     if (authFailure) return authFailure;
     if (err instanceof ExamHasSubmissions) return NextResponse.json({success:false,error:examDeletionBlocked}, {status:409});
+    if (err instanceof ExamHasAssignments) return NextResponse.json({success:false,code:'EXAM_HAS_ASSIGNMENTS',error:examAssignmentDeletionBlocked}, {status:409});
     return unavailable();
   }
 }
@@ -308,6 +309,7 @@ export async function DELETE(req: NextRequest) {
     const authFailure = authErrorResponse(err);
     if (authFailure) return authFailure;
     if (err instanceof ExamHasSubmissions) return NextResponse.json({success:false,error:examDeletionBlocked}, {status:409});
+    if (err instanceof ExamHasAssignments) return NextResponse.json({success:false,code:'EXAM_HAS_ASSIGNMENTS',error:examAssignmentDeletionBlocked}, {status:409});
     return unavailable();
   }
 }

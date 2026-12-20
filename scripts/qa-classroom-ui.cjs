@@ -4,6 +4,12 @@ const assert=require('node:assert/strict');
 const fs=require('node:fs/promises');
 const base='http://127.0.0.1:'+Number(process.env.QA_PORT||3107);
 const route='/api/qa/classroom';
+assert.equal(process.env.ZENOX_QA_LOCAL_DB,'1');
+assert.equal(process.env.DATABASE_URL,process.env.ZENOX_CLASSROOM_QA_URL);
+const dbUrl=new URL(process.env.DATABASE_URL);
+assert.equal(dbUrl.protocol,'postgresql:');assert.equal(dbUrl.hostname,'127.0.0.1');
+assert.ok(dbUrl.port);assert.equal(dbUrl.pathname,'/zenox_qa_classroom');
+assert.equal(dbUrl.search,'');assert.equal(dbUrl.hash,'');
 (async()=>{
  const browser=await chromium.launch({headless:true,executablePath:process.env.QA_CHROMIUM_PATH||undefined,args:['--no-sandbox']});
  try{
@@ -38,6 +44,21 @@ const route='/api/qa/classroom';
    r=await pending;assert.equal(r.status(),200,await r.text());const assignmentId=(await r.json()).id;
    await t.getByText('Đã giao đề và lưu phiên bản cố định.',{exact:true}).waitFor();
    assert.ok(await t.getByText('0/1 đã nộp',{exact:false}).isVisible());
+   // The normal teacher dashboard must retain a paper already assigned to a class,
+   // even though there are no public submissions yet.
+   const examsPage=await teacher.newPage();
+   await examsPage.goto(base+'/teacher/exams');
+   const examCard=examsPage.locator('div.group').filter({has:examsPage.getByRole('heading',{name:id,exact:true})});
+   await examCard.getByRole('button',{name:'Xóa đề thi'}).click();
+   const blocked=examsPage.waitForResponse(res=>res.url().endsWith('/api/exams/'+id)&&res.request().method()==='DELETE');
+   const warning=examsPage.waitForEvent('dialog').then(async dialog=>{const message=dialog.message();await dialog.accept();return message;});
+   await examsPage.getByRole('button',{name:'Xóa vĩnh viễn'}).click();
+   r=await blocked;assert.equal(r.status(),409,await r.text());assert.equal((await r.json()).code,'EXAM_HAS_ASSIGNMENTS');
+   assert.match(await warning,/Đề đã được giao cho lớp/);
+   await examsPage.getByRole('button',{name:'Hủy bỏ'}).click();
+   assert.ok(await examCard.isVisible());
+   await examsPage.close();
+
    await s.reload();await s.getByRole('button',{name:'Bắt đầu bài giao'}).waitFor();
    await o.reload();await o.getByText('Chưa có bài được giao.',{exact:true}).waitFor();
    r=await outsider.request.post(base+route,{data:{action:'start',assignmentId}});assert.equal(r.status(),403);
