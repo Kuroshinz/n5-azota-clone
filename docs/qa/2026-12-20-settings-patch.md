@@ -5,3 +5,5 @@ Base `3892b47`. A PUT settings object previously replaced all settings, so a par
 Local TypeScript + targeted settings/revision/schedule 11 tests pass. Disposable DB desktop/mobile regression creates actual hidden graded result, patches unrelated settings and rejects invalid inputs without revision change, verifies prior result still hidden, clears one bound in teacher modal, confirms other bound and hidden policy retained and grade unchanged. Full workflow required; no QA workflow in production.
 
 Main advanced to the verified public draft boundary `bb5d196`; merged it and rerun the full gate including new draft-storage script as well as settings patch (19 scripts × desktop/mobile). Do not promote standalone earlier gate.
+
+Standalone run 50587914112 passed new settings checks on both viewports, TypeScript, full Vitest/build and PG, but a subsequent regression reused the same fake phones in the shared disposable service. Reserve separate fixture prefixes 09690/09699 and rerun the entire integrated gate; no main promotion based on partial success.

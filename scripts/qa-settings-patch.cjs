@@ -12,7 +12,7 @@ assert.equal(url.pathname,'/zenox_qa_delete');assert.equal(url.search,'');assert
   for(const viewport of [{width:1280,height:800},{width:390,height:844}]){
    const teacher=await browser.newContext({viewport,serviceWorkers:'block'}),student=await browser.newContext({viewport,serviceWorkers:'block'});
    const tag=String(viewport.width).padStart(5,'0'),id='qa-settings-patch-'+tag;
-   for(const [ctx,phone,fullName] of [[teacher,'09691'+tag,'QA Settings Teacher'],[student,'09692'+tag,'QA Settings Student']]){
+   for(const [ctx,phone,fullName] of [[teacher,'09690'+tag,'QA Settings Teacher'],[student,'09699'+tag,'QA Settings Student']]){
     const reg=await ctx.request.post(base+'/api/auth/register',{data:{phone,fullName,password:'LocalFake-98765'}});
     assert.equal(reg.status(),200,await reg.text());
    }
