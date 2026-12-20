@@ -1,3 +1,4 @@
+import { studentPaper } from '@/server/studentPaper';
 import { authErrorResponse } from '@/server/authErrors';
 import { scheduleBlock } from '@/server/examAttempt';
 import { ExamEditConflict, examVersion, validEditRevision, checkEditRevision } from '@/server/examVersion';
@@ -39,46 +40,12 @@ export async function GET(
     // DATA PRIVACY: If caller is NOT the author or admin, sanitize and strictly strip all answers
     if (!isAuthorOrAdmin) {
       const scheduleBlocked=scheduleBlock(exam.settings,serverNow);
-      if(scheduleBlocked)return NextResponse.json({success:true,scheduleBlocked,serverNow,isAuthor:false,exam:{
-        id:exam.id,title:exam.title,durationMinutes:exam.durationMinutes,totalQuestions:exam.totalQuestions,settings:exam.settings,questions:[]
-      }},{headers:{'Cache-Control':'private, no-store'}});
+      if(scheduleBlocked)return NextResponse.json({success:true,scheduleBlocked,serverNow,isAuthor:false,exam:studentPaper(exam,false)},{headers:{'Cache-Control':'private, no-store'}});
       if (exam.settings?.password && !await admits(id,request.headers.get('x-exam-ticket'))) {
-        return NextResponse.json({success:true,locked:true,serverNow,isAuthor:false,exam:{
-          id:exam.id,title:exam.title,durationMinutes:exam.durationMinutes,totalQuestions:exam.totalQuestions,
-          settings:exam.settings,questions:[]
-        }},{headers:{'Cache-Control':'private, no-store'}});
+        return NextResponse.json({success:true,locked:true,serverNow,isAuthor:false,exam:studentPaper(exam,false)},{headers:{'Cache-Control':'private, no-store'}});
       }
-      const sanitizedQuestions = (exam.questions || []).map(q => {
-        const sanitized: any = {
-          id: q.id,
-          type: q.type,
-          rawText: q.content,
-          content: q.content,
-          score: q.score,
-          options: q.options || [],
-          audioUrl: q.audioUrl,
-          audioPlayLimit: q.audioPlayLimit,
-        };
 
-        // For True/False subItems: strip correctAnswer
-        if (q.subItems && Array.isArray(q.subItems)) {
-          sanitized.subItems = q.subItems.map(item => ({
-            key: item.key,
-            content: item.content,
-          }));
-        }
-
-        // Never expose correctAnswer, explanation, or acceptedAnswers
-        return sanitized;
-      });
-
-      const {editRevision:managerRevision,...publicExam}=exam;
-      const sanitizedExam = {
-        ...publicExam,
-        questions: sanitizedQuestions,
-      };
-
-      return NextResponse.json({ success: true, exam: sanitizedExam, examVersion:examVersion(exam), serverNow, isAuthor: false }, {headers:{'Cache-Control':'private, no-store'}});
+      return NextResponse.json({ success: true, exam: studentPaper(exam,true), examVersion:examVersion(exam), serverNow, isAuthor: false }, {headers:{'Cache-Control':'private, no-store'}});
     }
 
     return NextResponse.json({ success: true, exam, examVersion:examVersion(exam), serverNow, isAuthor: true }, {headers:{'Cache-Control':'private, no-store'}});
