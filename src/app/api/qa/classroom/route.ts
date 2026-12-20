@@ -1,3 +1,4 @@
+import {validAssignmentRevision} from '../../../../../qa/classroom/assignmentIntent';
 import { NextRequest,NextResponse } from 'next/server';
 import { getAuthUser } from '@/server/authService';
 import { InvalidExamScore } from '@/server/submissionScore';
@@ -30,6 +31,9 @@ const failure=(error:unknown)=>{
     CLASS_MEMBERSHIP_CHANGED:[409,'Tư cách thành viên đã thay đổi. Hãy kiểm tra danh sách lớp trước khi thao tác lại.'],
     CLASS_JOIN_CODE_CHANGED:[409,'Mã tham gia đã đổi ở phiên khác. Hãy kiểm tra mã mới trước khi thực hiện lại.'],
     CLASS_JOIN_LIMIT:[429,'Đã đạt giới hạn yêu cầu tham gia. Hãy thử lại sau.'],
+    ASSIGNMENT_SOURCE_CHANGED:[409,'Đề nguồn đã thay đổi. Hãy kiểm tra phiên bản mới trước khi giao đề.'],
+    ASSIGNMENT_ROSTER_CHANGED:[409,'Danh sách học sinh đã thay đổi. Hãy kiểm tra danh sách mới trước khi giao đề.'],
+    ASSIGNMENT_CONFIRMATION_REQUIRED:[409,'Không tìm thấy bài giao của yêu cầu cũ. Hãy kiểm tra lại đề và danh sách lớp trước khi giao mới.'],
     ASSIGNMENT_REQUEST_CHANGED:[409,'Yêu cầu giao đề này đã được dùng cho thông tin khác. Hãy kiểm tra bài giao trước khi tạo yêu cầu mới.'],
     EMPTY_ASSIGNMENT_ROSTER:[409,'Lớp chưa có học sinh đang hoạt động. Hãy thêm học sinh trước khi giao đề.'],
     INVALID_ASSIGNMENT_SCORE:[409,'Cấu hình điểm của bài giao không hợp lệ. Chưa ghi điểm; hãy tải bản nháp và liên hệ giáo viên.'],
@@ -103,8 +107,12 @@ export async function POST(req:NextRequest){
       case 'assign':
         if(!id(body.classId)||!id(body.examId)||typeof body.opensAt!=='string'||typeof body.closesAt!=='string'||
           !body.opensAt||!body.closesAt||examScheduleError({startTime:body.opensAt,endTime:body.closesAt})||
-          (body.requestId!==undefined&&!joinCode(body.requestId)))return reply({success:false,code:'INVALID_ASSIGNMENT_REQUEST',error:'Thông tin giao đề không hợp lệ.'},400);
-        return reply({success:true,id:await service.assign(actorId,body.classId,body.examId,new Date(body.opensAt),new Date(body.closesAt),body.requestId)});
+          (body.requestId!==undefined&&!joinCode(body.requestId))||
+          (body.recoverOnly!==undefined&&(body.recoverOnly!==true||!joinCode(body.requestId)))||
+          ((body.sourceRevision!==undefined||body.rosterRevision!==undefined)&&(!validAssignmentRevision(body.sourceRevision)||!validAssignmentRevision(body.rosterRevision))))
+          return reply({success:false,code:'INVALID_ASSIGNMENT_REQUEST',error:'Thông tin giao đề không hợp lệ.'},400);
+        return reply({success:true,id:await service.assign(actorId,body.classId,body.examId,new Date(body.opensAt),new Date(body.closesAt),body.requestId,
+          body.sourceRevision===undefined?undefined:{sourceRevision:body.sourceRevision,rosterRevision:body.rosterRevision},body.recoverOnly===true)});
       case 'cancel_assignment':
         if(!id(body.assignmentId))return bad();
         await service.cancel(actorId,body.assignmentId);return reply({success:true});

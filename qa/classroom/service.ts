@@ -1,10 +1,10 @@
 /** Isolated QA prototype only; never import this module from the production application. */
-import { PrismaClient } from '@prisma/client';
+import { Prisma, PrismaClient } from '@prisma/client';
 import { createHash, randomUUID } from 'node:crypto';
 import { classroomQaEnabled } from './guard';
 import { classroomAssignmentContract } from './assignmentContract';
 import { answersFitQuestions, readStoredAnswers } from '../../src/server/submissionPayload';
-import { examVersion } from '../../src/server/examVersion';
+import { examVersion, rowEditRevision } from '../../src/server/examVersion';
 import { studentQuestion } from '../../src/server/studentPaper';
 import { calculateSubmissionScore } from '../../src/server/submissionScore';
 import { validExamQuestionSet } from '../../src/utils/examReview';
@@ -19,17 +19,20 @@ export function localClassroomDb() {
 }
 
 type Assignment={id:string; exam_id:string; title:string; version:string; questions:Question[];result_policy:string;duration_minutes:number;opens_at:Date;closes_at:Date};
+// A roster token is a precondition, not authorization. The owner-only list
+// derives it from exactly the active members shown in that response.
+const rosterRevision=(classId:string,ids:string[])=>createHash('sha256').update(JSON.stringify(['qa-roster-v1',classId,[...ids].sort()])).digest('hex');
 type Attempt={id:string;assignment_id:string;user_id:string;started_at:Date;deadline:Date;submitted_at:Date|null;score:number|null;total_score:number|null};
 export class ClassroomQA {
   private readonly db=localClassroomDb();
   close(){return this.db.$disconnect();}
   async workspace(actorId:string){
     const [classes,members,exams,owned,assigned,joinRequests,myRequests,myMemberships]=await Promise.all([
-      this.db.$queryRaw`SELECT id,name,join_code FROM qa_classrooms WHERE owner_id=${actorId} ORDER BY created_at DESC`,
-      this.db.$queryRaw`SELECT m.classroom_id AS class_id,u.id AS user_id,u."fullName" AS full_name,u.phone
+      this.db.$queryRaw<{id:string;name:string;join_code:string|null}[]>`SELECT id,name,join_code FROM qa_classrooms WHERE owner_id=${actorId} ORDER BY created_at DESC`,
+      this.db.$queryRaw<{class_id:string;user_id:string;full_name:string;phone:string|null}[]>`SELECT m.classroom_id AS class_id,u.id AS user_id,u."fullName" AS full_name,u.phone
         FROM qa_class_members m JOIN qa_classrooms c ON c.id=m.classroom_id JOIN users u ON u.id=m.user_id
         WHERE c.owner_id=${actorId} AND m.active=true ORDER BY u."fullName",u.id`,
-      this.db.$queryRaw`SELECT id,title FROM exams WHERE "authorId"=${actorId} ORDER BY "createdAt" DESC`,
+      this.db.exam.findMany({where:{authorId:actorId},orderBy:{createdAt:'desc'},select:{id:true,title:true,durationMinutes:true,totalQuestions:true,authorId:true,isPublic:true,createdAt:true,questionsJson:true,settingsJson:true}}),
       this.db.$queryRaw`SELECT a.id,a.classroom_id AS class_id,c.name AS class_name,a.title,a.version,a.opens_at,a.closes_at,a.duration_minutes,cancel.cancelled_at,
         (SELECT count(*)::int FROM qa_assignment_roster r WHERE r.assignment_id=a.id) AS assigned_count,
         (SELECT count(*)::int FROM qa_assignment_revocations r WHERE r.assignment_id=a.id) AS revoked_count,
@@ -67,7 +70,9 @@ export class ClassroomQA {
         FROM qa_class_members m JOIN qa_classrooms c ON c.id=m.classroom_id
         WHERE m.user_id=${actorId} AND m.active=true ORDER BY c.name,c.id`,
     ]);
-    return {classes,members,exams,owned,assigned,joinRequests,myRequests,myMemberships};
+    const classSummaries=classes.map(c=>({...c,rosterRevision:rosterRevision(c.id,members.filter(m=>m.class_id===c.id).map(m=>m.user_id))}));
+    const examSummaries=exams.map(e=>{let editRevision:string|null=null;try{editRevision=rowEditRevision(e);}catch{}return {id:e.id,title:e.title,editRevision};});
+    return {classes:classSummaries,members,exams:examSummaries,owned,assigned,joinRequests,myRequests,myMemberships};
   }
   async review(studentId:string,assignmentId:string){
     // The submitted attempt and its immutable snapshot are the only sources.
@@ -159,10 +164,13 @@ export class ClassroomQA {
     });
   }
   async enroll(ownerId:string,classId:string,studentId:string){
-    const count=await this.db.$executeRaw`INSERT INTO qa_class_members (classroom_id,user_id)
-      SELECT id,${studentId} FROM qa_classrooms WHERE id=${classId} AND owner_id=${ownerId}
-      ON CONFLICT (classroom_id,user_id) DO UPDATE SET active=true`;
-    if(!count)throw new Error('CLASS_ACCESS_DENIED');
+    // Internal prototype helper also takes the class lock used by consent and assignment.
+    await this.db.$transaction(async tx=>{
+      const [c]=await tx.$queryRaw<{id:string}[]>`SELECT id FROM qa_classrooms WHERE id=${classId} AND owner_id=${ownerId} FOR UPDATE`;
+      if(!c)throw new Error('CLASS_ACCESS_DENIED');
+      await tx.$executeRaw`INSERT INTO qa_class_members (classroom_id,user_id) VALUES(${classId},${studentId})
+        ON CONFLICT (classroom_id,user_id) DO UPDATE SET active=true`;
+    });
   }
   async removeMember(ownerId:string,classId:string,studentId:string){
     return this.db.$transaction(async tx=>{
@@ -187,7 +195,7 @@ export class ClassroomQA {
       if(member.active)await tx.$executeRaw`UPDATE qa_class_members SET active=false WHERE classroom_id=${classId} AND user_id=${studentId}`;
     });
   }
-  async assign(ownerId:string,classId:string,examId:string,opens:Date,closes:Date,requestId?:string) {
+  async assign(ownerId:string,classId:string,examId:string,opens:Date,closes:Date,requestId?:string,confirmation?:{sourceRevision:string;rosterRevision:string},recoverOnly=false) {
     // Existing ID column supplies durable idempotency without a schema change.
     // The key is scoped to the authenticated owner, not supplied as a raw row ID.
     const id=requestId?'assignment-'+createHash('sha256').update(JSON.stringify(['qa-assignment-v1',ownerId,requestId.toLowerCase()])).digest('hex'):randomUUID();
@@ -206,8 +214,17 @@ export class ClassroomQA {
       // A retry must return the original sealed paper/roster even if the source
       // has since been edited or students subsequently joined/left the class.
       if(await confirmPrior())return id;
-      const rows=await tx.$queryRaw<{id:string;title:string;durationMinutes:number;questionsJson:string;settingsJson:string}[]>`SELECT id,title,"durationMinutes","questionsJson","settingsJson" FROM exams WHERE id=${examId} AND "authorId"=${ownerId} FOR SHARE`;
+      if(recoverOnly)throw new Error('ASSIGNMENT_CONFIRMATION_REQUIRED');
+      const rows=await tx.$queryRaw<{id:string;title:string;durationMinutes:number;totalQuestions:number;authorId:string;isPublic:boolean;createdAt:Date;questionsJson:string;settingsJson:string}[]>`SELECT id,title,"durationMinutes","totalQuestions","authorId","isPublic","createdAt","questionsJson","settingsJson" FROM exams WHERE id=${examId} AND "authorId"=${ownerId} FOR SHARE`;
       const paper=rows[0];if(!paper)throw new Error('EXAM_ACCESS_DENIED');
+      if(confirmation){
+        let current:string;try{current=rowEditRevision(paper);}catch{throw new Error('INVALID_EXAM');}
+        if(current!==confirmation.sourceRevision)throw new Error('ASSIGNMENT_SOURCE_CHANGED');
+      }
+      const active=await tx.$queryRaw<{user_id:string}[]>`SELECT user_id FROM qa_class_members WHERE classroom_id=${classId} AND active=true ORDER BY user_id`;
+      const roster=active.map(m=>m.user_id);
+      if(confirmation&&rosterRevision(classId,roster)!==confirmation.rosterRevision)throw new Error('ASSIGNMENT_ROSTER_CHANGED');
+      if(!roster.length)throw new Error('EMPTY_ASSIGNMENT_ROSTER');
       let questions:unknown;
       try{questions=JSON.parse(paper.questionsJson);}catch{throw new Error('INVALID_EXAM');}
       if(!validExamQuestionSet(questions))throw new Error('INVALID_EXAM');
@@ -223,9 +240,9 @@ export class ClassroomQA {
         if(await confirmPrior())return id;
         throw new Error('ASSIGNMENT_REQUEST_CHANGED');
       }
-      const rosterSize=await tx.$executeRaw`INSERT INTO qa_assignment_roster (assignment_id,user_id)
-        SELECT ${id},user_id FROM qa_class_members WHERE classroom_id=${classId} AND active=true`;
-      if(!rosterSize)throw new Error('EMPTY_ASSIGNMENT_ROSTER');
+      // Seal the very roster that passed the precondition, never re-read a changing list.
+      await tx.$executeRaw`INSERT INTO qa_assignment_roster (assignment_id,user_id)
+        SELECT ${id},user_id FROM unnest(ARRAY[${Prisma.join(roster)}]::text[]) AS confirmed(user_id)`;
       await tx.$executeRaw`INSERT INTO qa_assignment_roster_seals(assignment_id) VALUES(${id})`;
       return id;
     });

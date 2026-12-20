@@ -1,5 +1,5 @@
 'use client';
-import {assignmentIntentKey,readAssignmentIntent,definiteAssignmentRefusal,type AssignmentIntent} from '../../../../qa/classroom/assignmentIntent';
+import {assignmentIntentKey,readAssignmentIntent,definiteAssignmentRefusal,validAssignmentRevision,type AssignmentIntent} from '../../../../qa/classroom/assignmentIntent';
 import {classroomGradeCsv,gradeStatusLabel,type GradeStatus} from '../../../../qa/classroom/gradeExport';
 import {inspectClassroomDraft,parseClassroomDraft,writeClassroomDraft,removeClassroomDraft} from '../../../../qa/classroom/draft';
 import { useEffect,useRef,useState } from 'react';
@@ -10,9 +10,9 @@ import { Navbar } from '@/components/Navbar';
 import { fromLocalDateTime,toLocalDateTime } from '@/utils/examSettings';
 import type { Question as ReviewQuestion, StudentAnswerValue } from '@/types/exam';
 
-type ClassRow={id:string;name:string;join_code:string|null};
+type ClassRow={id:string;name:string;join_code:string|null;rosterRevision:string};
 type Member={class_id:string;user_id:string;full_name:string;phone:string};
-type ExamRow={id:string;title:string};
+type ExamRow={id:string;title:string;editRevision:string|null};
 type Assignment={id:string;class_id:string;class_name:string;title:string;version?:string;opens_at:string;closes_at:string;duration_minutes:number;cancelled_at:string|null;status?:'submitted'|'cancelled'|'expired'|'in_progress'|'not_open'|'closed'|'available'|'revoked';revoked_at?:string|null;revoked_count?:number;attempt_deadline?:string|null;extended_minutes?:number|null;makeup_closes_at?:string|null;attempt_id?:string|null;submitted_at?:string|null;score?:number|null;total_score?:number|null;assigned_count?:number;submitted_count?:number;can_review?:boolean};
 type JoinRequest={id:string;class_id:string;full_name:string;created_at:string};
 type MyRequest={id:string;class_name:string;status:'pending'|'approved'|'rejected'|'withdrawn';created_at:string;decided_at:string|null};
@@ -98,7 +98,7 @@ export default function ClassroomWorkspace(){
       const body=await r.json();
       if(!r.ok||!body.success){
         rejected?.(body);
-        if(['ASSIGNMENT_CANCELLED','ASSIGNMENT_EXPIRED','ASSIGNMENT_CLOSED','ASSIGNMENT_REVOKED','CLASS_JOIN_CODE_CHANGED','CLASS_MEMBERSHIP_CHANGED'].includes(body.code))await refresh().catch(()=>undefined);
+        if(['ASSIGNMENT_CANCELLED','ASSIGNMENT_EXPIRED','ASSIGNMENT_CLOSED','ASSIGNMENT_REVOKED','CLASS_JOIN_CODE_CHANGED','CLASS_MEMBERSHIP_CHANGED','ASSIGNMENT_SOURCE_CHANGED','ASSIGNMENT_ROSTER_CHANGED','ASSIGNMENT_CONFIRMATION_REQUIRED'].includes(body.code))await refresh().catch(()=>undefined);
         throw new Error(body.error||'Thao tác thất bại.');
       }
       await after?.(body);
@@ -119,7 +119,12 @@ export default function ClassroomWorkspace(){
         intent=parsed;raw=saved;
       }else{
         if(assignPending){setAssignStorageBlocked(true);return;}
-        const fresh={actorId,requestId:crypto.randomUUID(),classId:selected,examId,opensAt:fromLocalDateTime(opens),closesAt:fromLocalDateTime(closes)};
+        const sourceRevision=data.exams.find(e=>e.id===examId)?.editRevision;
+        const rosterRevision=data.classes.find(c=>c.id===selected)?.rosterRevision;
+        if(!validAssignmentRevision(sourceRevision)||!validAssignmentRevision(rosterRevision)){
+          setError('Chưa xác nhận được phiên bản đề và danh sách lớp. Hãy tải lại và kiểm tra trước khi giao.');return;
+        }
+        const fresh={actorId,requestId:crypto.randomUUID(),classId:selected,examId,sourceRevision,rosterRevision,opensAt:fromLocalDateTime(opens),closesAt:fromLocalDateTime(closes)};
         raw=JSON.stringify(fresh);
         const parsed=readAssignmentIntent(raw,actorId);
         if(!parsed){setError('Kiểm tra đề, lớp và thời gian giao bài.');return;}
@@ -133,7 +138,7 @@ export default function ClassroomWorkspace(){
       }catch{setAssignStorageBlocked(true);}
     };
     const {actorId:expectedActorId,...payload}=intent;
-    void action({action:'assign',...payload,expectedActorId},async body=>{
+    void action({action:'assign',...payload,expectedActorId,...intent.sourceRevision===undefined?{recoverOnly:true}:{}},async body=>{
       if(typeof body.id!=='string'||!body.id)throw new Error('Chưa xác nhận được mã bài giao; hãy kiểm tra lại cùng yêu cầu.');
       clear();await refresh();setNotice('Đã giao đề và lưu phiên bản cố định.');
     },body=>{if(definiteAssignmentRefusal(body.code))clear();});
@@ -391,7 +396,7 @@ export default function ClassroomWorkspace(){
         </section>
         {selected&&<section className={panel}>
           <h2 className="font-bold text-lg">Giao đề cho lớp</h2>
-          <p className="text-sm text-slate-600">Học sinh trong danh sách lớp tại lúc giao bài được quyền làm; thời gian mở/hạn nộp dưới đây thay cho giờ và mã PIN của đề nguồn. Thời lượng, câu hỏi, đáp án và chế độ xem kết quả được giữ cố định.</p>
+          <p className="text-sm text-slate-600">Danh sách đang xác nhận gồm {data.members.filter(m=>m.class_id===selected).length} học sinh; nếu đề hoặc danh sách thay đổi, hệ thống sẽ yêu cầu kiểm tra lại. Thời gian mở/hạn nộp dưới đây thay cho giờ và mã PIN của đề nguồn. Thời lượng, câu hỏi, đáp án và chế độ xem kết quả được giữ cố định.</p>
           <p className="text-sm text-amber-800">Chưa hỗ trợ đề bật giám sát, đảo câu/phương án hoặc audio. Các đề này sẽ không được giao.</p>
           {(assignPending||assignStorageBlocked)&&<div role="status" className="rounded-xl border border-amber-300 bg-amber-50 p-3 space-y-2 text-sm text-amber-950">
             <p className="font-semibold">{assignStorageBlocked?'Không xác minh được yêu cầu giao đề đã lưu.':'Chưa xác nhận yêu cầu giao đề.'}</p>
@@ -404,11 +409,12 @@ export default function ClassroomWorkspace(){
           </div>}
           <form className="space-y-3" onSubmit={e=>{e.preventDefault();assignPaper();}}>
             <label className="block text-sm font-semibold">Đề của tôi<select aria-label="Đề của tôi" disabled={busy||!!assignPending||assignStorageBlocked} className={field} value={examId} onChange={e=>setExamId(e.target.value)} required><option value="">Chọn đề</option>{data.exams.map(e=><option key={e.id} value={e.id}>{e.title}</option>)}</select></label>
+            {examId&&!validAssignmentRevision(data.exams.find(e=>e.id===examId)?.editRevision)&&<p role="alert" className="text-sm text-rose-700">Chưa xác nhận được phiên bản đề này. Hãy kiểm tra đề nguồn trước khi giao.</p>}
             <div className="grid sm:grid-cols-2 gap-3">
               <label className="min-w-0 text-sm font-semibold">Mở bài (giờ địa phương)<input type="datetime-local" aria-label="Mở bài" disabled={busy||!!assignPending||assignStorageBlocked} className={field} value={opens} onChange={e=>setOpens(e.target.value)} required/></label>
               <label className="min-w-0 text-sm font-semibold">Hạn nộp (giờ địa phương)<input type="datetime-local" aria-label="Hạn nộp" disabled={busy||!!assignPending||assignStorageBlocked} className={field} value={closes} onChange={e=>setCloses(e.target.value)} required/></label>
             </div>
-            <button disabled={busy||!examId||!!assignPending||assignStorageBlocked} className={button}>Giao đề</button>
+            <button disabled={busy||!examId||!validAssignmentRevision(data.exams.find(e=>e.id===examId)?.editRevision)||!!assignPending||assignStorageBlocked} className={button}>Giao đề</button>
           </form>
           <ul className="divide-y text-sm">{data.owned.filter(a=>a.class_id===selected).map(a=><li key={a.id} className="py-3"><p className="font-bold break-words">{a.title}</p><p className="text-slate-600">{a.submitted_count}/{a.assigned_count} đã nộp{Boolean(a.revoked_count)&&' · '+a.revoked_count+' đã thu hồi'} · Hạn {display(a.closes_at)}</p>
             {a.cancelled_at&&<p className="text-rose-700 font-semibold">Đã hủy · {display(a.cancelled_at)}</p>}

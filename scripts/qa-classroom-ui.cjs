@@ -24,7 +24,7 @@ assert.equal(dbUrl.search,'');assert.equal(dbUrl.hash,'');
    }
    await register(teacher,'09811'+tag,'QA Class Teacher');
    await register(student,phone,'QA Class Student');
-   await register(outsider,'09813'+tag,'QA Outsider');
+   const outsiderUser=await register(outsider,'09813'+tag,'QA Outsider');
    const id='qa-classroom-ui-'+tag;
    const question={id:1,type:'multiple_choice',rawText:'PRIVATE_IMPORT_METADATA',teacherMetadata:'PRIVATE_QUESTION_METADATA',content:'Câu hỏi giao đề QA? $x^2$',score:10,options:[{key:'A',content:'Chọn A',teacherMetadata:'PRIVATE_OPTION_METADATA'},{key:'B',content:'Chọn B'}],correctAnswer:'A'};
    const exam={id,title:id,durationMinutes:20,totalQuestions:1,isPublic:false,createdAt:new Date().toISOString(),questions:[question]};
@@ -75,10 +75,29 @@ assert.equal(dbUrl.search,'');assert.equal(dbUrl.hash,'');
    await t.getByText('Bài giao lớp chưa hỗ trợ giám sát thi. Hãy chọn đề không bật giám sát.',{exact:true}).waitFor();
    assert.equal((await (await teacher.request.get(base+route)).json()).owned.length,0);
    await t.getByLabel('Đề của tôi').selectOption(id);
+   const setDuration=async duration=>{
+    const e=(await (await teacher.request.get(base+'/api/exams/'+id)).json()).exam;
+    const result=await teacher.request.put(base+'/api/exams/'+id,{data:{durationMinutes:duration,editRevision:e.editRevision}});
+    assert.equal(result.status(),200,await result.text());
+   };
+   await setDuration(21);
+   pending=wait(t,'assign');await t.getByRole('button',{name:'Giao đề',exact:true}).click();
+   r=await pending;assert.equal(r.status(),409);assert.equal((await r.json()).code,'ASSIGNMENT_SOURCE_CHANGED');
+   await t.getByText('Đề nguồn đã thay đổi. Hãy kiểm tra phiên bản mới trước khi giao đề.',{exact:true}).waitFor();
+   assert.equal((await (await teacher.request.get(base+route)).json()).owned.length,0);
+   await setDuration(20);await t.reload();await t.getByLabel('Đề của tôi').selectOption(id);
+   await enroll(outsider);
+   pending=wait(t,'assign');await t.getByRole('button',{name:'Giao đề',exact:true}).click();
+   r=await pending;assert.equal(r.status(),409);assert.equal((await r.json()).code,'ASSIGNMENT_ROSTER_CHANGED');
+   await t.getByText('Danh sách học sinh đã thay đổi. Hãy kiểm tra danh sách mới trước khi giao đề.',{exact:true}).waitFor();
+   assert.equal((await (await teacher.request.get(base+route)).json()).owned.length,0);
+   r=await teacher.request.post(base+route,{data:{action:'remove_member',classId,studentId:outsiderUser.id}});assert.equal(r.status(),200,await r.text());
+   await t.reload();await t.getByLabel('Đề của tôi').selectOption(id);
    let originalIntent,committedAssignment;
    const lostAssign=async intercepted=>{
     if(intercepted.request().method()==='POST'&&intercepted.request().postDataJSON().action==='assign'){
      originalIntent=intercepted.request().postDataJSON();
+     assert.match(originalIntent.sourceRevision,/^[a-f0-9]{64}$/);assert.match(originalIntent.rosterRevision,/^[a-f0-9]{64}$/);
      const actual=await intercepted.fetch();assert.equal(actual.status(),200,await actual.text());committedAssignment=(await actual.json()).id;
      return intercepted.fulfill({status:503,json:{success:false,error:'QA lost assignment acknowledgement'}});
     }
@@ -386,7 +405,7 @@ assert.equal(dbUrl.search,'');assert.equal(dbUrl.hash,'');
    for(const page of [t,s,o]){
     const dims=await page.evaluate(()=>[document.documentElement.scrollWidth,innerWidth]);assert.ok(dims[0]<=dims[1]+1,'Class page overflow '+dims);
    }
-   console.log('PASS',viewport,'assignment acknowledgement lost, same ID and one sealed roster after reload; duplicate hidden receipt retains divergent answer downloads after reload, rotatable invitation/disable/reopen, learner self-leave and rejoin with old attempt retained, teacher class enrollment/assignment, outsider denied, durable attempt/draft reload, frozen roster and key, score retained, hidden result policy, owner-only gradebook, cancellation, expired status, draft retention and individual extension, one makeup window and selective revocation preserving draft and sibling grade, verified CSV export');
+   console.log('PASS',viewport,'stale source and roster refused before sealing; assignment acknowledgement lost, same ID and one sealed roster after reload; duplicate hidden receipt retains divergent answer downloads after reload, rotatable invitation/disable/reopen, learner self-leave and rejoin with old attempt retained, teacher class enrollment/assignment, outsider denied, durable attempt/draft reload, frozen roster and key, score retained, hidden result policy, owner-only gradebook, cancellation, expired status, draft retention and individual extension, one makeup window and selective revocation preserving draft and sibling grade, verified CSV export');
    await Promise.all(contexts.map(c=>c.close()));
   }
  }finally{await browser.close();}

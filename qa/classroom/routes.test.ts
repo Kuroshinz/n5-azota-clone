@@ -40,7 +40,7 @@ describe.skipIf(!enabled)('Classroom API permissions (disposable localhost only)
     expect(created.status).toBe(200);
     const {id}=await created.json();
     const mine=await (await get(teacher.token)).json();
-    expect(mine.classes).toEqual([{id,name:'Lớp QA 11A',join_code:expect.any(String)}]);
+    expect(mine.classes).toEqual([{id,name:'Lớp QA 11A',join_code:expect.any(String),rosterRevision:expect.any(String)}]);
     expect(mine.classes[0].join_code).not.toBe(id);
     expect((await (await get(student.token)).json()).classes).toEqual([]);
     expect((await post(teacher.token,{action:'enroll',classId:id,phone:student.user.phone})).status).toBe(400);
@@ -207,6 +207,49 @@ describe.skipIf(!enabled)('Classroom API permissions (disposable localhost only)
     const own=(await (await get(teacher.token)).json()).owned[0];
     expect(own.submitted_count).toBe(1);expect(own.assigned_count).toBe(1);
     expect((await (await get(student.token)).json()).assigned[0].score).toBe(10);
+  });
+  it('confirms source and active roster before sealing, and recovers only existing old requests',async()=>{
+    const [teacher,student,sibling]=await Promise.all([account(),account(),account()]);
+    const q={id:1,type:'multiple_choice',rawText:'PRIVATE_QA_SOURCE',content:'QA?',score:10,options:[{key:'A',content:'A'},{key:'B',content:'B'}],correctAnswer:'A'};
+    const exam=await db.exam.create({data:{id:crypto.randomUUID(),title:'QA confirmed source',authorId:teacher.user.id,questionsJson:JSON.stringify([q]),totalQuestions:1,durationMinutes:10}});
+    const {id:classId}=await (await post(teacher.token,{action:'create_class',name:'QA confirmed roster'})).json();
+    await enroll(teacher,student,classId);
+    const selection=async()=>{
+      const body=await (await get(teacher.token)).json();
+      const source=body.exams.find((e:{id:string})=>e.id===exam.id);
+      expect(source.editRevision).toMatch(/^[a-f0-9]{64}$/);
+      expect(JSON.stringify(source)).not.toContain('PRIVATE_QA_SOURCE');
+      const roster=body.classes.find((c:{id:string})=>c.id===classId);
+      expect(roster.rosterRevision).toMatch(/^[a-f0-9]{64}$/);
+      return {sourceRevision:source.editRevision,rosterRevision:roster.rosterRevision};
+    };
+    const intent={action:'assign',requestId:crypto.randomUUID(),classId,examId:exam.id,opensAt:new Date(Date.now()-60000).toISOString(),closesAt:new Date(Date.now()+600000).toISOString()};
+    const confirm={...intent,...await selection()};
+    // Current UI must not be able to seal a changed paper or a changed roster.
+    let entered!:()=>void,release!:()=>void;
+    const ready=new Promise<void>(r=>{entered=r}),hold=new Promise<void>(r=>{release=r});
+    const editor=db.$transaction(async tx=>{await tx.exam.update({where:{id:exam.id},data:{title:'Changed source'}});entered();await hold;});
+    await ready;
+    const stale=post(teacher.token,confirm);
+    await new Promise(r=>setTimeout(r,150));release();await editor;
+    let response=await stale;expect(response.status).toBe(409);expect((await response.json()).code).toBe('ASSIGNMENT_SOURCE_CHANGED');
+    const next={...intent,...await selection()};
+    await enroll(teacher,sibling,classId);
+    response=await post(teacher.token,next);expect(response.status).toBe(409);expect((await response.json()).code).toBe('ASSIGNMENT_ROSTER_CHANGED');
+    expect((await (await get(teacher.token)).json()).owned).toHaveLength(0);
+    expect((await post(teacher.token,{...intent,sourceRevision:confirm.sourceRevision})).status).toBe(400);
+    response=await post(teacher.token,{...intent,recoverOnly:true});expect(response.status).toBe(409);expect((await response.json()).code).toBe('ASSIGNMENT_CONFIRMATION_REQUIRED');
+    const fresh={...intent,...await selection()};
+    response=await post(teacher.token,fresh);expect(response.status).toBe(200);const {id}=await response.json();
+    // An acknowledgement replay returns the immutable original, not new source/roster.
+    await db.exam.update({where:{id:exam.id},data:{title:'Changed after sealing'}});
+    await post(teacher.token,{action:'remove_member',classId,studentId:sibling.user.id});
+    for(const replay of [fresh,{...intent,recoverOnly:true}]){
+      response=await post(teacher.token,replay);expect(response.status).toBe(200);expect((await response.json()).id).toBe(id);
+    }
+    const owned=(await (await get(teacher.token)).json()).owned;
+    expect(owned).toHaveLength(1);expect(owned[0]).toMatchObject({id,title:'Changed source',assigned_count:2});
+    expect((await post(sibling.token,{action:'start',assignmentId:id})).status).toBe(200);
   });
   it('deduplicates concurrent assignment requests and safely retries sealed roster and paper after changes',async()=>{
     const [teacher,student,sibling,outsider]=await Promise.all([account(),account(),account(),account()]);

@@ -1,7 +1,7 @@
 name: Zenox disposable localhost QA
 on:
   push:
-    branches: [qa/classroom-review-current-20261220]
+    branches: [qa/classroom-confirm-source-roster-20261220]
 permissions:
   contents: read
 jobs:
