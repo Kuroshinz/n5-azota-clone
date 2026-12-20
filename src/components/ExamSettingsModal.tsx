@@ -214,7 +214,7 @@ export const ExamSettingsModal: React.FC<ExamSettingsModalProps> = ({
                     onChange={(e) =>
                       setLocalSettings({
                         ...localSettings,
-                        startTime: fromLocalDateTime(e.target.value),
+                        startTime: fromLocalDateTime(e.target.value) ?? '',
                       })
                     }
                     className="min-w-0 w-full rounded-lg border border-gray-300 bg-white px-3 py-1.5 text-xs text-gray-800 focus:border-indigo-500 focus:outline-none"
@@ -232,7 +232,7 @@ export const ExamSettingsModal: React.FC<ExamSettingsModalProps> = ({
                     onChange={(e) =>
                       setLocalSettings({
                         ...localSettings,
-                        endTime: fromLocalDateTime(e.target.value),
+                        endTime: fromLocalDateTime(e.target.value) ?? '',
                       })
                     }
                     className="min-w-0 w-full rounded-lg border border-gray-300 bg-white px-3 py-1.5 text-xs text-gray-800 focus:border-indigo-500 focus:outline-none"
