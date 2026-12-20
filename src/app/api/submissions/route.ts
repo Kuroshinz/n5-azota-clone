@@ -1,7 +1,7 @@
 import { normalizeProctoringReport } from '@/server/proctoringPayload';
 import { isObject,validAttemptId,validAnswerMap,validGuestLabel,answersFitQuestions,InvalidAnswersForExam } from '@/server/submissionPayload';
 import { authErrorResponse } from '@/server/authErrors';
-import { ExamScheduleConflict } from '@/server/examAttempt';
+import { ExamScheduleConflict, expectedAttemptIdentityMatches, attemptIdentityChanged } from '@/server/examAttempt';
 import { ExamVersionChanged, examVersion } from '@/server/examVersion';
 import { admits, ExamAccessChanged } from '@/server/examPin';
 import { NextRequest, NextResponse } from 'next/server';
@@ -55,6 +55,9 @@ export async function POST(request: NextRequest) {
     const body:any=raw;
     const invalid=(message:string)=>NextResponse.json({success:false,code:'INVALID_SUBMISSION_PAYLOAD',error:message},{status:400,headers:privateResultHeaders});
     if(!isObject(raw)||typeof body.examId!=='string'||!body.examId.trim()||body.examId.length>512)return invalid('Mã đề hoặc dữ liệu bài nộp không hợp lệ.');
+    if(!expectedAttemptIdentityMatches(body.expectedUserId,currentUser?.userId??null)) {
+      return NextResponse.json({success:false,code:'ATTEMPT_IDENTITY_CHANGED',error:attemptIdentityChanged},{status:409,headers:privateResultHeaders});
+    }
     if(body.attemptId!==undefined&&!validAttemptId(body.attemptId))return invalid('Mã lượt thi không hợp lệ. Hãy giữ bản nháp.');
     if(body.answers!==undefined&&!validAnswerMap(body.answers))return invalid('Dữ liệu câu trả lời không hợp lệ. Bản nháp chưa bị xóa.');
     if(!currentUser&&(!validGuestLabel(body.studentName)||!validGuestLabel(body.studentPhone)))return invalid('Họ tên hoặc thông tin lớp/số điện thoại không hợp lệ.');
