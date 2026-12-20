@@ -53,8 +53,9 @@ describe.skipIf(!enabled)('PostgreSQL exam version concurrency (disposable local
     const data=params(exam);
     const [a,b]=await Promise.all([examService.submitExam(data,{durable:true}),examService.submitExam(data,{durable:true})]);
     expect(a.id).toBe(b.id);expect(a.score).toBe(10);expect(b.score).toBe(10);
+    expect([Boolean(a.alreadySubmitted),Boolean(b.alreadySubmitted)].sort()).toEqual([false,true]);
     const retry=await examService.submitExam({...data,answers:{1:'B'}},{durable:true});
-    expect(retry.answers).toEqual({1:'A'});expect(retry.score).toBe(10);
+    expect(retry.alreadySubmitted).toBe(true);expect(retry.answers).toEqual({1:'A'});expect(retry.score).toBe(10);
     expect(await prisma.submission.count({where:{examId:exam.id}})).toBe(1);
   });
   it('checks the committed schedule under the same lock as grading',async()=>{

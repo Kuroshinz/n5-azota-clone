@@ -265,7 +265,7 @@ export class ExamService {
     return isDatabaseConfigured || deleted;
   }
 
-  public async submitExam(params: SubmitExamParams, { durable = false, receivedAt = Date.now(), access }: {durable?:boolean;receivedAt?:number;access?:{manager:boolean;ticket?:unknown}} = {}): Promise<Submission> {
+  public async submitExam(params: SubmitExamParams, { durable = false, receivedAt = Date.now(), access }: {durable?:boolean;receivedAt?:number;access?:{manager:boolean;ticket?:unknown}} = {}): Promise<Submission & {alreadySubmitted?:true}> {
     if (durable && !isDatabaseConfigured && process.env.NODE_ENV === 'production') {
       throw new Error('PostgreSQL is required to submit an exam');
     }
@@ -294,7 +294,7 @@ export class ExamService {
       if (!exam) throw new Error('Exam not found');
       checkAccess(exam);
       const prior = params.attemptId ? memorySubmissions.get(submissionId) : undefined;
-      if (prior) return prior;
+      if (prior) return {...prior,alreadySubmitted:true};
       const submission = grade(exam);
       saveLocalSubmission(submission);
       memorySubmissions.set(submissionId,submission);
@@ -311,7 +311,7 @@ export class ExamService {
       const include = {user:{select:{id:true,fullName:true,phone:true,email:true}}} as const;
       const prior = params.attemptId ? await tx.submission.findUnique({where:{id:submissionId},include}) : null;
       if (prior) {
-        return {id:prior.id,examId:prior.examId,userId:prior.userId,studentName:prior.studentName,
+        return {alreadySubmitted:true as const,id:prior.id,examId:prior.examId,userId:prior.userId,studentName:prior.studentName,
           studentPhone:prior.studentPhone,score:prior.score,totalScore:prior.totalScore,
           ...readStoredAnswers(prior.answersJson),proctoringReport:readProctoringReport(prior.proctoringReportJson),
           submittedAt:prior.submittedAt.toISOString(),user:prior.user};

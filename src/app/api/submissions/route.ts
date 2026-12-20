@@ -123,7 +123,7 @@ export async function POST(request: NextRequest) {
       answers,
       proctoringReport: body.proctoringReport,
     }, { durable: true, receivedAt, access:{manager:Boolean(currentUser&&isAdminOrOwner(currentUser)),ticket:body.ticket} });
-    return NextResponse.json({ success: true, submission: studentResult(submission, await examService.getExam(body.examId), currentUser) }, { headers: privateResultHeaders });
+    return NextResponse.json({ success: true, alreadySubmitted:submission.alreadySubmitted===true, submission: studentResult(submission, await examService.getExam(body.examId), currentUser) }, { headers: privateResultHeaders });
   } catch (error) {
     const authFailure = authErrorResponse(error);
     if (authFailure) return authFailure;

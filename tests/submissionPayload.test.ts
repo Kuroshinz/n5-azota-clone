@@ -24,8 +24,8 @@ describe('Submission payload boundary',()=>{
    expect((await request(null)).status).toBe(400);
    expect((await POST(new NextRequest('http://localhost/api/submissions',{method:'POST',body:'{'}))).status).toBe(400);
    const exam=await fixture();const attemptId=crypto.randomUUID();
-   const a=await request({examId:exam.id,attemptId,answers:{}});expect(a.status).toBe(200);const first=(await a.json()).submission;expect(first.score).toBe(0);
-   const b=await request({examId:exam.id,attemptId,answers:{1:'A'}});expect(b.status).toBe(200);expect((await b.json()).submission.id).toBe(first.id);
+   const a=await request({examId:exam.id,attemptId,answers:{}});expect(a.status).toBe(200);const firstBody=await a.json(),first=firstBody.submission;expect(first.score).toBe(0);expect(firstBody.alreadySubmitted).toBe(false);
+   const b=await request({examId:exam.id,attemptId,answers:{1:'A'}});expect(b.status).toBe(200);const retry=await b.json();expect(retry.submission.id).toBe(first.id);expect(retry.alreadySubmitted).toBe(true);
    expect(await examService.getSubmissions(exam.id)).toHaveLength(1);
  });
 });
