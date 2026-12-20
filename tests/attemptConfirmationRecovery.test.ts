@@ -1,5 +1,6 @@
 import {afterEach,describe,expect,it,vi} from 'vitest';
 import {NextRequest} from 'next/server';
+import {middleware} from '@/middleware';
 import {POST as recover} from '@/app/api/submissions/recover/route';
 import {POST as submit} from '@/app/api/submissions/route';
 import {POST as startAttempt} from '@/app/api/exams/[id]/attempt/route';
@@ -16,6 +17,11 @@ const fixture=async()=>{
 const request=(body:object,token?:string)=>new NextRequest('http://localhost/api/submissions/recover',{method:'POST',headers:token?{authorization:'Bearer '+token}:{},body:JSON.stringify(body)});
 const clock=(value:number)=>{vi.useFakeTimers({toFake:['Date']});vi.setSystemTime(value);};
 afterEach(()=>vi.useRealTimers());
+it('lets a guest reach only the signed-proof POST while blocking cross-site requests',()=>{
+ expect(middleware(request({})).headers.get('x-middleware-next')).toBe('1');
+ expect(middleware(new NextRequest('http://localhost/api/submissions/recover',{method:'POST',headers:{'sec-fetch-site':'cross-site'}})).status).toBe(403);
+ expect(middleware(new NextRequest('http://localhost/api/submissions/recover/anything',{method:'POST'})).status).toBe(401);
+});
 describe('Read-only confirmation of an already submitted signed attempt',()=>{
  it('returns only the existing submission ID after expiry and access revocation; no new grade',async()=>{
   clock(now);const exam=await fixture();
