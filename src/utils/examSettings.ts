@@ -108,3 +108,25 @@ export function examScheduleError(settings: unknown): string | null {
       Date.parse(endTime) <= Date.parse(startTime)) return 'Hạn chót nộp bài phải sau thời gian mở đề.';
   return null;
 }
+
+/** Incoming settings are a patch: omission is not consent to reset a policy.
+ * Explicit '' clears a time bound. Validate known fields before any DB write. */
+export function examSettingsError(settings: unknown): string|null {
+  const schedule=examScheduleError(settings);
+  if(schedule||settings===undefined)return schedule;
+  const s=settings as Record<string,unknown>;
+  if(['shuffleQuestions','shuffleOptions','enableProctoring','removePin'].some(k=>s[k]!==undefined&&typeof s[k]!=='boolean'))
+    return 'Cấu hình đảo câu, giám sát hoặc PIN không hợp lệ.';
+  if(s.maxViolations!==undefined&&(!Number.isSafeInteger(s.maxViolations)||Number(s.maxViolations)<0))
+    return 'Số vi phạm tối đa phải là số nguyên không âm.';
+  if(s.showResultAfterSubmit!==undefined&&!['score_and_answers','score_only','hidden'].includes(s.showResultAfterSubmit as string))
+    return 'Chế độ xem kết quả không hợp lệ.';
+  if(s.password!==undefined&&(typeof s.password!=='string'||s.password.length>512))
+    return 'Mã PIN không hợp lệ.';
+  if(s.pinDigest!==undefined)return 'Không chấp nhận dữ liệu PIN nội bộ.';
+  return null;
+}
+
+export function mergeExamSettings(current:ExamSettings|undefined,patch:Partial<ExamSettings>&{removePin?:boolean} = {}):ExamSettings&{removePin?:boolean} {
+  return {...DEFAULT_EXAM_SETTINGS,...current,...patch};
+}
