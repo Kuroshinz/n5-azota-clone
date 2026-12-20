@@ -70,19 +70,21 @@ export default function TeacherExamsPage() {
       });
       const data = await res.json();
       if (data.success && data.exam) {
-        setToastMessage(`Đã nhân bản đề thi thành công! Bản sao mới: "${data.exam.title}"`);
-        setTimeout(() => setToastMessage(null), 5000);
-        // Refresh exams
-        const freshRes = await fetch('/api/exams');
-        const freshData = await freshRes.json();
-        if (freshData.success && Array.isArray(freshData.exams)) {
-          setExams(freshData.exams);
-        }
+        setToastMessage(`Đã tạo bản sao riêng tư: "${data.exam.title}". Hãy đặt lịch và công khai khi sẵn sàng.`);
+        setPeriod('all');setStatusFilter('all');setSearchQuery(data.exam.title);
+        // A confirmed copy must remain visible even if the list refresh fails.
+        setExams(list=>[data.exam,...list.filter(e=>e.id!==data.exam.id)]);
+        setTimeout(() => setToastMessage(null), 7000);
+        try{
+          const freshRes = await fetch('/api/exams',{cache:'no-store'});
+          const freshData = await freshRes.json();
+          if (freshRes.ok && freshData.success && Array.isArray(freshData.exams)) setExams(freshData.exams);
+        }catch{}
       } else {
         alert(data.error || 'Không thể nhân bản đề thi');
       }
     } catch (err: any) {
-      alert('Lỗi nhân bản: ' + err.message);
+      alert('Chưa xác nhận được bản sao. Hãy tải lại danh sách đề trước khi thử lại.');
     } finally {
       setCloningId(null);
     }
@@ -421,7 +423,7 @@ export default function TeacherExamsPage() {
                       onClick={() => handleDuplicateExam(exam)}
                       disabled={cloningId === exam.id}
                       className="flex-1 flex items-center justify-center gap-1.5 rounded-xl border border-purple-200 bg-purple-50/80 py-1.5 text-xs font-semibold text-purple-800 hover:bg-purple-100 transition shadow-2xs cursor-pointer disabled:opacity-50"
-                      title="Nhân bản tạo một bản sao mới của đề thi"
+                      title="Tạo bản sao riêng tư, không kế thừa lịch thi cũ"
                     >
                       <CopyPlus className="h-3.5 w-3.5 text-purple-600" />
                       <span>{cloningId === exam.id ? 'Đang chép...' : 'Nhân bản'}</span>

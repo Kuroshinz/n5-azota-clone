@@ -18,6 +18,22 @@ const changed = (exam:Exam):Exam => ({...exam,questions:[{...exam.questions[0],c
 const params = (exam:Exam,attemptId=crypto.randomUUID()) => ({examId:exam.id,examVersion:examVersion(exam),attemptId,answers:{1:'A'},studentName:'QA',proctoringReport:{outScreenCount:0,fullscreenExitCount:0,totalOutDurationSeconds:0,events:[]}});
 
 describe.skipIf(!enabled)('PostgreSQL exam version concurrency (disposable localhost)',() => {
+  it('refuses a clone whose source revision changes while waiting for the source lock',async()=>{
+    const exam=await create(),source=(await examService.getExam(exam.id))!;
+    const draft={...source,id:crypto.randomUUID(),title:'QA private copy',isPublic:false};
+    let entered!:()=>void,release!:()=>void;
+    const ready=new Promise<void>(r=>{entered=r});const hold=new Promise<void>(r=>{release=r});
+    const editor=prisma.$transaction(async tx=>{
+      await tx.exam.update({where:{id:exam.id},data:{title:'New source revision'}});
+      entered();await hold;
+    });
+    await ready;
+    const clone=examService.saveExam(draft,{durable:true,createOnly:true,source:exam.id,sourceRevision:source.editRevision}).then(()=>null,e=>e);
+    await delay(150);release();await editor;
+    expect(await clone).toBeInstanceOf(ExamEditConflict);
+    expect(await prisma.exam.findUnique({where:{id:draft.id}})).toBeNull();
+    expect((await examService.getExam(exam.id))?.title).toBe('New source revision');
+  });
   it('refuses a concurrent edit after an uncommitted submission is finalized',async()=>{
     const exam=await create();
     let entered!:()=>void,release!:()=>void;
