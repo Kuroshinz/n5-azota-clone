@@ -154,7 +154,7 @@ function ExamSession() {
   const [versionConflict, setVersionConflict] = useState(false);
   const [passwordInput, setPasswordInput] = useState('');
   const [accessError, setAccessError] = useState<string | null>(null);
-  const { user, loading: authLoading } = useAuth();
+  const { user } = useAuth();
   const starting = useRef(false);
   const candidate = useRef<{userId:string|null;name:string;phone:string|null}|null>(null);
   const [identityError, setIdentityError] = useState<string|null>(null);
@@ -405,7 +405,7 @@ function ExamSession() {
   };
 
   const handleStartExam = async () => {
-    if (authLoading || starting.current || hasStarted) return;
+    if (starting.current || hasStarted) return;
     starting.current = true;
     try { await startExam(); } finally { starting.current = false; }
   };
@@ -902,11 +902,11 @@ function ExamSession() {
           <div className="space-y-2">
             <button
               type="button"
-              disabled={authLoading || checking || readyId !== examId || Boolean(scheduleBlocked) || (locked && !passwordInput.trim())}
+              disabled={checking || readyId !== examId || Boolean(scheduleBlocked) || (locked && !passwordInput.trim())}
               onClick={handleStartExam}
               className="flex w-full items-center justify-center gap-2 rounded-xl bg-indigo-600 py-3 text-sm font-semibold text-white shadow-lg shadow-indigo-200 hover:bg-indigo-700 active:scale-95 transition"
             >
-              <span>{authLoading ? 'Đang xác thực tài khoản…' : checking ? 'Đang mở đề…' : isProctoringEnabled ? 'Bật Fullscreen & Bắt đầu thi' : 'Bắt đầu làm bài thi'}</span>
+              <span>{checking ? 'Đang mở đề…' : isProctoringEnabled ? 'Bật Fullscreen & Bắt đầu thi' : 'Bắt đầu làm bài thi'}</span>
               <ArrowRight className="h-4 w-4" />
             </button>
 

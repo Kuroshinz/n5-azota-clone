@@ -12,7 +12,7 @@ const prisma=new PrismaClient();
  const browser=await chromium.launch({headless:true,executablePath:process.env.QA_CHROMIUM_PATH||undefined,args:['--no-sandbox']});
  try{
   for(const viewport of [{width:1280,height:800},{width:390,height:844}]){
-   const student=await browser.newContext({viewport}),teacher=await browser.newContext({viewport}),other=await browser.newContext({viewport});
+   const student=await browser.newContext({viewport,serviceWorkers:'block'}),teacher=await browser.newContext({viewport,serviceWorkers:'block'}),other=await browser.newContext({viewport,serviceWorkers:'block'});
    const tag=String(viewport.width).padStart(5,'0'),id='qa-identity-'+tag,password='FakeLocal-12345';
    const aPhone='09686'+tag,bPhone='09687'+tag;
    async function register(ctx,phone,fullName){
@@ -26,12 +26,14 @@ const prisma=new PrismaClient();
    const exam={id,title:id,durationMinutes:20,totalQuestions:1,isPublic:true,createdAt:new Date().toISOString(),questions:[{id:1,type:'multiple_choice',rawText:'QA',content:'Identity QA?',score:10,options:[{key:'A',content:'Answer A'},{key:'B',content:'Answer B'}],correctAnswer:'A'}]};
    let r=await teacher.request.post(base+'/api/exams',{data:{publish:true,exam}});assert.equal(r.status(),200,await r.text());
    const p=await student.newPage();
-   let release;
+   let release,observed;
+   const called=new Promise(resolve=>{observed=resolve;});
    const hold=new Promise(resolve=>{release=resolve;});
-   await p.route('**/api/auth/me',async route=>{const response=await route.fetch();await hold;await route.fulfill({response});});
+   await p.route('**/api/auth/me',async route=>{observed();const response=await route.fetch();await hold;await route.fulfill({response});});
    await p.goto(base+'/exam/'+id);
-   const loading=p.getByRole('button',{name:'Đang xác thực tài khoản…'});
-   await loading.waitFor();assert.equal(await loading.isEnabled(),false);
+   await Promise.race([called,new Promise((_,reject)=>setTimeout(()=>reject(Error('auth/me was not intercepted')),10000))]);
+   const loading=p.getByRole('status').filter({hasText:'Đang tải đề thi…'});
+   await loading.waitFor();assert.equal(await p.getByRole('button',{name:'Bắt đầu làm bài thi'}).count(),0);
    release();await p.getByRole('button',{name:'Bắt đầu làm bài thi'}).waitFor();
    // The UI still knows A, but the browser cookie has become B. Do not create a
    // lease for B or write a draft under A's identity.
