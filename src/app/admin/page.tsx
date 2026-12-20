@@ -104,6 +104,10 @@ export default function AdminDashboardPage() {
 
   const [editUserModalOpen, setEditUserModalOpen] = useState(false);
   const [targetUserForEdit, setTargetUserForEdit] = useState<any>(null);
+  const [userEditError,setUserEditError]=useState('');
+  const [userResetError,setUserResetError]=useState('');
+  const [userMutationBusy,setUserMutationBusy]=useState(false);
+  const validUserRevision=(value:unknown):value is string=>typeof value==='string'&&/^[a-f0-9]{64}$/.test(value);
 
   const [examDetailModalOpen, setExamDetailModalOpen] = useState(false);
   const [selectedExamDetail, setSelectedExamDetail] = useState<any>(null);
@@ -326,12 +330,14 @@ export default function AdminDashboardPage() {
   // Reset Password Handler
   const handleResetPassword = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!targetUserForPass || !newPasswordInput) return;
+    if (!targetUserForPass || !newPasswordInput || userMutationBusy) return;
+    if(!validUserRevision(targetUserForPass.editRevision)){setUserResetError('Chưa xác nhận phiên bản tài khoản. Hãy tải lại danh sách.');return;}
+    setUserResetError('');setUserMutationBusy(true);
     try {
       const res = await fetch('/api/admin/users', {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ userId: targetUserForPass.id, newPassword: newPasswordInput }),
+        body: JSON.stringify({ userId: targetUserForPass.id, newPassword: newPasswordInput,editRevision:targetUserForPass.editRevision }),
       });
       const data = await res.json();
       if (data.success) {
@@ -339,24 +345,31 @@ export default function AdminDashboardPage() {
         setResetPassModalOpen(false);
         setNewPasswordInput('');
         setTargetUserForPass(null);
+        loadUsers();
       } else {
-        showToast(data.error || 'Đặt lại mật khẩu thất bại', 'error');
+        setUserResetError(data.error||'Đặt lại mật khẩu thất bại.');
+        if(data.code==='USER_EDIT_CONFLICT'){setNewPasswordInput('');loadUsers();}
       }
     } catch {
-      showToast('Lỗi máy chủ', 'error');
+      setUserResetError('Chưa xác nhận được kết quả đặt lại. Tải lại danh sách trước khi thử lại.');
+    } finally {
+      setUserMutationBusy(false);
     }
   };
 
   // Edit User Handler
   const handleEditUser = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!targetUserForEdit) return;
+    if (!targetUserForEdit||userMutationBusy) return;
+    if(!validUserRevision(targetUserForEdit.editRevision)){setUserEditError('Chưa xác nhận phiên bản tài khoản. Hãy tải lại danh sách.');return;}
+    setUserEditError('');setUserMutationBusy(true);
     try {
       const res = await fetch('/api/admin/users', {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           userId: targetUserForEdit.id,
+          editRevision:targetUserForEdit.editRevision,
           fullName: targetUserForEdit.fullName,
           phone: targetUserForEdit.phone,
           email: targetUserForEdit.email,
@@ -370,20 +383,25 @@ export default function AdminDashboardPage() {
         setTargetUserForEdit(null);
         loadUsers();
       } else {
-        showToast(data.error || 'Cập nhật thất bại', 'error');
+        setUserEditError((data.error||'Cập nhật thất bại.')+(data.code==='USER_EDIT_CONFLICT'?' Thay đổi chưa lưu vẫn ở đây; đóng và mở lại tài khoản để đối chiếu.':''));
+        if(data.code==='USER_EDIT_CONFLICT')loadUsers();
       }
     } catch {
-      showToast('Lỗi máy chủ', 'error');
+      setUserEditError('Chưa xác nhận được kết quả lưu. Tải lại danh sách trước khi thử lại.');
+    } finally {
+      setUserMutationBusy(false);
     }
   };
 
   // User Actions: Update Role
-  const handleUpdateRole = async (userId: string, newRole: string) => {
+  const handleUpdateRole = async (userId: string, newRole: string, revision:unknown,name:string) => {
+    if(!validUserRevision(revision)){showToast('Chưa xác nhận phiên bản tài khoản. Hãy tải lại danh sách.','error');return;}
+    if(!window.confirm(`Đổi vai trò của ${name} thành ${newRole}?`))return;
     try {
       const res = await fetch('/api/admin/users', {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ userId, newRole }),
+        body: JSON.stringify({ userId, newRole,editRevision:revision }),
       });
       const data = await res.json();
       if (data.success) {
@@ -391,6 +409,7 @@ export default function AdminDashboardPage() {
         loadUsers();
       } else {
         showToast(data.error || 'Cập nhật thất bại', 'error');
+        if(data.code==='USER_EDIT_CONFLICT')loadUsers();
       }
     } catch {
       showToast('Lỗi máy chủ', 'error');
@@ -690,11 +709,15 @@ export default function AdminDashboardPage() {
 
   const handleBulkUserRole = async (newRole: string) => {
     if (selectedUserIds.size === 0) return;
+    const userIds=Array.from(selectedUserIds);
+    const editRevisions=userIds.map(id=>({id,revision:usersList.find(u=>u.id===id)?.editRevision}));
+    if(editRevisions.some(e=>!validUserRevision(e.revision))){showToast('Chưa xác nhận phiên bản của tất cả tài khoản đã chọn. Hãy tải lại danh sách.','error');return;}
+    if(!window.confirm(`Đổi vai trò ${userIds.length} tài khoản thành ${newRole}? Nếu một tài khoản thay đổi hoặc được bảo vệ, toàn bộ thao tác bị từ chối.`))return;
     try {
       const res = await fetch('/api/admin/users', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action: 'bulk_role', userIds: Array.from(selectedUserIds), newRole }),
+        body: JSON.stringify({ action: 'bulk_role', userIds, newRole,editRevisions }),
       });
       const data = await res.json();
       if (data.success) {
@@ -703,6 +726,7 @@ export default function AdminDashboardPage() {
         loadUsers();
       } else {
         showToast(data.error || 'Thao tác thất bại', 'error');
+        if(data.code==='USER_EDIT_CONFLICT')loadUsers();
       }
     } catch {
       showToast('Lỗi kết nối máy chủ', 'error');
@@ -1381,7 +1405,7 @@ export default function AdminDashboardPage() {
                           {/* Reset Password */}
                           <button
                             onClick={() => {
-                              setTargetUserForPass(u);
+                              setUserResetError('');setNewPasswordInput('');setTargetUserForPass(u);
                               setNewPasswordInput('');
                               setResetPassModalOpen(true);
                             }}
@@ -1394,7 +1418,7 @@ export default function AdminDashboardPage() {
                           {/* Edit User Info */}
                           <button
                             onClick={() => {
-                              setTargetUserForEdit({ ...u });
+                              setUserEditError('');setTargetUserForEdit({ ...u });
                               setEditUserModalOpen(true);
                             }}
                             title="Chỉnh sửa thông tin"
@@ -1404,9 +1428,9 @@ export default function AdminDashboardPage() {
                           </button>
 
                           {/* Toggle Admin Role */}
-                          {u.id !== 'admin-master-root' && u.id !== user?.id && (
+                          {user?.role==='OWNER' && u.role!=='OWNER' && u.id !== 'admin-master-root' && u.id !== user?.id && (
                             <button
-                              onClick={() => handleUpdateRole(u.id, u.role === 'ADMIN' ? 'USER' : 'ADMIN')}
+                              onClick={() => handleUpdateRole(u.id, u.role === 'ADMIN' ? 'USER' : 'ADMIN',u.editRevision,u.fullName)}
                               title={u.role === 'ADMIN' ? 'Hạ quyền thành User' : 'Nâng cấp quyền Admin'}
                               className={`p-1.5 rounded-lg transition cursor-pointer ${
                                 u.role === 'ADMIN'
@@ -1503,7 +1527,7 @@ export default function AdminDashboardPage() {
                     )}
                     <button
                       onClick={() => {
-                        setTargetUserForPass(u);
+                        setUserResetError('');setNewPasswordInput('');setTargetUserForPass(u);
                         setResetPassModalOpen(true);
                       }}
                       className="px-2.5 py-1.5 rounded-lg text-slate-600 bg-slate-100 hover:bg-indigo-50 hover:text-indigo-600 text-xs font-semibold flex items-center gap-1 transition"
@@ -1514,7 +1538,7 @@ export default function AdminDashboardPage() {
 
                     <button
                       onClick={() => {
-                        setTargetUserForEdit({ ...u });
+                        setUserEditError('');setTargetUserForEdit({ ...u });
                         setEditUserModalOpen(true);
                       }}
                       className="px-2.5 py-1.5 rounded-lg text-blue-600 bg-blue-50 hover:bg-blue-100 text-xs font-semibold flex items-center gap-1 transition"
@@ -2457,6 +2481,7 @@ export default function AdminDashboardPage() {
             </div>
 
             <form onSubmit={handleResetPassword} className="space-y-4">
+              {userResetError&&<p role="alert" className="rounded-xl bg-rose-50 p-2 text-xs text-rose-800">{userResetError}</p>}
               <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl text-xs">
                 <div className="font-bold text-gray-900">{targetUserForPass.fullName}</div>
                 <div className="text-gray-500 font-mono mt-0.5">{targetUserForPass.phone}</div>
@@ -2485,7 +2510,7 @@ export default function AdminDashboardPage() {
                   Hủy
                 </button>
                 <button
-                  type="submit"
+                  type="submit" disabled={userMutationBusy}
                   className="px-5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold shadow-md shadow-indigo-100 transition"
                 >
                   Xác nhận đặt lại
@@ -2501,7 +2526,7 @@ export default function AdminDashboardPage() {
       {/* ========================================================== */}
       {editUserModalOpen && targetUserForEdit && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-xs p-4 animate-in fade-in">
-          <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl border border-gray-200">
+          <div className="w-full max-w-md max-h-[92vh] overflow-y-auto rounded-2xl bg-white p-4 sm:p-6 shadow-2xl border border-gray-200">
             <div className="flex items-center justify-between border-b border-gray-100 pb-3 mb-4">
               <h3 className="text-base font-bold text-gray-900 flex items-center gap-2">
                 <Edit3 className="w-5 h-5 text-blue-600" />
@@ -2516,6 +2541,7 @@ export default function AdminDashboardPage() {
             </div>
 
             <form onSubmit={handleEditUser} className="space-y-3.5">
+              {userEditError&&<p role="alert" className="rounded-xl bg-rose-50 p-2 text-xs text-rose-800">{userEditError}</p>}
               <div>
                 <label className="block text-xs font-bold text-gray-700 mb-1">
                   Họ và tên <span className="text-rose-500">*</span>
@@ -2523,7 +2549,7 @@ export default function AdminDashboardPage() {
                 <input
                   type="text"
                   required
-                  value={targetUserForEdit.fullName}
+                  aria-label="Họ và tên" value={targetUserForEdit.fullName}
                   onChange={(e) => setTargetUserForEdit({ ...targetUserForEdit, fullName: e.target.value })}
                   className="w-full px-3.5 py-2 bg-slate-50 border border-gray-200 rounded-xl text-xs font-medium focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/20"
                 />
@@ -2536,7 +2562,7 @@ export default function AdminDashboardPage() {
                 <input
                   type="text"
                   required
-                  value={targetUserForEdit.phone}
+                  aria-label="Số điện thoại đăng nhập" value={targetUserForEdit.phone}
                   onChange={(e) => setTargetUserForEdit({ ...targetUserForEdit, phone: e.target.value })}
                   className="w-full px-3.5 py-2 bg-slate-50 border border-gray-200 rounded-xl text-xs font-medium focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/20"
                 />
@@ -2548,7 +2574,7 @@ export default function AdminDashboardPage() {
                 </label>
                 <input
                   type="email"
-                  value={targetUserForEdit.email || ''}
+                  aria-label="Địa chỉ Email" value={targetUserForEdit.email || ''}
                   onChange={(e) => setTargetUserForEdit({ ...targetUserForEdit, email: e.target.value })}
                   className="w-full px-3.5 py-2 bg-slate-50 border border-gray-200 rounded-xl text-xs font-medium focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/20"
                 />
@@ -2559,7 +2585,7 @@ export default function AdminDashboardPage() {
                   Vai trò
                 </label>
                 <select
-                  value={targetUserForEdit.role}
+                  aria-label="Vai trò" value={targetUserForEdit.role}
                   disabled={user?.role !== 'OWNER'}
                   onChange={(e) => setTargetUserForEdit({ ...targetUserForEdit, role: e.target.value })}
                   className="w-full px-3.5 py-2 bg-slate-50 border border-gray-200 rounded-xl text-xs font-bold text-gray-800"
@@ -2578,7 +2604,7 @@ export default function AdminDashboardPage() {
                   Hủy
                 </button>
                 <button
-                  type="submit"
+                  type="submit" disabled={userMutationBusy}
                   className="px-5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold shadow-md shadow-blue-200 transition"
                 >
                   Lưu thay đổi
@@ -3197,7 +3223,7 @@ export default function AdminDashboardPage() {
                           <div
                             key={u.id}
                             onClick={() => {
-                              setTargetUserForEdit(u);
+                              setUserEditError('');setTargetUserForEdit(u);
                               setEditUserModalOpen(true);
                               setOmnibarOpen(false);
                             }}
