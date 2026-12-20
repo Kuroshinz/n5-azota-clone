@@ -9,7 +9,7 @@ const base='http://127.0.0.1:'+Number(process.env.QA_PORT||3108);
    const [teacher,other,guest]=await Promise.all(Array.from({length:3},()=>browser.newContext({viewport,timezoneId:'Asia/Ho_Chi_Minh'})));
    const tag=String(viewport.width).padStart(5,'0');
    async function register(ctx,prefix,name){const r=await ctx.request.post(base+'/api/auth/register',{data:{phone:prefix+tag,fullName:name,password:'FakeLocal-12345'}});assert.equal(r.status(),200,await r.text());}
-   await register(teacher,'09671','QA Exam Read Teacher');await register(other,'09672','QA Exam Read Other');
+   await register(teacher,'09674','QA Exam Read Teacher');await register(other,'09675','QA Exam Read Other');
    const id='qa-exam-reads-'+tag,privateId=id+'-private',otherId=id+'-other';
    async function publish(ctx,id,isPublic){
     const exam={id,title:id,durationMinutes:20,totalQuestions:1,isPublic,createdAt:new Date().toISOString(),questions:[{id:1,type:'multiple_choice',content:'QA exam reads?',rawText:'SECRET QA KEY',score:10,options:[{key:'A',content:'Chọn A'},{key:'B',content:'Chọn B'}],correctAnswer:'A'}]};

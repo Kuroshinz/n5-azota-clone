@@ -1,11 +1,11 @@
+import { mainPostgresTestEnabled } from '../qa/testDbGuard';
 import { describe, it, expect } from 'vitest';
 import { prisma } from '../src/server/prisma';
 import { deleteEmptyExams, ExamHasSubmissions } from '../src/server/examDeletion';
 
 // Opt-in only against a fresh, disposable local PostgreSQL database.
 // Never point the standard test suite or this test at production.
-const enabled = process.env.ZENOX_QA_LOCAL_DB === '1' &&
-  /^postgresql:\/\/[^/]+@127\.0\.0\.1:\d+\/zenox_qa_delete(?:\?|$)/.test(process.env.DATABASE_URL || '');
+const enabled = mainPostgresTestEnabled(process.env);
 
 describe.skipIf(!enabled)('PostgreSQL exam deletion concurrency (disposable localhost)', () => {
   const create = (id: string) => prisma.exam.create({data:{id,title:'Local deletion QA',questionsJson:'[]'}});
