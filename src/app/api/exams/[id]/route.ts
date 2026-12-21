@@ -1,3 +1,4 @@
+import {editorIdentityConflict} from '@/server/examEditorIdentity';
 import {withExamRead} from '@/server/examReadSnapshot';
 import {ExamMutationForbidden} from '@/server/examAuthority';
 import {examPublicationError} from '@/utils/examPublication';
@@ -14,16 +15,6 @@ import { admits } from '@/server/examPin';
 import { NextRequest, NextResponse } from 'next/server';
 import { examService } from '@/server/examService';
 import { getAuthUser, isAdminOrOwner } from '@/server/authService';
-
-// Optional for older API integrations; the editor binds reads/writes to the
-// authenticated account that opened its draft, never to a local token.
-function editorIdentityConflict(request: NextRequest, actual: string | null) {
-  const expected=request.headers.get('x-zenox-expected-user');
-  if(expected===null || expected===actual)return null;
-  return NextResponse.json({success:false,code:'EXAM_EDITOR_IDENTITY_CHANGED',
-    error:'Phiên đăng nhập đã thay đổi. Hãy đăng nhập lại đúng tài khoản đã mở đề.'},
-    {status:409,headers:{'Cache-Control':'private, no-store'}});
-}
 
 export async function GET(
   request: NextRequest,
@@ -157,6 +148,8 @@ export async function DELETE(
   try {
     const { id } = params;
     const currentUser = await getAuthUser(request);
+    const conflict=editorIdentityConflict(request,currentUser?.userId??null);
+    if(conflict)return conflict;
     if (!currentUser) {
       return NextResponse.json({ success: false, error: 'Vui lòng đăng nhập' }, { status: 401 });
     }
@@ -202,6 +195,8 @@ export async function POST(
   try {
     const { id } = params;
     const currentUser = await getAuthUser(request);
+    const conflict=editorIdentityConflict(request,currentUser?.userId??null);
+    if(conflict)return conflict;
     if (!currentUser) {
       return NextResponse.json({ success: false, error: 'Vui lòng đăng nhập để thực hiện' }, { status: 401 });
     }
@@ -225,6 +220,9 @@ export async function POST(
       body.action!==undefined&&body.action!=='clone'||
       body.title!==undefined&&(typeof body.title!=='string'||!body.title.trim()))
       return NextResponse.json({success:false,error:'Dữ liệu nhân bản không hợp lệ.'},{status:400});
+    const confirmed=request.headers.get('x-exam-edit-revision');
+    if(confirmed!==null&&!validEditRevision(confirmed))return NextResponse.json({success:false,error:'Phiên bản xác nhận nhân bản không hợp lệ.'},{status:400});
+    checkEditRevision(confirmed??undefined,existing);
     const clonedExam=privateExamClone(existing,currentUser.userId,body.title?.trim()||existing.title+' (Bản sao)');
     await examService.saveExam(clonedExam,{source:id,sourceRevision:existing.editRevision,durable:true,createOnly:true,authority:{actorId:currentUser.userId,session:currentUser}});
     return NextResponse.json({ success: true, exam: clonedExam });

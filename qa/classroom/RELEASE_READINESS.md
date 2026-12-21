@@ -54,3 +54,7 @@ Follow-up sync: main 8792220 (analytics snapshot QA d3b17ea passed 408 unit, 32 
 - No production activation or DB changes. Both disposable QA gates required for this sync, migration and activation remain unapproved.
 
 Gate 228e5bd / 50746395458 passed TypeScript, regular Vitest, build, class PG and switched-account credential UI steps. Broader class browser regression timed out downloading the duplicate receipt while its follow-up refresh was still pending: an intentional download guard was missing a matching disabled state on several rendering paths. Follow-up disables those controls until the refresh completes; preserves the guarded draft and explicit download, re-run both gates before considering the branch green.
+
+### 2026-12-21: synchronize verified teacher workspace actions
+- Exact prior classroom ad62920 passed disposable gates 50747001710 and 50747001574: 480 regular Vitest, 36 classroom and 80 core PostgreSQL, 4 classroom and 82 core desktop/mobile flows. Guarded receipt download regression resolved; delayed switched-cookie refresh disables actions.
+- Main f419f0b integrates teacher workspace actor binding, clone revision checks, preserved drafts and mobile overflow fix (teacher gate 50746790599: 464 regular plus 80 PostgreSQL, 84 browser flows). Synchronize without changing class schema or production activation; both fresh gates required.
