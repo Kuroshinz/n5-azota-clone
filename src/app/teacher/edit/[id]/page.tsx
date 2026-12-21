@@ -65,6 +65,7 @@ export default function EditExamPage() {
   const { user, loading: authLoading } = useAuth();
 
   const [exam, setExam] = useState<Exam | null>(null);
+  const [loadedActor,setLoadedActor]=useState<string|null>(null);
   const [title, setTitle] = useState('');
   const [durationMinutes, setDurationMinutes] = useState(45);
   const [questionHistory, setQuestionHistory] = useState(() => startQuestionHistory([]));
@@ -100,10 +101,12 @@ export default function EditExamPage() {
       setIsUnauthorized(false);
       setErrorMessage(null);
       setExam(null);
+      setLoadedActor(null);
       try {
-        const res = await fetch(`/api/exams/${examId}`, { cache: 'no-store' });
+        if (!user) {setIsUnauthorized(true);return;}
+        const res = await fetch(`/api/exams/${examId}`, { cache: 'no-store', headers:{'x-zenox-expected-user':user.id} });
         if (cancelled) return;
-        if (res.status === 403 || res.status === 401) { setIsUnauthorized(true); return; }
+        if (res.status === 403 || res.status === 401 || res.status === 409) { setIsUnauthorized(true); return; }
         if (res.status === 404) { setErrorMessage('Đề thi không tồn tại hoặc đã bị xóa.'); return; }
         if (!res.ok) throw new Error();
         const data = await res.json();
@@ -112,6 +115,7 @@ export default function EditExamPage() {
         if (!data.isAuthor || !user) { setIsUnauthorized(true); return; }
         if(typeof data.exam.editRevision!=='string')throw new Error('Missing edit revision');
         setSaveError('');
+        setLoadedActor(user.id);
         setExam(data.exam);
         setTitle(data.exam.title);
         setDurationMinutes(data.exam.durationMinutes);
@@ -295,7 +299,7 @@ export default function EditExamPage() {
 
   // Save changes
   const handleSaveExam = async () => {
-    if (saving.current || saveSuccess || !exam) return;
+    if (saving.current || saveSuccess || !exam || !user || loadedActor!==user.id) return;
     setSaveError('');
     if (!title.trim() || !Number.isInteger(durationMinutes) || durationMinutes < 1 || durationMinutes > 300) {
       setSaveError('Kiểm tra tiêu đề và thời gian làm bài (1–300 phút).');
@@ -327,9 +331,7 @@ export default function EditExamPage() {
         method: 'PUT',
         headers: {
           'Content-Type': 'application/json',
-          ...(typeof window !== 'undefined' && (localStorage.getItem('azota_token') || localStorage.getItem('token'))
-            ? { 'Authorization': `Bearer ${localStorage.getItem('azota_token') || localStorage.getItem('token')}` }
-            : {}),
+          'x-zenox-expected-user':user.id,
         },
         body: JSON.stringify(updatedExam),
       });
@@ -399,7 +401,7 @@ export default function EditExamPage() {
 
   // Access Denied Shield for non-authors
   const isPrivilegedUser = Boolean(user && (user.role === 'ADMIN' || user.role === 'OWNER' || user.phone === '0999999999'));
-  if (isUnauthorized || (exam && user && !isPrivilegedUser && exam.authorId && exam.authorId !== user.id)) {
+  if (!user || isUnauthorized || (exam && loadedActor!==user.id) || (exam && user && !isPrivilegedUser && exam.authorId && exam.authorId !== user.id)) {
     return (
       <div className="min-h-screen bg-slate-100 pb-16">
         <Navbar />
