@@ -4,7 +4,7 @@ import {InvalidAuthSession} from './authErrors';
 import {requireExamAuthority,type ExamMutationAuthority} from './examAuthority';
 import { readStoredAnswers, answersFitQuestions, InvalidAnswersForExam } from './submissionPayload';
 import { normalizeProctoringReport, readProctoringReport } from './proctoringPayload';
-import { protect, visibleSettings, migratePin, storeLocalPin, permitsStoredPin, ExamAccessChanged } from './examPin';
+import { protect, protectStored, visibleSettings, storeLocalPin, permitsStoredPin, ExamAccessChanged } from './examPin';
 import { Exam, OptionKey, StudentAnswerValue, Submission, DEFAULT_EXAM_SETTINGS, ExamSettings } from '../types/exam';
 import { ProctoringReport } from '../types/proctoring';
 import { parseExamText } from '../parser/examParser';
@@ -69,7 +69,6 @@ export class ExamService {
       if(source&&(!sourceRevision||revision!==sourceRevision))
         throw new ExamEditConflict('Đề gốc đã thay đổi. Tải lại danh sách trước khi nhân bản.');
     };
-    const privateSettings = await protect(exam.id, exam.settings, source, false);
     const checkExisting = (current: Pick<Exam,'id'|'questions'|'authorId'|'editRevision'> | null) => {
       if (createOnly && current || expected && (!current || current.authorId !== expected.authorId ||
           (expected.editRevision ? current.editRevision !== expected.editRevision : examVersion(current) !== examVersion(expected)))) {
@@ -77,6 +76,7 @@ export class ExamService {
       }
     };
     if (!isDatabaseConfigured) {
+      const privateSettings=await protect(exam.id,exam.settings,source,false);
       if(source)checkSource(getLocalExam(source)?.editRevision);
       const current = getLocalExam(exam.id) ?? null;
       checkExisting(current);
@@ -100,18 +100,17 @@ export class ExamService {
       durationMinutes: exam.durationMinutes || 45,
       totalQuestions: exam.questions?.length || 0,
       questionsJson: JSON.stringify(exam.questions || []),
-      settingsJson: JSON.stringify(privateSettings),
       isPublic: exam.isPublic !== undefined ? exam.isPublic : true,
     };
-    const saved=await prisma.$transaction(async tx => {
+    const {saved,privateSettings}=await prisma.$transaction(async tx => {
       // Serialize all question writes with grading and deletion. A separate
       // count after taking the row lock sees committed concurrent submissions.
-      let sourceAuthorId:string|null|undefined;
+      let sourceAuthorId:string|null|undefined,sourceSettings:string|null|undefined;
       if(source){
         await tx.$queryRaw(Prisma.sql`SELECT id FROM exams WHERE id = ${source} FOR UPDATE`);
         const sourceRow=await tx.exam.findUnique({where:{id:source}});
         checkSource(sourceRow?rowEditRevision(sourceRow):undefined);
-        sourceAuthorId=sourceRow?.authorId;
+        sourceAuthorId=sourceRow?.authorId;sourceSettings=sourceRow?.settingsJson;
       }
       await tx.$queryRaw(Prisma.sql`SELECT id FROM exams WHERE id = ${exam.id} FOR UPDATE`);
       const row = await tx.exam.findUnique({where:{id:exam.id}});
@@ -123,12 +122,13 @@ export class ExamService {
       if (current && examVersion(current) !== examVersion(exam) && await tx.submission.count({where:{examId:exam.id}})) {
         throw new ExamEditConflict(examEditBlocked);
       }
-      if (row) {
-        return tx.exam.update({where:{id:exam.id},data:{...data,authorId:safeAuthorId ?? undefined}});
-      } else {
-        // An insert racing on a new ID must not silently overwrite its winner.
-        return tx.exam.create({data:{id:exam.id,...data,authorId:safeAuthorId,createdAt:exam.createdAt ? new Date(exam.createdAt) : new Date()}});
+      const privateSettings=await protectStored(exam.settings!,source?sourceSettings:row?.settingsJson);
+      const write={...data,settingsJson:JSON.stringify(privateSettings)};
+      if(row){
+        return {saved:await tx.exam.update({where:{id:exam.id},data:{...write,authorId:safeAuthorId??undefined}}),privateSettings};
       }
+      // An insert racing on a new ID must not silently overwrite its winner.
+      return {saved:await tx.exam.create({data:{id:exam.id,...write,authorId:safeAuthorId,createdAt:exam.createdAt?new Date(exam.createdAt):new Date()}}),privateSettings};
     },{isolationLevel:Prisma.TransactionIsolationLevel.ReadCommitted});
     exam.settings=visibleSettings(privateSettings) as ExamSettings;
     exam.editRevision=rowEditRevision(saved);
@@ -136,10 +136,10 @@ export class ExamService {
     return exam;
   }
 
-  public async getExam(id: string): Promise<Exam | null> {
+  public async getExam(id: string,db:Pick<Prisma.TransactionClient,'exam'>=prisma): Promise<Exam | null> {
     if (isDatabaseConfigured) {
       try {
-        const record = await prisma.exam.findUnique({
+        const record = await db.exam.findUnique({
           where: { id },
           include: {
             author: {
@@ -155,12 +155,12 @@ export class ExamService {
           if(!Array.isArray(questions)) throw new ExamReadUnavailable();
 
           let settings: ExamSettings = { ...DEFAULT_EXAM_SETTINGS };
-          const privateSettings=record.settingsJson?await migratePin(id,record.settingsJson):{};
+          const privateSettings=JSON.parse(record.settingsJson||'{}');
           settings={...DEFAULT_EXAM_SETTINGS,...visibleSettings(privateSettings)};
 
           return {
             id: record.id,
-            editRevision:rowEditRevision({...record,settingsJson:JSON.stringify(privateSettings)}),
+            editRevision:rowEditRevision(record),
             title: record.title,
             durationMinutes: record.durationMinutes,
             totalQuestions: record.totalQuestions,

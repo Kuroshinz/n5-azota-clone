@@ -1,4 +1,4 @@
-import {adminReadFailure,privateReadHeaders} from '@/server/adminReadAuthority';
+import {withAdminRead,adminReadFailure,privateReadHeaders} from '@/server/adminReadAuthority';
 import {ExamMutationForbidden} from '@/server/examAuthority';
 import {updateExamVisibility,InvalidExamPublication} from '@/server/examVisibility';
 import {examPublicationError} from '@/utils/examPublication';
@@ -10,7 +10,7 @@ import { ExamEditConflict, validEditRevision, checkEditRevision, rowEditRevision
 import { examCode, normalizeExamCode } from '@/utils/examCode';
 import { examSettingsError, mergeExamSettings } from '@/utils/examSettings';
 import { deleteEmptyExams, ExamHasSubmissions, examDeletionBlocked, type ExamDeletionRevision } from '@/server/examDeletion';
-import { safeJSON, migratePin } from '@/server/examPin';
+import { safeJSON } from '@/server/examPin';
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma, isDatabaseConfigured } from '@/server/prisma';
 import { getAuthUser , isAdminOrOwner } from '@/server/authService';
@@ -49,12 +49,12 @@ export async function GET(req: NextRequest) {
         },{headers:{'Cache-Control':'private, no-store'}});
       }
       const { examService } = await import('@/server/examService');
-      const exam = await examService.getExam(examDetailId);
+      const exam = await withAdminRead(auth,tx=>examService.getExam(examDetailId,tx));
       if (!exam) {
-        return NextResponse.json({ success: false, error: 'Đề thi không tồn tại' }, { status: 404 });
+        return NextResponse.json({ success: false, error: 'Đề thi không tồn tại' }, { status: 404,headers:privateReadHeaders });
       }
 
-      return NextResponse.json({ success: true, exam });
+      return NextResponse.json({ success: true, exam },{headers:privateReadHeaders});
     }
 
     const input = (searchParams.get('q') || '').toLowerCase().trim();
@@ -65,7 +65,7 @@ export async function GET(req: NextRequest) {
 
 
     try {
-      const exams = await prisma.exam.findMany({
+      const exams = await withAdminRead(auth,tx=>tx.exam.findMany({
         where: {
           AND: [
             visibility === 'public' ? { isPublic: true } : visibility === 'private' ? { isPublic: false } : {},
@@ -96,14 +96,12 @@ export async function GET(req: NextRequest) {
             select: { submissions: true }
           }
         }
-      });
+      }));
 
       const summaries = [];
       for (const row of exams.filter(e=>!code || examCode(e.id)===code)) {
-        // If a legacy PIN is upgraded, calculate the revision from the exact
-        // post-migration state rather than handing the UI an already stale hash.
-        const settingsJson=row.settingsJson&&JSON.parse(row.settingsJson)?.password
-          ? JSON.stringify(await migratePin(row.id,row.settingsJson)) : row.settingsJson;
+        // List only reads; use the real stored revision, including legacy PINs.
+        const settingsJson=row.settingsJson;
         const {questionsJson,authorId,...summary}=row;
         let editRevision:string|null=null;
         // A malformed historical question payload remains visible, but cannot
@@ -112,7 +110,7 @@ export async function GET(req: NextRequest) {
         summaries.push({...summary,settingsJson:safeJSON(settingsJson),editRevision});
       }
       return NextResponse.json({success:true,exams:summaries},{headers:{'Cache-Control':'private, no-store'}});
-    } catch { return unavailable(); }
+    } catch(error) { return adminReadFailure(error)||unavailable(); }
   } catch (err: any) {
     const authFailure = adminReadFailure(err);
     if (authFailure) return authFailure;

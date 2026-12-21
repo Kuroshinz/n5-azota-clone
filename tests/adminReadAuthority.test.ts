@@ -17,6 +17,7 @@ vi.mock('@/server/authService',async importOriginal=>{
 const routes=[
  ['users',users,'/api/admin/users'],['grades',grades,'/api/admin/submissions'],['grade detail',grades,'/api/admin/submissions?id=qa-grade'],
  ['stats',stats,'/api/admin/stats'],['system',system,'/api/admin/system'],['analytics',analytics,'/api/admin/exams?id=qa-exam&analytics=true'],
+ ['exam list',analytics,'/api/admin/exams'],['exam detail',analytics,'/api/admin/exams?id=qa-exam'],
 ] as const;
 beforeEach(()=>{
  vi.resetAllMocks();db.$transaction.mockImplementation(async fn=>fn(db));
@@ -29,12 +30,12 @@ describe('private administrative read authority',()=>{
   it('refuses '+name+' after a concurrent credential change',async()=>{
    db.$queryRaw.mockResolvedValue([{id:'qa-admin',phone:'qa-phone',role:'ADMIN',passwordHash:'new-fake'}]);
    const res=await run();expect(res.status).toBe(401);expect((await res.json()).code).toBe('AUTH_SESSION_INVALID');expect(res.headers.get('cache-control')).toContain('no-store');
-   expect(db.user.findMany).not.toHaveBeenCalled();expect(db.submission.findMany).not.toHaveBeenCalled();expect(db.exam.findUnique).not.toHaveBeenCalled();expect(db.submission.findUnique).not.toHaveBeenCalled();expect(db.user.count).not.toHaveBeenCalled();
+   expect(db.user.findMany).not.toHaveBeenCalled();expect(db.submission.findMany).not.toHaveBeenCalled();expect(db.exam.findMany).not.toHaveBeenCalled();expect(db.exam.findUnique).not.toHaveBeenCalled();expect(db.submission.findUnique).not.toHaveBeenCalled();expect(db.user.count).not.toHaveBeenCalled();
   });
   it('refuses '+name+' after actor demotion',async()=>{
    db.$queryRaw.mockResolvedValue([{id:'qa-admin',phone:'qa-phone',role:'USER',passwordHash:'old-fake'}]);
    const res=await run();expect(res.status).toBe(403);expect(res.headers.get('cache-control')).toContain('no-store');
-   expect(db.user.findMany).not.toHaveBeenCalled();expect(db.submission.findMany).not.toHaveBeenCalled();expect(db.exam.findUnique).not.toHaveBeenCalled();expect(db.submission.findUnique).not.toHaveBeenCalled();expect(db.user.count).not.toHaveBeenCalled();
+   expect(db.user.findMany).not.toHaveBeenCalled();expect(db.submission.findMany).not.toHaveBeenCalled();expect(db.exam.findMany).not.toHaveBeenCalled();expect(db.exam.findUnique).not.toHaveBeenCalled();expect(db.submission.findUnique).not.toHaveBeenCalled();expect(db.user.count).not.toHaveBeenCalled();
   });
   it('allows current '+name+' only in a consistent snapshot',async()=>{
    db.$queryRaw.mockResolvedValue([{id:'qa-admin',phone:'qa-phone',role:'ADMIN',passwordHash:'old-fake'}]);

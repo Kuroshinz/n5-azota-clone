@@ -13,6 +13,7 @@ const oldPassword='QaRead-Fake-12345',newPassword='QaRead-Fake-67890';
 const routes=[
  ['users',users,'/api/admin/users'],['grades',grades,'/api/admin/submissions'],['grade detail',grades,'/api/admin/submissions?id='],
  ['stats',stats,'/api/admin/stats'],['system',system,'/api/admin/system'],['analytics',analytics,'/api/admin/exams?analytics=true&id='],
+ ['exam list',analytics,'/api/admin/exams'],['exam detail',analytics,'/api/admin/exams?id='],
 ] as const;
 async function fixture(){
  const account=await authService.registerSession({fullName:'QA Read Admin',phone:'qa-'+crypto.randomUUID(),password:oldPassword});
@@ -40,7 +41,7 @@ describe.skipIf(!enabled)('admin reads race current authority in disposable Post
  for(const [name,handler,path] of routes){
   for(const change of ['reset','demote'] as const){
    it('refuses '+name+' after concurrent '+change,async()=>{
-    const f=await fixture(),url=path.endsWith('id=')?path+(name==='analytics'?f.exam.id:f.grade.id):path;
+    const f=await fixture(),url=path.endsWith('id=')?path+(name==='analytics'||name==='exam detail'?f.exam.id:f.grade.id):path;
     const mutation=change==='reset'?{passwordHash:await authService.hashPassword(newPassword)}:{role:'USER'};
     const response=await concurrentChange<Response>(f.actor.id,()=>handler(f.req(url)),mutation);
     expect(change==='reset'?[401,503]:[403,503]).toContain(response.status);
