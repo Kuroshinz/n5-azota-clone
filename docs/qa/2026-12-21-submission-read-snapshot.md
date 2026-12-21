@@ -1,0 +1,4 @@
+# P0 — consistent result, gradebook, history, leaderboard and recovery read authority
+Dependent on ordinary exam read snapshot QA fa91e7e. Current account credential and role checked under share lock inside the same repeatable-read snapshot that retrieves submission(s) and exam result policy. Guest unlisted result behavior preserved; private account result still denied for anonymous or foreign caller. Recovery confirms the prior signed attempt under the same current credential; no grading or writes. Public leaderboard visibility and score publication remain unchanged.
+- Focused unit + authorization tests passing (13). Final gate must run TypeScript, all Vitest, production build, disposable PostgreSQL tests and real localhost desktop/mobile.
+- Separate QA branch only until both dependency and this candidate pass. Next scope: preview grading and post-commit receipt, then classroom integration sync without production DB changes.

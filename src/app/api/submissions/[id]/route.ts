@@ -1,3 +1,4 @@
+import {withExamRead} from '@/server/examReadSnapshot';
 import { authErrorResponse } from '@/server/authErrors';
 import { NextRequest, NextResponse } from 'next/server';
 import { examService } from '@/server/examService';
@@ -8,24 +9,26 @@ export async function GET(request: NextRequest, { params }: { params: { id: stri
   const reply = (data: object, status = 200) => NextResponse.json(data, { status, headers: privateResultHeaders });
   try {
     if (!params.id) return reply({ success: false, error: 'Thiếu mã bài nộp' }, 400);
-    const submission = await examService.getSubmission(params.id);
-    if (!submission) return reply({ success: false, error: 'Không tìm thấy bài nộp' }, 404);
-    const exam = await examService.getExam(submission.examId);
-    const viewer = await getAuthUser(request);
-    const manager = managesExam(exam, viewer);
-    // Account submissions are private. Guest results retain their existing unlisted link.
-    if (!manager && submission.userId && submission.userId !== viewer?.userId) {
-      return reply({ success: false, error: 'Bạn không có quyền xem bài nộp này.' }, 403);
-    }
-    const showPolicy = resultPolicy(exam, viewer);
-    return reply({
-      success: true,
-      submission: manager ? submission : studentResult(submission, exam, viewer),
-      exam: manager ? exam : studentReviewExam(exam, viewer),
-      showPolicy,
-      isScoreHidden: showPolicy === 'hidden',
-      isAnswersHidden: showPolicy !== 'score_and_answers',
-      isAuthor: manager,
+    const identity=await getAuthUser(request);
+    return await withExamRead(identity,async(tx,viewer)=>{
+      const submission = await examService.getSubmission(params.id,tx);
+      if (!submission) return reply({ success: false, error: 'Không tìm thấy bài nộp' }, 404);
+      const exam = await examService.getExam(submission.examId,tx);
+      const manager = managesExam(exam, viewer);
+      // Account submissions are private. Guest results retain their existing unlisted link.
+      if (!manager && submission.userId && submission.userId !== viewer?.userId) {
+        return reply({ success: false, error: 'Bạn không có quyền xem bài nộp này.' }, 403);
+      }
+      const showPolicy = resultPolicy(exam, viewer);
+      return reply({
+        success: true,
+        submission: manager ? submission : studentResult(submission, exam, viewer),
+        exam: manager ? exam : studentReviewExam(exam, viewer),
+        showPolicy,
+        isScoreHidden: showPolicy === 'hidden',
+        isAnswersHidden: showPolicy !== 'score_and_answers',
+        isAuthor: manager,
+      });
     });
   } catch (error) {
     const authFailure = authErrorResponse(error);

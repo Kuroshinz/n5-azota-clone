@@ -1,3 +1,4 @@
+import {withExamRead} from '@/server/examReadSnapshot';
 import { calculateSubmissionScore, InvalidExamScore } from '@/server/submissionScore';
 import { normalizeProctoringReport } from '@/server/proctoringPayload';
 import { isObject,validAttemptId,validAnswerMap,validGuestLabel,answersFitQuestions,InvalidAnswersForExam } from '@/server/submissionPayload';
@@ -12,35 +13,38 @@ import { getAuthUser, isAdminOrOwner } from '@/server/authService';
 
 export async function GET(request: NextRequest) {
   try {
-    const currentUser = await getAuthUser(request);
-    if (!currentUser) {
-      return NextResponse.json({ success: false, error: 'Vui lòng đăng nhập' }, { status: 401 });
+    const identity = await getAuthUser(request,{rejectInvalid:true});
+    if (!identity) {
+      return NextResponse.json({ success: false, error: 'Vui lòng đăng nhập' }, { status: 401,headers:privateResultHeaders });
     }
 
-    const { searchParams } = new URL(request.url);
-    const examId = searchParams.get('examId') || undefined;
-    const isMyHistory = searchParams.get('myHistory') === 'true';
+    return await withExamRead(identity,async(tx,actor)=>{
+      const currentUser=actor!;
+      const { searchParams } = new URL(request.url);
+      const examId = searchParams.get('examId') || undefined;
+      const isMyHistory = searchParams.get('myHistory') === 'true';
 
-    if (examId && !isMyHistory) {
-      const exam = await examService.getExam(examId);
-      if (!exam) return NextResponse.json({ success: false, error: 'Không tìm thấy đề thi' }, { status: 404 });
-      if (managesExam(exam, currentUser)) {
-        const submissions = await examService.getSubmissions(examId);
-        return NextResponse.json({ success: true, submissions, isAuthor: true }, { headers: privateResultHeaders });
+      if (examId && !isMyHistory) {
+        const exam = await examService.getExam(examId,tx);
+        if (!exam) return NextResponse.json({ success: false, error: 'Không tìm thấy đề thi' }, { status: 404,headers:privateResultHeaders });
+        if (managesExam(exam, currentUser)) {
+          const submissions = await examService.getSubmissions(examId,undefined,tx);
+          return NextResponse.json({ success: true, submissions, isAuthor: true }, { headers: privateResultHeaders });
+        }
+        return NextResponse.json({ success: true, isAuthor: false,
+          submissions: (await examService.getSubmissions(examId,currentUser.userId,tx)).map(s => studentResult(s, exam, currentUser)),
+        }, { headers: privateResultHeaders });
       }
-      return NextResponse.json({ success: true, isAuthor: false,
-        submissions: (await examService.getSubmissions(examId,currentUser.userId)).map(s => studentResult(s, exam, currentUser)),
-      }, { headers: privateResultHeaders });
-    }
-    const mine = await examService.getSubmissions(undefined,currentUser.userId);
-    const exams = new Map(await Promise.all([...new Set(mine.map(s => s.examId))].map(async id =>
-      [id, await examService.getExam(id)] as const
-    )));
-    const submissions = mine.map(sub => {
-      const exam = exams.get(sub.examId) ?? null;
-      return { ...studentResult(sub, exam, currentUser), examTitle: exam?.title || 'Đề thi trắc nghiệm', totalQuestions: exam?.totalQuestions ?? 0 };
+      const mine = await examService.getSubmissions(undefined,currentUser.userId,tx);
+      const exams = new Map(await Promise.all([...new Set(mine.map(s => s.examId))].map(async id =>
+        [id, await examService.getExam(id,tx)] as const
+      )));
+      const submissions = mine.map(sub => {
+        const exam = exams.get(sub.examId) ?? null;
+        return { ...studentResult(sub, exam, currentUser), examTitle: exam?.title || 'Đề thi trắc nghiệm', totalQuestions: exam?.totalQuestions ?? 0 };
+      });
+      return NextResponse.json({ success: true, submissions }, { headers: privateResultHeaders });
     });
-    return NextResponse.json({ success: true, submissions }, { headers: privateResultHeaders });
   } catch (error: any) {
     const authFailure = authErrorResponse(error);
     if (authFailure) return authFailure;
