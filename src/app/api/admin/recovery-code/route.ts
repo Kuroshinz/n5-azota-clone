@@ -16,7 +16,7 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Chọn tài khoản và nhập mật khẩu hiện tại của Owner.' }, { status: 400, headers: recoveryHeaders });
     }
 
-    const issued = await issueOwnerRecoveryCode(owner.userId, body.targetId, body.currentPassword);
+    const issued = await issueOwnerRecoveryCode(owner.userId, body.targetId, body.currentPassword,owner);
     if (!issued) {
       return NextResponse.json({ error: 'Không xác minh được Owner hoặc tài khoản này không thể nhận mã.' }, { status: 403, headers: recoveryHeaders });
     }

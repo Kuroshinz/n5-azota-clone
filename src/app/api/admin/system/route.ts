@@ -1,3 +1,4 @@
+import {lockSessionActor} from '@/server/sessionAuthority';
 import { authErrorResponse } from '@/server/authErrors';
 import { safeJSON, visibleSettings } from '@/server/examPin';
 import { Prisma } from '@prisma/client';
@@ -111,6 +112,8 @@ export async function GET(req: NextRequest) {
   }
 }
 
+class OwnerExportForbidden extends Error {}
+
 export async function POST(req: NextRequest) {
   try {
     const auth = await getAuthUser(req);
@@ -169,11 +172,17 @@ export async function POST(req: NextRequest) {
     if (isDatabaseConfigured) {
       // Read one consistent PostgreSQL snapshot rather than mixing records
       // from queries that may have observed different concurrent edits.
-      [users, exams, submissions] = await prisma.$transaction(async tx => Promise.all([
-        tx.user.findMany({select:{id:true,fullName:true,phone:true,email:true,role:true,createdAt:true}}),
-        tx.exam.findMany(),
-        tx.submission.findMany(),
-      ]), {isolationLevel:Prisma.TransactionIsolationLevel.RepeatableRead});
+      [users, exams, submissions] = await prisma.$transaction(async tx => {
+        // Hold current Owner authority through the consistent export snapshot.
+        // A concurrent reset/demotion wins or serialization fails closed.
+        const actor=await lockSessionActor(tx,auth!);
+        if(!isOwner(actor))throw new OwnerExportForbidden();
+        return Promise.all([
+          tx.user.findMany({select:{id:true,fullName:true,phone:true,email:true,role:true,createdAt:true}}),
+          tx.exam.findMany(),
+          tx.submission.findMany(),
+        ]);
+      }, {isolationLevel:Prisma.TransactionIsolationLevel.RepeatableRead});
     } else {
       users = getLocalUsers();
       exams = listLocalExams();
@@ -197,6 +206,7 @@ export async function POST(req: NextRequest) {
   } catch (error) {
     const authFailure = authErrorResponse(error);
     if (authFailure) return authFailure;
+    if(error instanceof OwnerExportForbidden)return NextResponse.json({success:false,error:'Quyền Owner đã thay đổi. Không tạo tệp xuất dữ liệu.'},{status:403,headers:privateHeaders});
     return NextResponse.json({success:false,error:'Chưa xác nhận được dữ liệu từ PostgreSQL. Không tạo tệp xuất không đầy đủ.'},
       {status:503,headers:{'Cache-Control':'private, no-store'}});
   }

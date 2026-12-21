@@ -1,13 +1,14 @@
+import {rememberCredential} from '@/server/sessionAuthority';
 import { beforeEach, afterEach, expect, it, vi } from 'vitest';
 import { NextRequest } from 'next/server';
 import { GET, POST } from '../src/app/api/admin/system/route';
 const db = vi.hoisted(()=>({
-  enabled:true, role:'OWNER', transaction:vi.fn(),
+  enabled:true, role:'OWNER', transaction:vi.fn(),$queryRaw:vi.fn(),
   user:{findMany:vi.fn(),count:vi.fn()}, exam:{findMany:vi.fn(),count:vi.fn()}, submission:{findMany:vi.fn(),count:vi.fn()},
 }));
 vi.mock('@/server/prisma',()=>({get isDatabaseConfigured(){return db.enabled;},prisma:{$transaction:db.transaction,user:db.user,exam:db.exam,submission:db.submission}}));
 vi.mock('@/server/authService',()=>({
-  getAuthUser:()=>({role:db.role}),isAdminOrOwner:(u:{role:string})=>['ADMIN','OWNER'].includes(u.role),
+  getAuthUser:()=>rememberCredential({userId:'owner',role:db.role},'fake'),isAdminOrOwner:(u:{role:string})=>['ADMIN','OWNER'].includes(u.role),
   isOwner:(u:{role:string})=>u.role==='OWNER',getLocalUsers:()=>[{id:'demo'}],
 }));
 const req=(body:unknown)=>new NextRequest('http://localhost/api/admin/system',{method:'POST',body:JSON.stringify(body)});
@@ -18,6 +19,7 @@ beforeEach(()=>{
   db.submission.findMany.mockResolvedValue([{id:'real-submission',score:0}]);
   db.user.count.mockResolvedValue(1);db.exam.count.mockResolvedValue(2);db.submission.count.mockResolvedValue(3);
   db.transaction.mockImplementation((fn)=>fn(db));
+  db.$queryRaw.mockImplementation(async()=>[{id:'owner',role:db.role,passwordHash:'fake'}]);
 });
 afterEach(()=>vi.unstubAllEnvs());
 it('rejects old restore requests rather than reporting partially restored submissions',async()=>{

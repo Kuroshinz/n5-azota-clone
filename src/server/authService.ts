@@ -2,7 +2,7 @@ import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import { prisma, isDatabaseConfigured } from './prisma';
-import {rememberCredential} from './sessionAuthority';
+import {rememberCredential,lockSessionActor,requireLockedCredential,type SessionIdentity} from './sessionAuthority';
 import { AuthPersistenceError, InvalidAuthSession, PasswordChangeConflict } from './authErrors';
 
 const JWT_SECRET = process.env.JWT_SECRET || (process.env.DATABASE_URL
@@ -423,31 +423,36 @@ export class AuthService {
     throw new Error('Tài khoản không tồn tại');
   }
 
-  async updateProfile(userId: string, data: { fullName?: string; email?: string }): Promise<SanitizedUser> {
+  async updateProfile(userId: string, data: { fullName?: string; email?: string },session?:SessionIdentity): Promise<SanitizedUser> {
+    if((data.fullName!==undefined&&typeof data.fullName!=='string')||(data.email!==undefined&&typeof data.email!=='string'))throw new Error('Thông tin hồ sơ không hợp lệ');
     const cleanName = data.fullName?.trim();
-    if (cleanName !== undefined && cleanName.length < 2) {
-      throw new Error('Họ và tên phải có ít nhất 2 ký tự');
+    if (cleanName !== undefined && (cleanName.length < 2||cleanName.length>200)) {
+      throw new Error('Họ và tên phải từ 2 đến 200 ký tự');
     }
 
-    const cleanEmail = data.email !== undefined ? (data.email.trim() ? data.email.trim() : null) : undefined;
+    const cleanEmail = data.email !== undefined ? (data.email.trim().toLowerCase() || null) : undefined;
     if (cleanEmail) {
       const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-      if (!emailRegex.test(cleanEmail)) {
+      if (!emailRegex.test(cleanEmail)||cleanEmail.length>254) {
         throw new Error('Định dạng email không hợp lệ');
       }
     }
 
 
+    const reservedEmail=Boolean(cleanEmail&&cleanEmail===SUPER_ADMIN_CONFIG.email);
+    const reservedError=new Error('Email này được bảo lưu.');
+    if(reservedEmail&&!session&&userId!==SUPER_ADMIN_CONFIG.id)throw reservedError;
+
     // 2. Database update
     if (isDatabaseConfigured) {
       try {
-        const updated = await prisma.user.update({
-          where: { id: userId },
-          data: {
-            fullName: cleanName,
-            email: cleanEmail,
-          }
-        });
+        const update = {where:{id:userId},data:{fullName:cleanName,email:cleanEmail}};
+        const updated = session?await prisma.$transaction(async tx=>{
+          if(session.userId!==userId)throw new InvalidAuthSession();
+          const actor=await lockSessionActor(tx,session,'update');
+          if(reservedEmail&&actor.id!==SUPER_ADMIN_CONFIG.id&&!isSovereignOwnerPhone(actor.phone))throw reservedError;
+          return tx.user.update(update);
+        }):await prisma.user.update(update);
         return {
           id: updated.id,
           fullName: updated.fullName,
@@ -457,6 +462,7 @@ export class AuthService {
           createdAt: updated.createdAt,
         };
       } catch (e: any) {
+        if(e instanceof InvalidAuthSession||e===reservedError)throw e;
         if (e?.code === 'P2002') throw new Error('Email đã được đăng ký');
         throw new AuthPersistenceError();
       }
@@ -465,6 +471,7 @@ export class AuthService {
     if (process.env.NODE_ENV === 'production') throw new AuthPersistenceError();
     // 3. In-memory update
     const memUser = memoryUsers.get(userId);
+    if(reservedEmail&&userId!==SUPER_ADMIN_CONFIG.id)throw reservedError;
     if (!memUser) {
       throw new Error('Người dùng không tồn tại');
     }
@@ -481,7 +488,7 @@ export class AuthService {
     };
   }
 
-  async changePassword(userId: string, input: { oldPassword: string; newPassword: string }): Promise<{token:string}> {
+  async changePassword(userId: string, input: { oldPassword: string; newPassword: string },session?:SessionIdentity): Promise<{token:string}> {
     if (!input.oldPassword) {
       throw new Error('Vui lòng nhập mật khẩu hiện tại');
     }
@@ -495,6 +502,7 @@ export class AuthService {
       try {
         const user = await prisma.user.findUnique({ where: { id: userId } });
         if (user) {
+          requireLockedCredential(session,user);
           const isMatch = await this.comparePassword(input.oldPassword, user.passwordHash);
           if (!isMatch) {
             throw new Error('Mật khẩu hiện tại không chính xác');
@@ -509,7 +517,7 @@ export class AuthService {
             fullName:user.fullName,phone:user.phone},hash)};
         }
       } catch (e: any) {
-        if (e instanceof PasswordChangeConflict || e.message === 'Mật khẩu hiện tại không chính xác') throw e;
+        if (e instanceof InvalidAuthSession || e instanceof PasswordChangeConflict || e.message === 'Mật khẩu hiện tại không chính xác') throw e;
         throw new AuthPersistenceError();
       }
       throw new InvalidAuthSession();
