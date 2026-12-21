@@ -28,8 +28,9 @@ export function requireLockedCredential(identity:SessionIdentity|undefined,actor
 /** After exam locking, hold a share lock on the authenticated account through
  * submission commit; this conflicts with resets and demotion, while allowing
  * compatible FK key-share locks. */
-export async function lockSessionActor(tx:Prisma.TransactionClient,identity:SessionIdentity){
-  const [actor]=await tx.$queryRaw<ActorRow[]>(Prisma.sql`SELECT id, role, phone, "passwordHash" FROM users WHERE id=${identity.userId} FOR SHARE`);
+export async function lockSessionActor(tx:Prisma.TransactionClient,identity:SessionIdentity,mode:'share'|'update'='share'){
+  const lock=mode==='update'?Prisma.sql`FOR UPDATE`:Prisma.sql`FOR SHARE`;
+  const [actor]=await tx.$queryRaw<ActorRow[]>(Prisma.sql`SELECT id, role, phone, "passwordHash" FROM users WHERE id=${identity.userId} ${lock}`);
   requireLockedCredential(identity,actor);
   return actor;
 }

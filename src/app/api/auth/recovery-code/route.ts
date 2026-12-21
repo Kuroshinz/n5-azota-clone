@@ -24,7 +24,7 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Nhập mật khẩu hiện tại.' }, { status: 400, headers: recoveryHeaders });
     }
 
-    const code = await issueRecoveryCode(user.userId, body.currentPassword);
+    const code = await issueRecoveryCode(user.userId, body.currentPassword,user);
     if (!code) return NextResponse.json({ error: 'Không xác minh được mật khẩu hiện tại.' }, { status: 400, headers: recoveryHeaders });
     return NextResponse.json({ code }, { headers: recoveryHeaders });
   } catch (error) {

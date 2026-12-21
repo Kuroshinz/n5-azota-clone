@@ -30,7 +30,7 @@ export async function POST(req: NextRequest) {
     const {token}=await authService.changePassword(payload.userId, {
       oldPassword: body.oldPassword,
       newPassword: body.newPassword,
-    });
+    },payload);
 
     const response=NextResponse.json({
       success: true, token,
