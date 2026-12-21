@@ -1,4 +1,6 @@
 'use client';
+import {useAuth} from '@/context/AuthContext';
+import { escapeHtmlText } from '@/utils/escapeHtmlText';
 import { examCode as shortExamCode } from '@/utils/examCode';
 
 import React, { useState, useEffect, useRef } from 'react';
@@ -24,44 +26,56 @@ export default function ExamPrintPage() {
   const params = useParams();
   const router = useRouter();
   const examId = (params?.id as string) || '';
+  const {user,loading:authLoading}=useAuth();
 
   const [exam, setExam] = useState<Exam | null>(null);
   const [loading, setLoading] = useState(true);
+  const [refresh,setRefresh]=useState(0);
+  const [resolvedScope,setResolvedScope]=useState('');
+  const currentScope=JSON.stringify([examId,user?.id,refresh]);
+  const confirmed=!authLoading&&!loading&&resolvedScope===currentScope;
+  const [manager,setManager]=useState(false);
+  const [failed,setFailed]=useState(false);
+  const [identityChanged,setIdentityChanged]=useState(false);
 
   // Print settings
-  const [showAnswerKey, setShowAnswerKey] = useState(false);
-  const [showExplanations, setShowExplanations] = useState(false);
+  const [wantAnswerKey, setShowAnswerKey] = useState(false);
+  const [wantExplanations, setShowExplanations] = useState(false);
   const [includeAnswerSheet, setIncludeAnswerSheet] = useState(true);
   const [examCode, setExamCode] = useState(() => shortExamCode(examId));
   const [schoolHeader, setSchoolHeader] = useState('BỘ GIÁO DỤC VÀ ĐÀO TẠO / HỆ THỐNG KHẢO THÍ ZENOX EXAM');
   const [fontSize, setFontSize] = useState<'sm' | 'base' | 'lg'>('base');
 
   const printAreaRef = useRef<HTMLDivElement>(null);
+  const showAnswerKey=confirmed&&manager&&wantAnswerKey;
+  const showExplanations=confirmed&&manager&&wantExplanations;
 
   useEffect(() => {
-    if (!examId) return;
+    if (authLoading||!examId) return;
     setExamCode(shortExamCode(examId));
 
     let active=true;
-    setExam(null);
+    const controller=new AbortController();
+    setExam(null);setManager(false);setFailed(false);setIdentityChanged(false);
+    setShowAnswerKey(false);setShowExplanations(false);
     setLoading(true);
     // Printing follows the current server access policy, never a stale cache.
-    fetch(`/api/exams/${examId}`,{cache:'no-store'})
-      .then(res=>res.json())
+    fetch(`/api/exams/${encodeURIComponent(examId)}`,{cache:'no-store',signal:controller.signal,headers:{'x-zenox-expected-user':user?.id??''}})
+      .then(res=>{if(res.status===409){if(active)setIdentityChanged(true);throw new Error();}if(res.status>=500)throw new Error();return res.json();})
       .then(data=>{
-        if(active&&data.success&&!data.locked&&!data.scheduleBlocked&&data.exam?.questions?.length)setExam(data.exam);
+        if(active&&data.success&&!data.locked&&!data.scheduleBlocked&&data.exam?.id===examId&&data.exam?.questions?.length){setManager(data.isAuthor===true);setExam(data.exam);}
       })
-      .catch(()=>{})
-      .finally(()=>{if(active)setLoading(false);});
-    return()=>{active=false;};
-  }, [examId]);
+      .catch(()=>{if(active)setFailed(true);})
+      .finally(()=>{if(active){setResolvedScope(currentScope);setLoading(false);}});
+    return()=>{active=false;controller.abort();};
+  }, [examId,authLoading,user?.id,refresh,currentScope]);
 
   const handlePrint = () => {
-    window.print();
+    if(confirmed&&exam)window.print();
   };
 
   const handleDownloadWord = () => {
-    if (!exam) return;
+    if (!confirmed||!exam) return;
 
     const printElement = printAreaRef.current;
     if (!printElement) return;
@@ -70,7 +84,7 @@ export default function ExamPrintPage() {
       <html xmlns:o='urn:schemas-microsoft-com:office:office' xmlns:w='urn:schemas-microsoft-com:office:word' xmlns='http://www.w3.org/TR/REC-html40'>
       <head>
         <meta charset='utf-8'>
-        <title>${exam.title}</title>
+        <title>${escapeHtmlText(exam.title)}</title>
         <style>
           body { font-family: 'Times New Roman', Times, serif; font-size: 13pt; line-height: 1.35; color: #000; }
           .header-table { width: 100%; border-collapse: collapse; margin-bottom: 20px; }
@@ -102,7 +116,7 @@ export default function ExamPrintPage() {
     URL.revokeObjectURL(url);
   };
 
-  if (loading) {
+  if (!confirmed) {
     return (
       <div className="flex min-h-screen items-center justify-center text-gray-500 font-medium">
         Đang tải bản in đề thi...
@@ -113,7 +127,8 @@ export default function ExamPrintPage() {
   if (!exam) {
     return (
       <div className="flex min-h-screen flex-col items-center justify-center p-6 text-center">
-        <p className="text-gray-700 font-bold mb-4">Không tìm thấy thông tin đề thi để in!</p>
+        <p className="text-gray-700 font-bold mb-4">{identityChanged?'Phiên đăng nhập đã thay đổi. Hãy đăng nhập lại đúng tài khoản.':failed?'Chưa tải được bản in đề thi.':'Không tìm thấy thông tin đề thi để in!'}</p>
+        {failed&&<button type="button" onClick={()=>setRefresh(v=>v+1)} className="mb-3 rounded-xl border px-4 py-2 text-xs font-bold">Thử lại</button>}
         <Link href="/" className="px-4 py-2 bg-indigo-600 text-white rounded-xl text-xs font-bold">
           Quay về Trang chủ
         </Link>
@@ -183,9 +198,11 @@ export default function ExamPrintPage() {
 
           {/* Action buttons */}
           <div className="flex items-center gap-2">
+            <button type="button" onClick={()=>setRefresh(v=>v+1)} className="rounded-xl border px-3 py-2 text-xs font-bold">Làm mới</button>
             <button
               type="button"
               onClick={handleDownloadWord}
+              aria-label="Tải file Word (.doc)"
               className="flex items-center gap-1.5 rounded-xl border border-blue-200 bg-blue-50 px-3.5 py-2 text-xs font-bold text-blue-700 hover:bg-blue-100 transition shadow-xs active:scale-95 cursor-pointer"
               title="Tải file Word (.doc) tương thích Microsoft Word"
             >
@@ -211,6 +228,7 @@ export default function ExamPrintPage() {
             <label className="flex items-center gap-1.5 cursor-pointer select-none">
               <input
                 type="checkbox"
+                disabled={!manager}
                 checked={showAnswerKey}
                 onChange={e => setShowAnswerKey(e.target.checked)}
                 className="h-4 w-4 rounded text-indigo-600 focus:ring-indigo-500"
@@ -221,6 +239,7 @@ export default function ExamPrintPage() {
             <label className="flex items-center gap-1.5 cursor-pointer select-none">
               <input
                 type="checkbox"
+                disabled={!manager}
                 checked={showExplanations}
                 onChange={e => setShowExplanations(e.target.checked)}
                 className="h-4 w-4 rounded text-indigo-600 focus:ring-indigo-500"
@@ -464,7 +483,7 @@ export default function ExamPrintPage() {
                         <span className="font-bold">Câu {multipleChoiceQs.length + idx + 1}:</span>
                         {(q.subItems || []).map(s => (
                           <span key={s.key} className="inline-flex items-center gap-0.5">
-                            <strong>{s.key}:</strong> {s.correctAnswer ? 'Đ' : 'S'}
+                            <strong>{s.key}:</strong> {typeof s.correctAnswer==='boolean'?(s.correctAnswer?'Đ':'S'):'—'}
                           </span>
                         ))}
                       </div>
