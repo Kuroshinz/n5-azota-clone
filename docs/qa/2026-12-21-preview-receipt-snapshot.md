@@ -1,0 +1,3 @@
+# P0 — preview grading and confirmed receipt current authority
+Dependent QA 7b87cb9. Preview grading now checks current credential and manager rights in the same repeatable-read snapshot as the paper. No preview submission is created. A committed official grade remains confirmed if the final authorization or paper read fails; only the already-hidden receipt is returned, never stale manager details. No production schema or secret changes.
+- Focused TypeScript and 21 unit/regression tests passed. Added disposable PG preview races and real desktop/mobile preview credential race. Full gate required before main.
