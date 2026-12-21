@@ -4,7 +4,7 @@ import {NextRequest} from 'next/server';
 import {prisma} from '@/server/prisma';
 import {authService} from '@/server/authService';
 import {getRecoveryStatus} from '@/server/recoveryCodes';
-import {PUT as profile} from '@/app/api/auth/me/route';
+import {GET as readProfile,PUT as profile} from '@/app/api/auth/me/route';
 import {POST as personalCode} from '@/app/api/auth/recovery-code/route';
 import {POST as ownerCode} from '@/app/api/admin/recovery-code/route';
 import {POST as exportData} from '@/app/api/admin/system/route';
@@ -49,6 +49,14 @@ describe.skipIf(!enabled)('current profile, recovery and export identity in disp
    expect(await getRecoveryStatus(f.owner.id)).toBeNull();expect(await getRecoveryStatus(f.target.id)).toBeNull();
   });
  }
+ it('refuses a stale profile read after reset, fresh session can recover profile',async()=>{
+  const f=await fixture();const request=(token:string)=>new NextRequest('http://localhost/api/auth/me',{headers:{authorization:'Bearer '+token}});
+  const r=await concurrentChange(f.owner.id,()=>readProfile(request(f.account.token)),{passwordHash:await authService.hashPassword(newPassword)});
+  expect([401,503]).toContain(r.status);expect((await r.json()).user).toBeUndefined();
+  const login=await authService.loginUser(f.owner.phone,newPassword);
+  const fresh=await readProfile(request(login.token));expect(fresh.status).toBe(200);expect(fresh.headers.get('cache-control')).toContain('no-store');
+  const body=await fresh.json();expect(body.user.id).toBe(f.owner.id);expect(body.user).not.toHaveProperty('passwordHash');
+ });
  it('fails closed if Owner is demoted while the export snapshot starts',async()=>{
   const f=await fixture();const r=await concurrentChange(f.owner.id,()=>exportData(f.req('/api/admin/system','POST',{action:'export'})),{role:'ADMIN'});
   expect([403,503]).toContain(r.status);expect((await r.json()).backup).toBeUndefined();

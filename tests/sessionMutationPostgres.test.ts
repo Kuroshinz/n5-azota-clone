@@ -7,6 +7,9 @@ import {PATCH as publish} from '@/app/api/admin/exams/route';
 import {POST as createUser,PUT as editUser,DELETE as removeUser} from '@/app/api/admin/users/route';
 import {DELETE as removeGrade} from '@/app/api/admin/submissions/route';
 import {POST as submit} from '@/app/api/submissions/route';
+import {POST as start} from '@/app/api/exams/[id]/attempt/route';
+import {examService} from '@/server/examService';
+import {examVersion} from '@/server/examVersion';
 import {submissionEditRevision} from '@/server/submissionDeletion';
 import {rowEditRevision} from '@/server/examVersion';
 const enabled=mainPostgresTestEnabled(process.env);
@@ -51,6 +54,16 @@ describe.skipIf(!enabled)('current credential under transaction lock (disposable
    expect(await prisma.user.findUnique({where:{id:f.target.id}})).toEqual(f.target);
    expect(await prisma.user.findUnique({where:{phone}})).toBeNull();
    expect(await prisma.submission.findMany({where:{examId:f.paper.id}})).toEqual([f.grade]);
+  });
+ }
+ for(const change of ['reset','demote'] as const){
+  it('refuses signed attempt lease during '+change,async()=>{
+   const f=await fixture();await prisma.exam.update({where:{id:f.paper.id},data:{isPublic:false}});
+   const version=examVersion((await examService.getExam(f.paper.id))!);
+   const run=()=>start(f.req('/api/exams/'+f.paper.id+'/attempt','POST',{attemptId:crypto.randomUUID(),examVersion:version,expectedUserId:f.actor.id}),{params:{id:f.paper.id}});
+   const r=await whileReset(f.actor.id,run,change==='reset'?{passwordHash:'fake-after'}:{role:'USER'});
+   expect([401,503]).toContain(r.status);expect((await r.json()).attemptToken).toBeUndefined();
+   expect(await prisma.submission.count({where:{examId:f.paper.id}})).toBe(1);
   });
  }
  for(const change of ['reset','demote'] as const){

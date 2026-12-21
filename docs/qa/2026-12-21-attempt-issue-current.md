@@ -1,0 +1,5 @@
+# P0 — current-session attempt issuance and profile read
+Main bd9a2ee includes verified submission read/preview/receipt safeguards. This batch obtains the exam version, schedule, visibility and PIN digest from one repeatable-read snapshot, after current credential/role is locked for a signed-in learner. No stale lease after a reset/demotion. Guest flow remains supported, invalid JSON is 400. Profile read checks verified credential again before retrieving explicit sanitized metadata, no caching or driver errors in response.
+- Focused TypeScript and 35 Vitest passed, including schedule, signed proof recovery and session authorization. Added disposable PG races and real desktop/mobile browser tests for revoke then fresh-login grade once.
+- No schema/config/secret change. Stateless public lease issuance does not yet enforce global one-lease-per-attempt duration against deliberately re-requested leases or legacy clients without proof; changing that contract requires a separate compatible design and possibly schema authorization.
+- Full QA required before main. Classroom remains QA-only until explicitly authorized.

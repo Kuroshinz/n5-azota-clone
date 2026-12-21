@@ -1,5 +1,6 @@
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import bcrypt from 'bcryptjs';
+import type {Prisma} from '@prisma/client';
 import jwt from 'jsonwebtoken';
 import { prisma, isDatabaseConfigured } from './prisma';
 import {rememberCredential,lockSessionActor,requireLockedCredential,type SessionIdentity} from './sessionAuthority';
@@ -541,12 +542,13 @@ export class AuthService {
       fullName:memUser.fullName,phone:memUser.phone},hash)};
   }
 
-  async getUserById(id: string): Promise<SanitizedUser | null> {
+  async getUserById(id: string,db:Pick<Prisma.TransactionClient,'user'>=prisma): Promise<SanitizedUser | null> {
 
     if (isDatabaseConfigured) {
       try {
-        const user = await prisma.user.findUnique({
-          where: { id }
+        const user = await db.user.findUnique({
+          where: { id },
+          select:{id:true,fullName:true,phone:true,email:true,role:true,createdAt:true}
         });
         if (user) {
           return {
