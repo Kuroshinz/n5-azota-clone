@@ -9,7 +9,7 @@ const db=vi.hoisted(()=>({
   submission:{count:vi.fn()},
 }));
 vi.mock('@/server/prisma',()=>({prisma:db,isDatabaseConfigured:true}));
-vi.mock('@/server/authService',()=>({getAuthUser:()=>rememberCredential({userId:'owner',role:'OWNER'},'fake'),isAdminOrOwner:()=>true}));
+vi.mock('@/server/authService',()=>({getAuthUser:()=>rememberCredential({userId:'owner',role:'OWNER'},'fake'),isAdminOrOwner:(u:any)=>['OWNER','ADMIN'].includes(u?.role)}));
 const fixture=(id:string)=>({id,title:'QA '+id,durationMinutes:20,totalQuestions:1,authorId:'teacher',isPublic:false,createdAt:new Date('2026-12-20T00:00:00Z'),questionsJson:'[{"id":1,"correctAnswer":"SECRET_KEY"}]',settingsJson:'{"pinDigest":"SECRET_PIN_DIGEST"}',author:{id:'teacher',fullName:'QA'},_count:{submissions:0}});
 const first=fixture('one'),second=fixture('two');
 const revision=(r:typeof first)=>({id:r.id,revision:rowEditRevision(r)});
@@ -36,14 +36,14 @@ describe('admin confirmed revision deletion',()=>{
   expect(data.exams[0].editRevision).toBe(rowEditRevision(first));expect(data.exams[1].editRevision).toBeNull();
   expect(data.exams[1].questionsJson).toBeUndefined();
  });
- it('returns the actual revision after upgrading a legacy PIN',async()=>{
+ it('returns the actual legacy revision without migrating or leaking the PIN',async()=>{
   const legacy={...first,settingsJson:'{"password":"local-pin"}'};
   db.exam.findMany.mockResolvedValue([legacy]);db.exam.updateMany.mockResolvedValue({count:1});
   const res=await GET(new NextRequest('http://localhost/api/admin/exams'));
   expect(res.status).toBe(200);
-  const data=await res.json(),upgraded=db.exam.updateMany.mock.calls[0][0].data.settingsJson;
-  expect(data.exams[0].editRevision).toBe(rowEditRevision({...legacy,settingsJson:upgraded}));
-  expect(JSON.stringify(data)).not.toContain('local-pin');expect(JSON.stringify(data)).not.toContain(JSON.parse(upgraded).pinDigest);
+  const data=await res.json();
+  expect(data.exams[0].editRevision).toBe(rowEditRevision(legacy));
+  expect(JSON.stringify(data)).not.toContain('local-pin');expect(db.exam.updateMany).not.toHaveBeenCalled();
  });
  it('rejects stale single delete after locking the selected row',async()=>{
   db.$queryRaw.mockImplementation(async q=>String(q.strings).includes('FROM users')?[{id:'owner',role:'OWNER',passwordHash:'fake'}]:[{id:'one'}]);db.exam.findMany.mockResolvedValue([{...first,title:'Changed'}]);

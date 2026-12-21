@@ -31,6 +31,20 @@ describe('Exam privacy',()=>{
     await expect(migratePin('legacy',raw)).rejects.toThrow();
     expect(await issue('legacy','test-pin')).toBeTruthy();
   });
+  it('never migrates an old PIN on a failed access request or forged ticket',async()=>{
+    const raw=JSON.stringify({password:'legacy-fake',maxViolations:2});
+    db.set('legacy-deny',raw);
+    expect(await issue('legacy-deny','wrong')).toBeNull();
+    expect(db.get('legacy-deny')).toBe(raw);
+    const fakeTicket=(Date.now()+100000)+'.'+'a'.repeat(64);
+    expect(await admits('legacy-deny',fakeTicket)).toBe(false);
+    expect(db.get('legacy-deny')).toBe(raw);
+    const ticket=await issue('legacy-deny','legacy-fake');
+    expect(ticket).toBeTruthy();
+    expect(await admits('legacy-deny',ticket)).toBe(true);
+    expect(JSON.parse(db.get('legacy-deny')!).password).toBeUndefined();
+    expect(JSON.parse(db.get('legacy-deny')!).maxViolations).toBe(2);
+  });
   it('checks tickets against exam, expiry and current PIN, including clones',async()=>{
     const data=await protect('a',{password:'test-only'});
     db.set('a',JSON.stringify(data));

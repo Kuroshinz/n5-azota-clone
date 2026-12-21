@@ -1,5 +1,5 @@
-import {Prisma} from '@prisma/client';
-import {prisma} from './prisma';
+import {withAdminRead} from './adminReadAuthority';
+import type {SessionIdentity} from './sessionAuthority';
 import {rowEditRevision} from './examVersion';
 import {visibleSettings} from './examPin';
 import {DEFAULT_EXAM_SETTINGS,type Exam} from '../types/exam';
@@ -7,8 +7,8 @@ import {DEFAULT_EXAM_SETTINGS,type Exam} from '../types/exam';
 /** The first submission can arrive after a paper edit. A single REPEATABLE READ
  * snapshot ensures question statistics use the paper and grades from one view.
  * This path only reads: even a legacy plaintext PIN is masked, not migrated. */
-export async function readExamAnalyticsSnapshot(id:string){
-  return prisma.$transaction(async tx=>{
+export async function readExamAnalyticsSnapshot(id:string,identity:SessionIdentity){
+  return withAdminRead(identity,async tx=>{
     const row=await tx.exam.findUnique({where:{id},include:{author:{select:{id:true,fullName:true,phone:true}}}});
     if(!row)return null;
     const questions:unknown=JSON.parse(row.questionsJson);
@@ -21,5 +21,5 @@ export async function readExamAnalyticsSnapshot(id:string){
       settings:{...DEFAULT_EXAM_SETTINGS,...visibleSettings(JSON.parse(row.settingsJson||'{}'))},
     };
     return {exam,submissions};
-  },{isolationLevel:Prisma.TransactionIsolationLevel.RepeatableRead});
+  });
 }

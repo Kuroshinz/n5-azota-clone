@@ -1,9 +1,10 @@
 import { beforeEach,describe,expect,it,vi } from 'vitest';
 import { NextRequest } from 'next/server';
-const db=vi.hoisted(()=>({findMany:vi.fn(),findUnique:vi.fn()}));
+const db=vi.hoisted(()=>({findMany:vi.fn(),findUnique:vi.fn(),updateMany:vi.fn()}));
 vi.mock('@/server/prisma',()=>({isDatabaseConfigured:true,prisma:{exam:db}}));
 let actor:{userId:string;role:string;fullName:string}|null={userId:'teacher',role:'USER',fullName:'QA'};
 vi.mock('@/server/authService',()=>({getAuthUser:async()=>actor,isAdminOrOwner:()=>actor?.role==='ADMIN'}));
+import {rowEditRevision} from '@/server/examVersion';
 import { examService } from '@/server/examService';
 import { GET as list } from '@/app/api/exams/route';
 import { GET as detail } from '@/app/api/exams/[id]/route';
@@ -42,6 +43,18 @@ describe('Verified exam reads',()=>{
      expect(out.exam.questions).toEqual([]);expect(JSON.stringify(out)).not.toContain('QA_PRIVATE_');
      if('pinDigest' in settings)expect(out.exam.settings.password).toBeTruthy();
    }
+ });
+ it('never rewrites a legacy PIN on public, owner or unauthorized private GET',async()=>{
+   const raw=JSON.stringify({password:'QA_PRIVATE_PIN'}),legacy={...paper,settingsJson:raw};
+   db.findUnique.mockResolvedValue(legacy);db.updateMany.mockResolvedValue({count:1});
+   actor=null;const guest=await detail(req('/api/exams/paper'),{params:{id:'paper'}});
+   expect(guest.status).toBe(200);const body=await guest.json();expect(body.locked).toBe(true);expect(body.exam.questions).toEqual([]);
+   expect(JSON.stringify(body)).not.toContain('QA_PRIVATE_PIN');
+   actor={userId:'teacher',role:'USER',fullName:'QA'};
+   const owner=await detail(req('/api/exams/paper'),{params:{id:'paper'}});expect(owner.status).toBe(200);expect((await owner.json()).exam.editRevision).toBe(rowEditRevision(legacy));
+   actor=null;db.findUnique.mockResolvedValue({...legacy,isPublic:false});
+   expect((await detail(req('/api/exams/paper'),{params:{id:'paper'}})).status).toBe(403);
+   expect(db.updateMany).not.toHaveBeenCalled();
  });
  it('reports database outage as 503 instead of success with memory/empty results',async()=>{
    db.findMany.mockRejectedValue(new Error('QA private DB detail'));db.findUnique.mockRejectedValue(new Error('QA private DB detail'));

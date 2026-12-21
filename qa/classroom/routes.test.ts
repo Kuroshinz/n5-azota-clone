@@ -74,6 +74,68 @@ describe.skipIf(!enabled)('Classroom API permissions (disposable localhost only)
     expect((await saved.json()).alreadySubmitted).toBe(false);
     expect((await (await post(login.token,submit)).json()).alreadySubmitted).toBe(true);
   },20000);
+  it('refuses workspace and gradebook/review reads if credential changes during the snapshot',async()=>{
+    const [teacher,student]=await Promise.all([account(),account()]);
+    const {id:classId}=await (await post(teacher.token,{action:'create_class',name:'QA private class'})).json();
+    expect((await enroll(teacher,student,classId)).status).toBe(200);
+    const question={id:1,type:'multiple_choice',rawText:'QA',content:'QA?',score:10,options:[{key:'A',content:'A'},{key:'B',content:'B'}],correctAnswer:'A'};
+    const exam=await db.exam.create({data:{id:crypto.randomUUID(),title:'QA private class paper',authorId:teacher.user.id,questionsJson:JSON.stringify([question]),totalQuestions:1,durationMinutes:20,settingsJson:JSON.stringify({showResultAfterSubmit:'score_and_answers'})}});
+    const assigned=await post(teacher.token,{action:'assign',classId,examId:exam.id,opensAt:new Date(Date.now()-1000).toISOString(),closesAt:new Date(Date.now()+600000).toISOString()});expect(assigned.status).toBe(200);const {id:assignmentId}=await assigned.json();
+    const started=await post(student.token,{action:'start',assignmentId});expect(started.status).toBe(200);const {attempt}=await started.json();
+    expect((await post(student.token,{action:'submit',attemptId:attempt.id,answers:{1:'A'}})).status).toBe(200);
+    const race=async(actorId:string,action:()=>Promise<Response>,newPassword:string)=>{
+      let ready!:()=>void,release!:()=>void;
+      const locked=new Promise<void>(r=>{ready=r}),hold=new Promise<void>(r=>{release=r});
+      const hash=await authService.hashPassword(newPassword);
+      const writer=db.$transaction(async tx=>{await tx.user.update({where:{id:actorId},data:{passwordHash:hash}});ready();await hold;},{timeout:15000});
+      await locked;const pending=action();
+      try{
+        let blocked=false;
+        for(let i=0;i<50;i++){
+          const [row]=await db.$queryRaw<{n:number}[]>`SELECT count(*)::int AS n FROM pg_stat_activity WHERE datname=current_database() AND wait_event_type='Lock' AND query LIKE '%users%FOR %'`;
+          if(row.n){blocked=true;break;}await new Promise(r=>setTimeout(r,80));
+        }
+        expect(blocked).toBe(true);
+      }finally{release();}
+      await writer;const response=await pending;expect([401,503]).toContain(response.status);
+      const data=await response.json();expect(data.success).toBe(false);
+      for(const key of ['classes','members','owned','assigned','rows','review'])expect(data).not.toHaveProperty(key);
+    };
+    await race(teacher.user.id,()=>get(teacher.token),'QaRead-Reset-12345');
+    const fresh=await authService.loginUser(teacher.user.phone,'QaRead-Reset-12345');
+    expect((await get(fresh.token)).status).toBe(200);
+    await race(teacher.user.id,()=>post(fresh.token,{action:'gradebook',assignmentId}),'QaRead-Reset-67890');
+    await race(student.user.id,()=>post(student.token,{action:'review',assignmentId}),'QaRead-Reset-12345');
+    const teacherAgain=await authService.loginUser(teacher.user.phone,'QaRead-Reset-67890');
+    const studentAgain=await authService.loginUser(student.user.phone,'QaRead-Reset-12345');
+    const grades=await post(teacherAgain.token,{action:'gradebook',assignmentId});expect(grades.status).toBe(200);expect((await grades.json()).rows[0].score).toBe(10);
+    const review=await post(studentAgain.token,{action:'review',assignmentId});expect(review.status).toBe(200);expect((await review.json()).review.score).toBe(10);
+  },25000);
+  it('reads class code, membership and frozen roster confirmation from the same snapshot',async()=>{
+    const [teacher,student]=await Promise.all([account(),account()]);
+    const {id:classId}=await (await post(teacher.token,{action:'create_class',name:'QA consistent class'})).json();
+    expect((await enroll(teacher,student,classId)).status).toBe(200);
+    const before=await (await get(teacher.token)).json();const old=before.classes.find((c:{id:string})=>c.id===classId);
+    const code=crypto.randomUUID();let ready!:()=>void,release!:()=>void;
+    const locked=new Promise<void>(r=>{ready=r}),hold=new Promise<void>(r=>{release=r});
+    const writer=db.$transaction(async tx=>{
+      await tx.$executeRawUnsafe('LOCK TABLE qa_class_members IN ACCESS EXCLUSIVE MODE');ready();await hold;
+      await tx.$executeRaw`UPDATE qa_classrooms SET join_code=${code} WHERE id=${classId}`;
+      await tx.$executeRaw`UPDATE qa_class_members SET active=false WHERE classroom_id=${classId} AND user_id=${student.user.id}`;
+    },{timeout:15000});
+    await locked;const pending=get(teacher.token);
+    try{
+      let blocked=false;for(let i=0;i<50;i++){
+        const [row]=await db.$queryRaw<{n:number}[]>`SELECT count(*)::int AS n FROM pg_stat_activity WHERE datname=current_database() AND wait_event_type='Lock' AND query LIKE '%qa_class_members%'`;
+        if(row.n){blocked=true;break;}await new Promise(r=>setTimeout(r,80));
+      }expect(blocked).toBe(true);
+    }finally{release()}
+    await writer;const response=await pending;expect(response.status).toBe(200);const snap=await response.json();
+    expect(snap.classes.find((c:{id:string})=>c.id===classId)).toEqual(old);
+    expect(snap.members.some((m:{user_id:string})=>m.user_id===student.user.id)).toBe(true);
+    const fresh=await (await get(teacher.token)).json();const now=fresh.classes.find((c:{id:string})=>c.id===classId);
+    expect(now.join_code).toBe(code);expect(now.rosterRevision).not.toBe(old.rosterRevision);expect(fresh.members).toEqual([]);
+  },15000);
   it('requires a verified account, scopes classroom ownership, does not accept actor IDs from request body',async()=>{
     expect((await GET(req())).status).toBe(401);
     const [teacher,student]=await Promise.all([account(),account()]);
