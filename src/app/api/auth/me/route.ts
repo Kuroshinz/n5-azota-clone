@@ -32,7 +32,7 @@ export async function PUT(req: NextRequest) {
     const updatedUser = await authService.updateProfile(payload.userId, {
       fullName: body.fullName,
       email: body.email,
-    });
+    },payload);
 
     return NextResponse.json({ success: true, user: updatedUser });
   } catch (err: any) {

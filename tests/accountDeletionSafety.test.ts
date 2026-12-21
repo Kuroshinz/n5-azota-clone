@@ -10,7 +10,7 @@ const db=vi.hoisted(()=>({
   $queryRaw:vi.fn(),$transaction:vi.fn(),
 }));
 vi.mock('@/server/prisma',()=>({isDatabaseConfigured:true,prisma:db}));
-const owner={id:'qa-owner',role:'OWNER',phone:'0955500000',fullName:'QA Owner'};
+const owner={id:'qa-owner',role:'OWNER',phone:'0955500000',fullName:'QA Owner',passwordHash:'fake'};
 const target={createdAt:new Date('2026-01-01'),updatedAt:new Date('2026-01-01'),email:null,id:'qa-user',role:'USER',phone:'0955500001',fullName:'QA User'};
 const other={...target,id:'qa-other',phone:'0955500002'};
 const token=authService.createToken({userId:owner.id,role:owner.role,fullName:owner.fullName});

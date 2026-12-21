@@ -1,3 +1,4 @@
+import {rememberCredential} from '@/server/sessionAuthority';
 import {beforeEach,describe,expect,it,vi} from 'vitest';
 import {NextRequest} from 'next/server';
 import {rowEditRevision} from '@/server/examVersion';
@@ -8,7 +9,7 @@ const db=vi.hoisted(()=>({
   submission:{count:vi.fn()},
 }));
 vi.mock('@/server/prisma',()=>({prisma:db,isDatabaseConfigured:true}));
-vi.mock('@/server/authService',()=>({getAuthUser:()=>({userId:'owner',role:'OWNER'}),isAdminOrOwner:()=>true}));
+vi.mock('@/server/authService',()=>({getAuthUser:()=>rememberCredential({userId:'owner',role:'OWNER'},'fake'),isAdminOrOwner:()=>true}));
 const fixture=(id:string)=>({id,title:'QA '+id,durationMinutes:20,totalQuestions:1,authorId:'teacher',isPublic:false,createdAt:new Date('2026-12-20T00:00:00Z'),questionsJson:'[{"id":1,"correctAnswer":"SECRET_KEY"}]',settingsJson:'{"pinDigest":"SECRET_PIN_DIGEST"}',author:{id:'teacher',fullName:'QA'},_count:{submissions:0}});
 const first=fixture('one'),second=fixture('two');
 const revision=(r:typeof first)=>({id:r.id,revision:rowEditRevision(r)});
@@ -17,7 +18,7 @@ const remove=(rev:string)=>DELETE(new NextRequest('http://localhost/api/admin/ex
 const bulk=(revisions:unknown)=>POST(request({action:'bulk_delete',examIds:['one','two'],editRevisions:revisions}));
 beforeEach(()=>{
  vi.resetAllMocks();db.$transaction.mockImplementation(async fn=>fn(db));
- db.$queryRaw.mockImplementation(async q=>String(q.strings).includes('FROM users')?[{id:'owner',role:'OWNER'}]:[{id:'one'},{id:'two'}]);
+ db.$queryRaw.mockImplementation(async q=>String(q.strings).includes('FROM users')?[{id:'owner',role:'OWNER',passwordHash:'fake'}]:[{id:'one'},{id:'two'}]);
  db.exam.findMany.mockResolvedValue([first,second]);db.exam.findUnique.mockResolvedValue(first);
  db.exam.deleteMany.mockResolvedValue({count:2});db.submission.count.mockResolvedValue(0);
 });
@@ -45,7 +46,7 @@ describe('admin confirmed revision deletion',()=>{
   expect(JSON.stringify(data)).not.toContain('local-pin');expect(JSON.stringify(data)).not.toContain(JSON.parse(upgraded).pinDigest);
  });
  it('rejects stale single delete after locking the selected row',async()=>{
-  db.$queryRaw.mockImplementation(async q=>String(q.strings).includes('FROM users')?[{id:'owner',role:'OWNER'}]:[{id:'one'}]);db.exam.findMany.mockResolvedValue([{...first,title:'Changed'}]);
+  db.$queryRaw.mockImplementation(async q=>String(q.strings).includes('FROM users')?[{id:'owner',role:'OWNER',passwordHash:'fake'}]:[{id:'one'}]);db.exam.findMany.mockResolvedValue([{...first,title:'Changed'}]);
   db.exam.findUnique.mockResolvedValue({...first,title:'Changed'});
   const res=await remove(rowEditRevision(first));expect(res.status).toBe(409);expect((await res.json()).code).toBe('EXAM_EDIT_CONFLICT');expect(db.exam.deleteMany).not.toHaveBeenCalled();
  });
@@ -57,7 +58,7 @@ describe('admin confirmed revision deletion',()=>{
   const res=await bulk([revision(first),revision(second)]);expect(res.status).toBe(409);expect((await res.json()).code).toBe('EXAM_EDIT_CONFLICT');expect(db.exam.deleteMany).not.toHaveBeenCalled();
  });
  it('rejects missing selected row rather than deleting a subset',async()=>{
-  db.$queryRaw.mockImplementation(async q=>String(q.strings).includes('FROM users')?[{id:'owner',role:'OWNER'}]:[{id:'one'}]);db.exam.findMany.mockResolvedValue([first]);
+  db.$queryRaw.mockImplementation(async q=>String(q.strings).includes('FROM users')?[{id:'owner',role:'OWNER',passwordHash:'fake'}]:[{id:'one'}]);db.exam.findMany.mockResolvedValue([first]);
   expect((await bulk([revision(first),revision(second)])).status).toBe(409);expect(db.exam.deleteMany).not.toHaveBeenCalled();
  });
  it('rejects partial, duplicate, extra, and malformed confirmation lists',async()=>{

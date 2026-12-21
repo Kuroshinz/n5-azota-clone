@@ -1,6 +1,8 @@
 /** Isolated QA prototype only; never import this module from the production application. */
 import { Prisma, PrismaClient } from '@prisma/client';
 import { createHash, randomUUID } from 'node:crypto';
+import { lockSessionActor,type SessionIdentity } from '../../src/server/sessionAuthority';
+import { InvalidAuthSession } from '../../src/server/authErrors';
 import { classroomQaEnabled } from './guard';
 import { classroomAssignmentContract } from './assignmentContract';
 import { answersFitQuestions, readStoredAnswers } from '../../src/server/submissionPayload';
@@ -25,6 +27,12 @@ const rosterRevision=(classId:string,ids:string[])=>createHash('sha256').update(
 type Attempt={id:string;assignment_id:string;user_id:string;started_at:Date;deadline:Date;submitted_at:Date|null;score:number|null;total_score:number|null};
 export class ClassroomQA {
   private readonly db=localClassroomDb();
+  constructor(private readonly identity?:SessionIdentity){}
+  private async current(tx:Prisma.TransactionClient,actorId:string,mode:'share'|'update'='share'){
+    if(!this.identity)return; // trusted direct fixture callers
+    if(this.identity.userId!==actorId)throw new InvalidAuthSession();
+    await lockSessionActor(tx,this.identity,mode);
+  }
   close(){return this.db.$disconnect();}
   async workspace(actorId:string){
     const [classes,members,exams,owned,assigned,joinRequests,myRequests,myMemberships]=await Promise.all([
@@ -120,6 +128,7 @@ export class ClassroomQA {
       // disabled, unknown, active-member and own-class codes do not enroll.
       if(!classroom||classroom.owner_id===studentId)return null;
       const classId=classroom.id;
+      await this.current(tx,studentId,'update');
       const [student]=await tx.$queryRaw<{id:string}[]>`SELECT id FROM users WHERE id=${studentId} FOR UPDATE`;
       if(!student)throw new Error('CLASS_ACCESS_DENIED');
       const [member]=await tx.$queryRaw<{active:boolean}[]>`SELECT active FROM qa_class_members WHERE classroom_id=${classId} AND user_id=${studentId}`;
@@ -143,6 +152,7 @@ export class ClassroomQA {
       const [classroom]=await tx.$queryRaw<{owner_id:string}[]>`SELECT owner_id FROM qa_classrooms WHERE id=${reference.classroom_id} FOR UPDATE`;
       const [request]=await tx.$queryRaw<{user_id:string;status:string}[]>`SELECT user_id,status FROM qa_class_join_requests WHERE id=${requestId} FOR UPDATE`;
       if(!request||!classroom||(decision==='withdrawn'?request.user_id!==actorId:classroom.owner_id!==actorId))throw new Error('CLASS_JOIN_DENIED');
+      await this.current(tx,actorId);
       if(request.status===decision)return;
       if(request.status!=='pending')throw new Error('CLASS_JOIN_DECIDED');
       if(decision==='approved'){
@@ -152,12 +162,16 @@ export class ClassroomQA {
     });
   }
   async createClass(ownerId:string,name:string){
-    const id=randomUUID(),joinCode=randomUUID();await this.db.$executeRaw`INSERT INTO qa_classrooms (id,owner_id,name,join_code) VALUES (${id},${ownerId},${name},${joinCode})`;return id;
+    return this.db.$transaction(async tx=>{
+      await this.current(tx,ownerId);
+      const id=randomUUID(),joinCode=randomUUID();await tx.$executeRaw`INSERT INTO qa_classrooms (id,owner_id,name,join_code) VALUES (${id},${ownerId},${name},${joinCode})`;return id;
+    });
   }
   async changeJoinCode(ownerId:string,classId:string,expectedCode:string|null,enable:boolean){
     return this.db.$transaction(async tx=>{
       const [classroom]=await tx.$queryRaw<{join_code:string|null}[]>`SELECT join_code FROM qa_classrooms WHERE id=${classId} AND owner_id=${ownerId} FOR UPDATE`;
       if(!classroom)throw new Error('CLASS_ACCESS_DENIED');
+      await this.current(tx,ownerId);
       if(classroom.join_code!==expectedCode)throw new Error('CLASS_JOIN_CODE_CHANGED');
       const joinCode=enable?randomUUID():null;
       await tx.$executeRaw`UPDATE qa_classrooms SET join_code=${joinCode} WHERE id=${classId}`;
@@ -169,6 +183,7 @@ export class ClassroomQA {
     await this.db.$transaction(async tx=>{
       const [c]=await tx.$queryRaw<{id:string}[]>`SELECT id FROM qa_classrooms WHERE id=${classId} AND owner_id=${ownerId} FOR UPDATE`;
       if(!c)throw new Error('CLASS_ACCESS_DENIED');
+      await this.current(tx,ownerId);
       await tx.$executeRaw`INSERT INTO qa_class_members (classroom_id,user_id) VALUES(${classId},${studentId})
         ON CONFLICT (classroom_id,user_id) DO UPDATE SET active=true`;
     });
@@ -177,6 +192,7 @@ export class ClassroomQA {
     return this.db.$transaction(async tx=>{
       const [classroom]=await tx.$queryRaw<{id:string}[]>`SELECT id FROM qa_classrooms WHERE id=${classId} AND owner_id=${ownerId} FOR UPDATE`;
       if(!classroom)throw new Error('CLASS_ACCESS_DENIED');
+      await this.current(tx,ownerId);
       const [member]=await tx.$queryRaw<{active:boolean;approval_id:string|null}[]>`SELECT m.active,
         (SELECT j.id FROM qa_class_join_requests j WHERE j.classroom_id=m.classroom_id AND j.user_id=m.user_id AND j.status='approved' ORDER BY j.decided_at DESC,j.id DESC LIMIT 1) AS approval_id
         FROM qa_class_members m WHERE m.classroom_id=${classId} AND m.user_id=${studentId}`;
@@ -191,6 +207,7 @@ export class ClassroomQA {
       const [classroom]=await tx.$queryRaw<{id:string}[]>`SELECT c.id FROM qa_classrooms c WHERE c.id=${classId}
         AND EXISTS(SELECT 1 FROM qa_class_members m WHERE m.classroom_id=c.id AND m.user_id=${studentId}) FOR UPDATE OF c`;
       if(!classroom)throw new Error('CLASS_ACCESS_DENIED');
+      await this.current(tx,studentId);
       const [member]=await tx.$queryRaw<{active:boolean;approval_id:string|null}[]>`SELECT m.active,
         (SELECT j.id FROM qa_class_join_requests j WHERE j.classroom_id=m.classroom_id AND j.user_id=m.user_id AND j.status='approved' ORDER BY j.decided_at DESC,j.id DESC LIMIT 1) AS approval_id
         FROM qa_class_members m WHERE m.classroom_id=${classId} AND m.user_id=${studentId}`;
@@ -218,10 +235,11 @@ export class ClassroomQA {
       };
       // A retry must return the original sealed paper/roster even if the source
       // has since been edited or students subsequently joined/left the class.
-      if(await confirmPrior())return id;
+      if(await confirmPrior()){await this.current(tx,ownerId);return id;}
       if(recoverOnly)throw new Error('ASSIGNMENT_CONFIRMATION_REQUIRED');
       const rows=await tx.$queryRaw<{id:string;title:string;durationMinutes:number;totalQuestions:number;authorId:string;isPublic:boolean;createdAt:Date;questionsJson:string;settingsJson:string}[]>`SELECT id,title,"durationMinutes","totalQuestions","authorId","isPublic","createdAt","questionsJson","settingsJson" FROM exams WHERE id=${examId} AND "authorId"=${ownerId} FOR SHARE`;
       const paper=rows[0];if(!paper)throw new Error('EXAM_ACCESS_DENIED');
+      await this.current(tx,ownerId);
       if(confirmation){
         let current:string;try{current=rowEditRevision(paper);}catch{throw new Error('INVALID_EXAM');}
         if(current!==confirmation.sourceRevision)throw new Error('ASSIGNMENT_SOURCE_CHANGED');
@@ -259,6 +277,7 @@ export class ClassroomQA {
       const [assignment]=await tx.$queryRaw<{id:string}[]>`SELECT a.id FROM qa_assignments a JOIN qa_classrooms c ON c.id=a.classroom_id
         WHERE a.id=${assignmentId} AND c.owner_id=${ownerId} FOR UPDATE OF a`;
       if(!assignment)throw new Error('CLASS_ACCESS_DENIED');
+      await this.current(tx,ownerId);
       await tx.$executeRaw`INSERT INTO qa_assignment_cancellations (assignment_id,actor_id)
         VALUES (${assignmentId},${ownerId}) ON CONFLICT (assignment_id) DO NOTHING`;
     });
@@ -269,6 +288,7 @@ export class ClassroomQA {
       const [assignment]=await tx.$queryRaw<{id:string}[]>`SELECT a.id FROM qa_assignments a JOIN qa_classrooms c ON c.id=a.classroom_id
         WHERE a.id=${assignmentId} AND c.owner_id=${ownerId} FOR UPDATE OF a`;
       if(!assignment)throw new Error('CLASS_ACCESS_DENIED');
+      await this.current(tx,ownerId);
       const [member]=await tx.$queryRaw<{user_id:string}[]>`SELECT user_id FROM qa_assignment_roster WHERE assignment_id=${assignmentId} AND user_id=${studentId}`;
       if(!member)throw new Error('ASSIGNMENT_ACCESS_DENIED');
       const [existing]=await tx.$queryRaw<{revoked_at:Date}[]>`SELECT revoked_at FROM qa_assignment_revocations WHERE assignment_id=${assignmentId} AND user_id=${studentId}`;
@@ -288,6 +308,7 @@ export class ClassroomQA {
       const [assignment]=await tx.$queryRaw<Assignment[]>`SELECT a.* FROM qa_assignments a JOIN qa_classrooms c ON c.id=a.classroom_id
         WHERE a.id=${assignmentId} AND c.owner_id=${ownerId} FOR UPDATE OF a`;
       if(!assignment)throw new Error('CLASS_ACCESS_DENIED');
+      await this.current(tx,ownerId);
       const [member]=await tx.$queryRaw<{user_id:string}[]>`SELECT user_id FROM qa_assignment_roster WHERE assignment_id=${assignmentId} AND user_id=${studentId}`;
       if(!member)throw new Error('ASSIGNMENT_ACCESS_DENIED');
       const [revoked]=await tx.$queryRaw<{revoked_at:Date}[]>`SELECT revoked_at FROM qa_assignment_revocations WHERE assignment_id=${assignmentId} AND user_id=${studentId}`;
@@ -312,6 +333,7 @@ export class ClassroomQA {
       const [assignment]=await tx.$queryRaw<Assignment[]>`SELECT a.* FROM qa_assignments a JOIN qa_classrooms c ON c.id=a.classroom_id
         WHERE a.id=${assignmentId} AND c.owner_id=${ownerId} FOR UPDATE OF a`;
       if(!assignment)throw new Error('CLASS_ACCESS_DENIED');
+      await this.current(tx,ownerId);
       const [attempt]=await tx.$queryRaw<Attempt[]>`SELECT * FROM qa_assignment_attempts WHERE id=${attemptId} AND assignment_id=${assignmentId} FOR UPDATE`;
       if(!attempt)throw new Error('ASSIGNMENT_ACCESS_DENIED');
       const [revoked]=await tx.$queryRaw<{revoked_at:Date}[]>`SELECT revoked_at FROM qa_assignment_revocations WHERE assignment_id=${assignmentId} AND user_id=${attempt.user_id}`;
@@ -335,6 +357,7 @@ export class ClassroomQA {
       const [assignment]=await tx.$queryRaw<Assignment[]>`SELECT a.* FROM qa_assignments a JOIN qa_assignment_roster r ON a.id=r.assignment_id
         WHERE a.id=${assignmentId} AND r.user_id=${studentId} FOR SHARE OF a`;
       if(!assignment)throw new Error('ASSIGNMENT_ACCESS_DENIED');
+      await this.current(tx,studentId);
       const [cancelled]=await tx.$queryRaw<{assignment_id:string}[]>`SELECT assignment_id FROM qa_assignment_cancellations WHERE assignment_id=${assignmentId}`;
       if(cancelled)throw new Error('ASSIGNMENT_CANCELLED');
       const [revoked]=await tx.$queryRaw<{revoked_at:Date}[]>`SELECT revoked_at FROM qa_assignment_revocations WHERE assignment_id=${assignmentId} AND user_id=${studentId}`;
@@ -363,6 +386,7 @@ export class ClassroomQA {
       const [assignment]=await tx.$queryRaw<Assignment[]>`SELECT * FROM qa_assignments WHERE id=${reference.assignment_id} FOR SHARE`;
       const [attempt]=await tx.$queryRaw<Attempt[]>`SELECT * FROM qa_assignment_attempts WHERE id=${attemptId} AND user_id=${studentId} FOR UPDATE`;
       if(!attempt)throw new Error('ASSIGNMENT_ACCESS_DENIED');
+      await this.current(tx,studentId);
       const visible=(score:number|null,totalScore:number|null,alreadySubmitted:boolean)=>({...(assignment.result_policy==='hidden'?{score:null,totalScore:null}:{score,totalScore}),alreadySubmitted});
       if(attempt.submitted_at)return visible(attempt.score,attempt.total_score,true);
       const [cancelled]=await tx.$queryRaw<{assignment_id:string}[]>`SELECT assignment_id FROM qa_assignment_cancellations WHERE assignment_id=${assignment.id}`;

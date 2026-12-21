@@ -1,3 +1,4 @@
+import {requireLockedCredential,type SessionIdentity} from './sessionAuthority';
 import { createHash, randomBytes } from 'node:crypto';
 import type { Prisma } from '@prisma/client';
 import { authService, resolveEffectiveRole } from './authService';
@@ -46,16 +47,19 @@ export async function getRecoveryStatus(userId: string) {
   return record?.created_at.toISOString() ?? null;
 }
 
-export async function issueRecoveryCode(userId: string, currentPassword: string) {
+export async function issueRecoveryCode(userId: string, currentPassword: string,session?:SessionIdentity) {
   if (!isDatabaseConfigured) throw new Error('Recovery database unavailable');
   const user = await prisma.user.findUnique({ where: { id: userId }, select: { passwordHash: true } });
-  if (!user || !(await authService.comparePassword(currentPassword, user.passwordHash))) return null;
+  if(!user)return null;
+  requireLockedCredential(session,{id:userId,passwordHash:user.passwordHash});
+  if(!(await authService.comparePassword(currentPassword,user.passwordHash)))return null;
 
   const code = randomBytes(16).toString('hex');
   const saved = await prisma.$transaction(async (tx) => {
     const [locked] = await tx.$queryRaw<Array<{ passwordHash: string }>>`
       SELECT "passwordHash" FROM public.users WHERE id = ${userId} FOR UPDATE
     `;
+    requireLockedCredential(session,locked?{id:userId,passwordHash:locked.passwordHash}:undefined);
     if (locked?.passwordHash !== user.passwordHash) return false;
     await storeCode(tx, userId, code, null);
     return true;
@@ -66,15 +70,16 @@ export async function issueRecoveryCode(userId: string, currentPassword: string)
 
 type RecoveryPrincipal = { id: string; phone: string; role: string; passwordHash: string };
 
-export async function issueOwnerRecoveryCode(ownerId: string, targetId: string, currentPassword: string) {
+export async function issueOwnerRecoveryCode(ownerId: string, targetId: string, currentPassword: string,session?:SessionIdentity) {
   if (!isDatabaseConfigured) throw new Error('Recovery database unavailable');
   if (ownerId === targetId) return null;
   const owner = await prisma.user.findUnique({
     where: { id: ownerId },
     select: { id: true, phone: true, role: true, passwordHash: true },
   });
-  if (!owner || resolveEffectiveRole(owner.phone, owner.role) !== 'OWNER' ||
-      !(await authService.comparePassword(currentPassword, owner.passwordHash))) return null;
+  if (!owner || resolveEffectiveRole(owner.phone, owner.role) !== 'OWNER') return null;
+  requireLockedCredential(session,owner);
+  if(!(await authService.comparePassword(currentPassword,owner.passwordHash)))return null;
 
   const code = randomBytes(16).toString('hex');
   const expiresAt = new Date(Date.now() + OWNER_CODE_LIFETIME_MS);
@@ -85,6 +90,7 @@ export async function issueOwnerRecoveryCode(ownerId: string, targetId: string, 
     `;
     const lockedOwner = users.find(user => user.id === ownerId);
     const target = users.find(user => user.id === targetId);
+    requireLockedCredential(session,lockedOwner);
     if (!lockedOwner || resolveEffectiveRole(lockedOwner.phone, lockedOwner.role) !== 'OWNER' ||
         lockedOwner.passwordHash !== owner.passwordHash ||
         !target || resolveEffectiveRole(target.phone, target.role) === 'OWNER') return false;

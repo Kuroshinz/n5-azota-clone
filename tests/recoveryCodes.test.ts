@@ -1,3 +1,4 @@
+import {rememberCredential} from '@/server/sessionAuthority';
 import { NextRequest } from 'next/server';
 import { POST } from '../src/app/api/auth/forgot-password/route';
 import { POST as ownerIssue } from '../src/app/api/admin/recovery-code/route';
@@ -17,7 +18,7 @@ const fake = vi.hoisted(() => ({
 }));
 
 vi.mock('../src/server/authService', () => ({
-  getAuthUser: () => ({ userId: 'owner-id', role: fake.jwtRole }),
+  getAuthUser: () => rememberCredential({ userId: 'owner-id', role: fake.jwtRole },'old-hash'),
   isOwner: (user: { role: string }) => user.role === 'OWNER',
   resolveEffectiveRole: (_phone: string, role: string) => role,
   authService: {

@@ -66,7 +66,7 @@ async function run(req:NextRequest,action:(service:ClassroomQA,actorId:string)=>
   try{
     const actor=await getAuthUser(req,{rejectInvalid:true});
     if(!actor)return reply({success:false,error:'Vui lòng đăng nhập.'},401);
-    service=new ClassroomQA();
+    service=new ClassroomQA(actor);
     return await action(service,actor.userId);
   }catch(error){return failure(error);}
   finally{await service?.close().catch(()=>undefined);}

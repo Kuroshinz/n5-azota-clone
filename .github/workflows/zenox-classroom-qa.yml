@@ -85,4 +85,5 @@ jobs:
             sleep 1
           done
           curl -fsS --noproxy '*' "http://127.0.0.1:$QA_PORT/login" >/dev/null
+          timeout 120s node scripts/qa-classroom-credential.cjs
           timeout 120s node scripts/qa-classroom-ui.cjs

@@ -11,7 +11,7 @@ const db = vi.hoisted(() => ({
   exam: { findMany: vi.fn() },
 }));
 vi.mock('@/server/prisma', () => ({ get isDatabaseConfigured() { return db.configured; }, prisma: db }));
-const account = { id: 'qa-account', role: 'USER', phone: '0955500091', fullName: 'Current Name' };
+const account = { id: 'qa-account', role: 'USER', phone: '0955500091', fullName: 'Current Name',passwordHash:'fake' };
 const token = authService.createToken({userId:account.id, role:'ADMIN', fullName:'Old Name', phone:'0999999999'});
 const request = (body?: object, jwt = token) => new NextRequest('http://localhost/api/test', {
   headers: jwt ? { authorization: 'Bearer ' + jwt } : {},

@@ -1,3 +1,4 @@
+import {requireLockedCredential,type SessionIdentity} from './sessionAuthority';
 import { Prisma } from '@prisma/client';
 import { isAdminOrOwner, isOwner } from './authService';
 import { prisma } from './prisma';
@@ -12,22 +13,23 @@ export class AccountDeletionConflict extends Error {
   }
 }
 
-type Account = AccountRevisionRow;
+type Account = AccountRevisionRow&{passwordHash:string|null};
 
 // Lock the acting account and every target in a stable order. FK inserts
 // take a conflicting key-share lock on users, so counts after locking are
 // authoritative even when a submission or exam was created concurrently.
-export async function deleteUnusedAccounts(actorId: string, ids: string[], expected?:AccountRevision[]): Promise<number> {
+export async function deleteUnusedAccounts(actorId: string, ids: string[], expected?:AccountRevision[],session?:SessionIdentity): Promise<number> {
   const targets = [...new Set(ids)].sort();
   const lockIds = [...new Set([actorId, ...targets])].sort();
   return prisma.$transaction(async tx => {
     const rows = await tx.$queryRaw<Account[]>(
-      Prisma.sql`SELECT id, role, phone, "fullName", email, "createdAt", "updatedAt" FROM users WHERE id IN (${Prisma.join(lockIds)}) ORDER BY id FOR UPDATE`
+      Prisma.sql`SELECT id, role, phone, CASE WHEN id=${actorId} THEN "passwordHash" ELSE NULL END AS "passwordHash", "fullName", email, "createdAt", "updatedAt" FROM users WHERE id IN (${Prisma.join(lockIds)}) ORDER BY id FOR UPDATE`
     );
     const actor = rows.find(row => row.id === actorId);
     if (!actor || !isAdminOrOwner(actor)) {
       throw new AccountDeletionConflict(403, 'USER_DELETE_FORBIDDEN', 'Bạn không có quyền xóa tài khoản.');
     }
+    requireLockedCredential(session,actor);
     const selected = targets.map(id => rows.find(row => row.id === id));
     if (selected.some(row => !row)) {
       throw new AccountDeletionConflict(expected?409:404, expected?'USER_EDIT_CONFLICT':'USER_NOT_FOUND', 'Có tài khoản không còn tồn tại. Tải lại danh sách; chưa xóa tài khoản nào.');

@@ -58,7 +58,7 @@ jobs:
           printf '%s\n' 'CREATE ROLE anon NOLOGIN; CREATE ROLE authenticated NOLOGIN;' | npx prisma db execute --url "$DATABASE_URL" --stdin
           npx prisma db execute --url "$DATABASE_URL" --file prisma/recovery-codes.sql
           npx prisma db execute --url "$DATABASE_URL" --file prisma/owner-recovery-codes.sql
-          npx vitest run tests/examAuthorityPostgres.test.ts tests/adminAccountCreationPostgres.test.ts tests/adminSubmissionDeletionPostgres.test.ts tests/accountDeletionPostgres.test.ts tests/examDeletionPostgres.test.ts tests/examVersionPostgres.test.ts tests/passwordSessionPostgres.test.ts --reporter=verbose
+          npx vitest run tests/examAuthorityPostgres.test.ts tests/adminAccountCreationPostgres.test.ts tests/adminSubmissionDeletionPostgres.test.ts tests/accountDeletionPostgres.test.ts tests/examDeletionPostgres.test.ts tests/examVersionPostgres.test.ts tests/passwordSessionPostgres.test.ts tests/sessionMutationPostgres.test.ts tests/sessionProfileRecoveryPostgres.test.ts --reporter=verbose
       - name: Install isolated Chromium test tooling
         shell: bash
         run: |
@@ -85,7 +85,7 @@ jobs:
             sleep 1
           done
           curl -fsS --noproxy '*' "http://127.0.0.1:$QA_PORT/login" >/dev/null
-          for test in qa-admin-exam-authority qa-admin-account-create qa-admin-submission-delete qa-admin-account-mutation qa-account-delete-revision qa-admin-visibility qa-admin-delete-revision qa-delete-revision qa-clone-draft qa-admin-metadata-guard qa-result-practice qa-score-integrity qa-legacy-write-revision qa-settings-patch qa-attempt-storage qa-attempt-recovery qa-semantic-answers qa-exam-attempt-identity qa-proctoring-lifecycle qa-draft-protection qa-exam-clock qa-exam-schedule qa-submission-payload qa-submission-access qa-exam-version qa-proctoring-safety qa-submission-reads qa-exam-reads qa-result-publication qa-submission-corruption qa-admin-analytics-integrity qa-admin-csv-safety; do
+          for test in qa-profile-recovery qa-session-mutation qa-admin-exam-authority qa-admin-account-create qa-admin-submission-delete qa-admin-account-mutation qa-account-delete-revision qa-admin-visibility qa-admin-delete-revision qa-delete-revision qa-clone-draft qa-admin-metadata-guard qa-result-practice qa-score-integrity qa-legacy-write-revision qa-settings-patch qa-attempt-storage qa-attempt-recovery qa-semantic-answers qa-exam-attempt-identity qa-proctoring-lifecycle qa-draft-protection qa-exam-clock qa-exam-schedule qa-submission-payload qa-submission-access qa-exam-version qa-proctoring-safety qa-submission-reads qa-exam-reads qa-result-publication qa-submission-corruption qa-admin-analytics-integrity qa-admin-csv-safety; do
             echo "::group::$test"
             timeout 75s node "scripts/$test.cjs"
             echo '::endgroup::'

@@ -1,3 +1,6 @@
+import {lockSessionActor,type SessionIdentity} from './sessionAuthority';
+import {isAdminOrOwner} from './authService';
+import {InvalidAuthSession} from './authErrors';
 import {requireExamAuthority,type ExamMutationAuthority} from './examAuthority';
 import { readStoredAnswers, answersFitQuestions, InvalidAnswersForExam } from './submissionPayload';
 import { normalizeProctoringReport, readProctoringReport } from './proctoringPayload';
@@ -285,15 +288,15 @@ export class ExamService {
     return isDatabaseConfigured || deleted;
   }
 
-  public async submitExam(params: SubmitExamParams, { durable = false, receivedAt = Date.now(), access }: {durable?:boolean;receivedAt?:number;access?:{manager:boolean;ticket?:unknown}} = {}): Promise<Submission & {alreadySubmitted?:true}> {
+  public async submitExam(params: SubmitExamParams, { durable = false, receivedAt = Date.now(), access }: {durable?:boolean;receivedAt?:number;access?:{manager:boolean;ticket?:unknown;session?:SessionIdentity}} = {}): Promise<Submission & {alreadySubmitted?:true}> {
     if (durable && !isDatabaseConfigured && process.env.NODE_ENV === 'production') {
       throw new Error('PostgreSQL is required to submit an exam');
     }
     const submissionId = params.attemptId
       ? submissionIdForAttempt(params.examId,params.userId??null,params.attemptId)
       : `sub-${randomUUID()}`;
-    const checkAccess=(exam:Pick<Exam,'id'|'authorId'|'isPublic'|'settings'>)=>{
-      if(!access||access.manager||(params.userId&&params.userId===exam.authorId))return;
+    const checkAccess=(exam:Pick<Exam,'id'|'authorId'|'isPublic'|'settings'>,manager=access?.manager)=>{
+      if(!access||manager||(params.userId&&params.userId===exam.authorId))return;
       if(exam.isPublic===false||!permitsStoredPin(exam.id,exam.settings,access.ticket,receivedAt))throw new ExamAccessChanged();
     };
     const grade = (exam: Pick<Exam,'id'|'questions'|'settings'>): Submission => {
@@ -326,7 +329,12 @@ export class ExamService {
       const row = await tx.exam.findUnique({where:{id:params.examId}});
       if (!row) throw new Error('Exam not found');
       const settings=JSON.parse(row.settingsJson||'{}');
-      checkAccess({...row,settings});
+      let manager=access?.manager;
+      if(access?.session){
+        if(params.userId!==access.session.userId)throw new InvalidAuthSession();
+        manager=isAdminOrOwner(await lockSessionActor(tx,access.session));
+      }
+      checkAccess({...row,settings},manager);
       // Keep authorized retry idempotent even if a previous response was lost.
       const include = {user:{select:{id:true,fullName:true,phone:true,email:true}}} as const;
       const prior = params.attemptId ? await tx.submission.findUnique({where:{id:submissionId},include}) : null;

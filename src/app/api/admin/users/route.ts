@@ -19,6 +19,7 @@ function accountMutationFailure(error:unknown){
 }
 
 function accountDeleteFailure(error: unknown) {
+  const authFailure=authErrorResponse(error);if(authFailure)return authFailure;
   if (error instanceof AccountDeletionConflict) {
     return NextResponse.json({success:false,code:error.code,error:error.message},{status:error.status});
   }
@@ -132,7 +133,7 @@ export async function PATCH(req: NextRequest) {
 
     if(isDatabaseConfigured){
       try{
-        const result=await mutateAccounts(auth!.userId,[userId],{role:newRole},singleAccountRevision(userId,body.editRevision),{roleOnly:true});
+        const result=await mutateAccounts(auth!.userId,[userId],{role:newRole},singleAccountRevision(userId,body.editRevision),{roleOnly:true,session:auth!});
         return NextResponse.json({success:true,user:result.user});
       }catch(error){return accountMutationFailure(error);}
     }
@@ -208,7 +209,7 @@ export async function DELETE(req: NextRequest) {
     const revision=req.headers.get('x-account-edit-revision');
     if(revision!==null&&!validAccountRevision(revision))return NextResponse.json({success:false,error:'Phiên bản tài khoản không hợp lệ.'},{status:400});
     try {
-      const count = await deleteUnusedAccounts(auth!.userId, [userId],revision===null?undefined:[{id:userId,revision}]);
+      const count = await deleteUnusedAccounts(auth!.userId, [userId],revision===null?undefined:[{id:userId,revision}],auth!);
       return NextResponse.json({ success: true, count, message: 'Đã xóa người dùng thành công' });
     } catch (error) {
       return accountDeleteFailure(error);
@@ -248,7 +249,7 @@ export async function POST(req: NextRequest) {
         }, { status: 400 });
       }
       if(isDatabaseConfigured){
-        try{await mutateAccounts(auth!.userId,[targetUserId],{newPassword},singleAccountRevision(targetUserId,body.editRevision),{ownerOnly:true});}
+        try{await mutateAccounts(auth!.userId,[targetUserId],{newPassword},singleAccountRevision(targetUserId,body.editRevision),{ownerOnly:true,session:auth!});}
         catch(error){return accountMutationFailure(error);}
       }else{
         const target=await authService.getUserById(targetUserId);
@@ -273,7 +274,7 @@ export async function POST(req: NextRequest) {
       const revisions=body.editRevisions===undefined?undefined:parseAccountRevisions(body.editRevisions,userIds);
       if(revisions===null)return NextResponse.json({success:false,error:'Phiên bản danh sách tài khoản không hợp lệ.'},{status:400});
       try {
-        const count = await deleteUnusedAccounts(auth!.userId, userIds,revisions);
+        const count = await deleteUnusedAccounts(auth!.userId, userIds,revisions,auth!);
         return NextResponse.json({ success: true, count, message: `Đã xóa thành công ${count} người dùng` });
       } catch (error) {
         return accountDeleteFailure(error);
@@ -288,7 +289,7 @@ export async function POST(req: NextRequest) {
         const revisions=body.editRevisions===undefined?undefined:parseAccountRevisions(body.editRevisions,userIds);
         if(revisions===null)return NextResponse.json({success:false,error:'Phiên bản danh sách không hợp lệ.'},{status:400});
         try{
-          const result=await mutateAccounts(auth!.userId,userIds,{role:newRole},revisions,{ownerOnly:true,bulk:true});
+          const result=await mutateAccounts(auth!.userId,userIds,{role:newRole},revisions,{ownerOnly:true,bulk:true,session:auth!});
           return NextResponse.json({success:true,count:result.count,message:`Đã cập nhật vai trò cho ${result.count} người dùng`});
         }catch(error){return accountMutationFailure(error);}
       }
@@ -330,7 +331,7 @@ export async function POST(req: NextRequest) {
 
     if(isDatabaseConfigured){
       try{
-        const newUser=await createManagedAccount(auth!.userId,{fullName,phone,email,password,role:role||'USER'});
+        const newUser=await createManagedAccount(auth!.userId,{fullName,phone,email,password,role:role||'USER'},auth!);
         return NextResponse.json({success:true,user:newUser});
       }catch(error){return accountMutationFailure(error);}
     }
@@ -372,7 +373,7 @@ export async function PUT(req: NextRequest) {
     try{
       changes=validateAccountChanges(body);
       if(isDatabaseConfigured){
-        const result=await mutateAccounts(auth!.userId,[userId],changes,singleAccountRevision(userId,body.editRevision));
+        const result=await mutateAccounts(auth!.userId,[userId],changes,singleAccountRevision(userId,body.editRevision),{session:auth!});
         return NextResponse.json({success:true,message:'Cập nhật tài khoản thành công',user:result.user});
       }
     }catch(error){return accountMutationFailure(error);}

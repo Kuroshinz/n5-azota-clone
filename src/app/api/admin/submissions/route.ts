@@ -164,9 +164,10 @@ export async function DELETE(req: NextRequest) {
       const revision=req.headers.get('x-submission-edit-revision');
       if(revision===null)throw submissionChanged();
       if(!validSubmissionRevision(revision))return NextResponse.json({success:false,error:'Phiên bản bài nộp không hợp lệ.'},{status:400});
-      await deleteConfirmedSubmission(auth!.userId,submissionId,revision);
+      await deleteConfirmedSubmission(auth!.userId,submissionId,revision,auth!);
       return NextResponse.json({ success: true, message: 'Đã xóa bài nộp thành công' });
     } catch(error) {
+      const authFailure=authErrorResponse(error);if(authFailure)return authFailure;
       if(error instanceof SubmissionDeletionConflict)return NextResponse.json({success:false,code:error.code,error:error.message},{status:error.status,headers:{'Cache-Control':'no-store'}});
       return unavailable();
     }

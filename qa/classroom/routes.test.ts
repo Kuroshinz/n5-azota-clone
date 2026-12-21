@@ -33,6 +33,47 @@ describe.skipIf(!enabled)('Classroom API permissions (disposable localhost only)
     expect(requestId).toBeTruthy();
     return post(teacher.token,{action:'approve_join',requestId});
   };
+  it('refuses classroom creation and grading when authenticated credentials change before commit',async()=>{
+    const [teacher,student]=await Promise.all([account(),account()]);
+    const race=async(actorId:string,action:()=>Promise<Response>)=>{
+      let ready!:()=>void,release!:()=>void;
+      const locked=new Promise<void>(r=>{ready=r}),hold=new Promise<void>(r=>{release=r});
+      const writer=db.$transaction(async tx=>{
+        await tx.user.update({where:{id:actorId},data:{passwordHash:await authService.hashPassword('LocalReset-12345')}});
+        ready();await hold;
+      },{timeout:15000});
+      await locked;const pending=action();
+      try{
+        let blocked=false;
+        for(let i=0;i<50;i++){
+          const [row]=await db.$queryRaw<{n:number}[]>`SELECT count(*)::int AS n FROM pg_stat_activity WHERE datname=current_database() AND wait_event_type='Lock' AND query LIKE '%users%FOR %'`;
+          if(row.n){blocked=true;break;}await new Promise(r=>setTimeout(r,80));
+        }
+        expect(blocked).toBe(true);
+      }finally{release();}
+      await writer;const response=await pending;
+      expect(response.status).toBe(401);expect((await response.json()).code).toBe('AUTH_SESSION_INVALID');
+    };
+    await race(teacher.user.id,()=>post(teacher.token,{action:'create_class',name:'QA revoked create'}));
+    expect(await db.$queryRaw`SELECT id FROM qa_classrooms WHERE owner_id=${teacher.user.id}`).toEqual([]);
+    const fresh=await authService.loginUser(teacher.user.phone,'LocalReset-12345');
+    const {id:classId}=await (await post(fresh.token,{action:'create_class',name:'QA current create'})).json();
+    expect((await enroll(fresh,student,classId)).status).toBe(200);
+    const question={id:1,type:'multiple_choice',rawText:'QA',content:'QA?',score:10,options:[{key:'A',content:'A'},{key:'B',content:'B'}],correctAnswer:'A'};
+    const exam=await db.exam.create({data:{id:crypto.randomUUID(),title:'QA credentials',authorId:teacher.user.id,questionsJson:JSON.stringify([question]),totalQuestions:1,durationMinutes:20}});
+    const assignment=await post(fresh.token,{action:'assign',classId,examId:exam.id,opensAt:new Date(Date.now()-1000).toISOString(),closesAt:new Date(Date.now()+600000).toISOString()});
+    expect(assignment.status).toBe(200);const {id:assignmentId}=await assignment.json();
+    const started=await post(student.token,{action:'start',assignmentId});expect(started.status).toBe(200);
+    const {attempt}=await started.json();
+    const submit={action:'submit',attemptId:attempt.id,answers:{1:'A'}};
+    await race(student.user.id,()=>post(student.token,submit));
+    const [stored]=await db.$queryRaw<{submitted_at:Date|null}[]>`SELECT submitted_at FROM qa_assignment_attempts WHERE id=${attempt.id}`;
+    expect(stored.submitted_at).toBeNull();
+    const login=await authService.loginUser(student.user.phone,'LocalReset-12345');
+    const saved=await post(login.token,submit);expect(saved.status).toBe(200);
+    expect((await saved.json()).alreadySubmitted).toBe(false);
+    expect((await (await post(login.token,submit)).json()).alreadySubmitted).toBe(true);
+  },20000);
   it('requires a verified account, scopes classroom ownership, does not accept actor IDs from request body',async()=>{
     expect((await GET(req())).status).toBe(401);
     const [teacher,student]=await Promise.all([account(),account()]);
