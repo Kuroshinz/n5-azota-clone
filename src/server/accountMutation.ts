@@ -1,3 +1,5 @@
+import {requireLockedCredential,type SessionIdentity} from './sessionAuthority';
+import {InvalidAuthSession} from './authErrors';
 import {Prisma} from '@prisma/client';
 import {prisma} from './prisma';
 import {authService,isAdminOrOwner,isOwner,isSovereignOwnerPhone,resolveEffectiveRole,SUPER_ADMIN_CONFIG} from './authService';
@@ -47,7 +49,7 @@ export function validateAccountChanges(input:Record<string,unknown>):AccountChan
 }
 const safeFields={id:true,fullName:true,phone:true,email:true,role:true,createdAt:true,updatedAt:true} as const;
 
-export async function mutateAccounts(actorId:string,ids:string[],changes:AccountChanges,expected?:AccountRevision[],options:{ownerOnly?:boolean;roleOnly?:boolean;bulk?:boolean}={}){
+export async function mutateAccounts(actorId:string,ids:string[],changes:AccountChanges,expected?:AccountRevision[],options:{ownerOnly?:boolean;roleOnly?:boolean;bulk?:boolean;session?:SessionIdentity}={}){
   const targets=[...new Set(ids)].sort();
   if(!targets.length||targets.length>500||!targets.every(validAccountId))throw invalid('Danh sách tài khoản không hợp lệ.');
   const lockIds=[...new Set([actorId,...targets])].sort();
@@ -57,9 +59,10 @@ export async function mutateAccounts(actorId:string,ids:string[],changes:Account
   const data:Prisma.UserUpdateManyMutationInput={...metadata,...(newPassword!==undefined?{passwordHash:await authService.hashPassword(newPassword)}:{})};
   try{
     return await prisma.$transaction(async tx=>{
-      const rows=await tx.$queryRaw<AccountRevisionRow[]>(Prisma.sql`SELECT id, role, phone, "fullName", email, "createdAt", "updatedAt" FROM users WHERE id IN (${Prisma.join(lockIds)}) ORDER BY id FOR UPDATE`);
+      const rows=await tx.$queryRaw<(AccountRevisionRow&{passwordHash:string|null})[]>(Prisma.sql`SELECT id, role, phone, CASE WHEN id=${actorId} THEN "passwordHash" ELSE NULL END AS "passwordHash", "fullName", email, "createdAt", "updatedAt" FROM users WHERE id IN (${Prisma.join(lockIds)}) ORDER BY id FOR UPDATE`);
       const actor=rows.find(row=>row.id===actorId);
       if(!actor||!isAdminOrOwner(actor)||(options.ownerOnly&&!isOwner(actor)))throw forbidden();
+      requireLockedCredential(options.session,actor);
       if(changes.role!==undefined&&!isOwner(actor)&&(!options.roleOnly||changes.role!=='USER'))throw forbidden();
       const selected=targets.map(id=>rows.find(row=>row.id===id));
       if(selected.some(row=>!row))throw expected?stale():new AccountMutationError(404,'USER_NOT_FOUND','Có tài khoản không còn tồn tại; chưa lưu thay đổi nào.');
@@ -77,7 +80,7 @@ export async function mutateAccounts(actorId:string,ids:string[],changes:Account
       return {count:1,user:{id:row.id,fullName:row.fullName,phone:row.phone,email:row.email,createdAt:row.createdAt,role:resolveEffectiveRole(row.phone,row.role),editRevision:accountEditRevision(row)}};
     },{isolationLevel:Prisma.TransactionIsolationLevel.ReadCommitted});
   }catch(error){
-    if(error instanceof AccountMutationError)throw error;
+    if(error instanceof AccountMutationError||error instanceof InvalidAuthSession)throw error;
     if((error as {code?:string})?.code==='P2002')throw new AccountMutationError(409,'USER_IDENTITY_CONFLICT','Email hoặc số điện thoại đã được sử dụng. Chưa lưu thay đổi nào.');
     throw new AccountMutationError(503,'USER_MUTATION_UNCONFIRMED','Chưa xác nhận được thay đổi tài khoản. Tải lại danh sách để kiểm tra.');
   }
@@ -86,7 +89,7 @@ export async function mutateAccounts(actorId:string,ids:string[],changes:Account
 
 // Account creation is an authority-bearing write too. Prepare validated data
 // and the password hash before locking; the current actor authorizes the insert.
-export async function createManagedAccount(actorId:string,input:Record<string,unknown>){
+export async function createManagedAccount(actorId:string,input:Record<string,unknown>,session?:SessionIdentity){
   const data=validateAccountChanges({fullName:input.fullName,phone:input.phone,email:input.email,role:input.role??'USER',newPassword:input.password});
   if(!data.fullName||!data.phone||!data.newPassword)throw invalid('Thiếu thông tin tài khoản.');
   if(data.email&&data.email===SUPER_ADMIN_CONFIG.email)throw invalid('Email này được bảo lưu.');
@@ -94,13 +97,14 @@ export async function createManagedAccount(actorId:string,input:Record<string,un
   const passwordHash=await authService.hashPassword(newPassword);
   try{
     return await prisma.$transaction(async tx=>{
-      const [actor]=await tx.$queryRaw<{id:string;role:string;phone:string}[]>(Prisma.sql`SELECT id, role, phone FROM users WHERE id=${actorId} FOR UPDATE`);
+      const [actor]=await tx.$queryRaw<{id:string;role:string;phone:string;passwordHash:string}[]>(Prisma.sql`SELECT id, role, phone, "passwordHash" FROM users WHERE id=${actorId} FOR UPDATE`);
       if(!actor||!isAdminOrOwner(actor)||(role==='ADMIN'&&!isOwner(actor)))throw forbidden();
+      requireLockedCredential(session,actor);
       const row=await tx.user.create({data:{fullName,phone,email:email??null,role:role??'USER',passwordHash},select:safeFields});
       return {id:row.id,fullName:row.fullName,phone:row.phone,email:row.email,createdAt:row.createdAt,role:resolveEffectiveRole(row.phone,row.role),editRevision:accountEditRevision(row)};
     },{isolationLevel:Prisma.TransactionIsolationLevel.ReadCommitted});
   }catch(error){
-    if(error instanceof AccountMutationError)throw error;
+    if(error instanceof AccountMutationError||error instanceof InvalidAuthSession)throw error;
     if((error as {code?:string})?.code==='P2002')throw new AccountMutationError(409,'USER_IDENTITY_CONFLICT','Email hoặc số điện thoại đã được sử dụng. Chưa tạo tài khoản.');
     throw new AccountMutationError(503,'USER_MUTATION_UNCONFIRMED','Chưa xác nhận được việc tạo tài khoản. Tải lại danh sách trước khi thử lại.');
   }

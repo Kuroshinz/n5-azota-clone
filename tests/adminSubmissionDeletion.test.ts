@@ -1,12 +1,13 @@
+import {rememberCredential} from '@/server/sessionAuthority';
 import {beforeEach,describe,expect,it,vi} from 'vitest';
 import {NextRequest} from 'next/server';
 import {DELETE,GET} from '@/app/api/admin/submissions/route';
 const fake=vi.hoisted(()=>({
-  auth:{userId:'admin',role:'ADMIN'},actor:{id:'admin',role:'ADMIN'},
+  auth:{userId:'admin',role:'ADMIN'},actor:{id:'admin',role:'ADMIN',passwordHash:'fake'},
   $transaction:vi.fn(),$queryRaw:vi.fn(),submission:{findUnique:vi.fn(),findMany:vi.fn(),delete:vi.fn()}
 }));
 vi.mock('@/server/prisma',()=>({isDatabaseConfigured:true,prisma:fake}));
-vi.mock('@/server/authService',()=>({getAuthUser:()=>fake.auth,isAdminOrOwner:(u:any)=>['OWNER','ADMIN'].includes(u?.role)}));
+vi.mock('@/server/authService',()=>({getAuthUser:()=>rememberCredential(fake.auth,'fake'),isAdminOrOwner:(u:any)=>['OWNER','ADMIN'].includes(u?.role)}));
 const original={id:'s',examId:'e',userId:'u',studentName:'QA',studentPhone:null,score:6,totalScore:10,answersJson:'{bad json',proctoringReportJson:'{}',submittedAt:new Date('2026-12-20T00:00:00Z'),exam:{title:'Paper'}};
 const request=(revision?:string)=>new NextRequest('http://localhost/api/admin/submissions?id=s',{method:'DELETE',headers:revision===undefined?{}:{'x-submission-edit-revision':revision}});
 const listing=()=>GET(new NextRequest('http://localhost/api/admin/submissions'));
@@ -15,7 +16,7 @@ beforeEach(()=>{
   vi.resetAllMocks();
   fake.$transaction.mockImplementation(async fn=>fn(fake));
   fake.$queryRaw.mockImplementation(async (sql)=>String(sql.strings).includes('FROM users')?[fake.actor]:[{id:'s'}]);
-  fake.actor={id:'admin',role:'ADMIN'};
+  fake.actor={id:'admin',role:'ADMIN',passwordHash:'fake'};
   fake.submission.findMany.mockResolvedValue([original]);
   fake.submission.findUnique.mockResolvedValue(original);
   fake.submission.delete.mockResolvedValue(original);
@@ -39,10 +40,10 @@ describe('admin submission deletion confirmation',()=>{
   }
   it('rechecks the current actor and locks before deleting only the selected row',async()=>{
     const revision=await getRevision();
-    fake.actor={id:'admin',role:'USER'};
+    fake.actor={id:'admin',role:'USER',passwordHash:'fake'};
     expect((await DELETE(request(revision))).status).toBe(403);
     expect(fake.submission.delete).not.toHaveBeenCalled();
-    fake.actor={id:'admin',role:'ADMIN'};
+    fake.actor={id:'admin',role:'ADMIN',passwordHash:'fake'};
     expect((await DELETE(request(revision))).status).toBe(200);
     expect(fake.submission.delete).toHaveBeenCalledTimes(1);
     expect(fake.submission.delete).toHaveBeenCalledWith({where:{id:'s'}});

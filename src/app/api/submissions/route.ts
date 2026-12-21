@@ -122,8 +122,19 @@ export async function POST(request: NextRequest) {
       studentPhone,
       answers,
       proctoringReport: body.proctoringReport,
-    }, { durable: true, receivedAt, access:{manager:Boolean(currentUser&&isAdminOrOwner(currentUser)),ticket:body.ticket} });
-    return NextResponse.json({ success: true, alreadySubmitted:submission.alreadySubmitted===true, submission: studentResult(submission, await examService.getExam(body.examId), currentUser) }, { headers: privateResultHeaders });
+    }, { durable: true, receivedAt, access:{manager:Boolean(currentUser&&isAdminOrOwner(currentUser)),ticket:body.ticket,session:currentUser??undefined} });
+    // The grade is durable now. A later read failure or credential revocation
+    // must not turn a committed grade into a misleading failed submission.
+    // Fresh authority determines what can be shown; uncertain identity/policy
+    // gets a hidden-score receipt, never stale manager access.
+    let receipt=studentResult(submission,null,null);
+    try {
+      const viewer=currentUser?await getAuthUser(request):null;
+      if(!currentUser||viewer?.userId===currentUser.userId){
+        receipt=studentResult(submission,await examService.getExam(body.examId),viewer);
+      }
+    } catch {}
+    return NextResponse.json({ success: true, alreadySubmitted:submission.alreadySubmitted===true, submission:receipt }, { headers: privateResultHeaders });
   } catch (error) {
     const authFailure = authErrorResponse(error);
     if (authFailure) return authFailure;

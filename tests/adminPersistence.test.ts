@@ -1,3 +1,4 @@
+import {rememberCredential} from '@/server/sessionAuthority';
 import { beforeEach, it, expect, vi } from 'vitest';
 import { NextRequest } from 'next/server';
 import * as exams from '../src/app/api/admin/exams/route';
@@ -10,7 +11,7 @@ const db = vi.hoisted(() => ({
   submission: { findMany: vi.fn(), findUnique: vi.fn(), delete: vi.fn(), count: vi.fn() }
 }));
 vi.mock('@/server/prisma', () => ({ get isDatabaseConfigured(){return db.enabled;}, prisma: db }));
-vi.mock('@/server/authService', () => ({ getAuthUser: () => ({userId:'owner',role:'OWNER'}), isAdminOrOwner: () => db.allowed }));
+vi.mock('@/server/authService', () => ({ getAuthUser: () => rememberCredential({userId:'owner',role:'OWNER'},'fake'), isAdminOrOwner: () => db.allowed }));
 const request = (params = '', body?: object) => new NextRequest('http://localhost/api/admin/test' + params,
   body ? {method:'POST',body:JSON.stringify(body)} : {});
 beforeEach(() => {
@@ -40,7 +41,7 @@ it('never reports a successful read or write after a database error', async () =
   }
 });
 it('limits bulk edits to visibility and reports actual affected rows', async () => {
-  db.$queryRaw.mockImplementation(async q=>String(q.strings).includes('FROM users')?[{id:'owner',role:'OWNER'}]:[{id:'1'},{id:'2'}]);
+  db.$queryRaw.mockImplementation(async q=>String(q.strings).includes('FROM users')?[{id:'owner',role:'OWNER',passwordHash:'fake'}]:[{id:'1'},{id:'2'}]);
   db.exam.findMany.mockResolvedValue([{id:'1'},{id:'2'}]);
   db.exam.updateMany.mockResolvedValue({count:1});
   const res = await exams.POST(request('',{action:'bulk_visibility',examIds:['1','2','2'],isPublic:false}));
@@ -49,7 +50,7 @@ it('limits bulk edits to visibility and reports actual affected rows', async () 
 });
 
 it('locks selected exams, then rejects single or bulk deletes if any submission exists', async () => {
-  db.$queryRaw.mockImplementation(async q=>String(q.strings).includes('FROM users')?[{id:'owner',role:'OWNER'}]:[{id:'1'},{id:'2'}]);
+  db.$queryRaw.mockImplementation(async q=>String(q.strings).includes('FROM users')?[{id:'owner',role:'OWNER',passwordHash:'fake'}]:[{id:'1'},{id:'2'}]);
   db.submission.count.mockResolvedValue(1);
   const replies = await Promise.all([
     exams.DELETE(request('?examId=1')),
@@ -61,7 +62,7 @@ it('locks selected exams, then rejects single or bulk deletes if any submission 
   expect(db.exam.deleteMany).not.toHaveBeenCalled();
 });
 it('deletes only locked empty exams and returns actual affected rows', async () => {
-  db.$queryRaw.mockImplementation(async q=>String(q.strings).includes('FROM users')?[{id:'owner',role:'OWNER'}]:[{id:'1'}]);
+  db.$queryRaw.mockImplementation(async q=>String(q.strings).includes('FROM users')?[{id:'owner',role:'OWNER',passwordHash:'fake'}]:[{id:'1'}]);
   db.submission.count.mockResolvedValue(0);
   db.exam.deleteMany.mockResolvedValue({count:1});
   const result = await exams.POST(request('',{action:'bulk_delete',examIds:['1','missing']}));

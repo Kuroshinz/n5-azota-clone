@@ -1,3 +1,4 @@
+import {rememberCredential} from '@/server/sessionAuthority';
 import {beforeEach,describe,expect,it,vi} from 'vitest';
 import {NextRequest} from 'next/server';
 import {POST,PATCH,DELETE,PUT} from '@/app/api/admin/exams/route';
@@ -10,11 +11,11 @@ const db=vi.hoisted(()=>({
   submission:{count:vi.fn()},user:{findUnique:vi.fn()}
 }));
 vi.mock('@/server/prisma',()=>({prisma:db,isDatabaseConfigured:true}));
-vi.mock('@/server/authService',()=>({getAuthUser:()=>({userId:'actor',role:'ADMIN'}),isAdminOrOwner:(u:any)=>['ADMIN','OWNER'].includes(u?.role)}));
+vi.mock('@/server/authService',()=>({getAuthUser:()=>rememberCredential({userId:'actor',role:'ADMIN'},'fake'),isAdminOrOwner:(u:any)=>['ADMIN','OWNER'].includes(u?.role)}));
 const questions:Exam['questions']=[{id:1,type:'multiple_choice',content:'QA?',rawText:'QA?',score:10,options:[{key:'A',content:'A'},{key:'B',content:'B'}],correctAnswer:'A'}];
 const row={id:'paper',title:'QA paper',authorId:'teacher',durationMinutes:20,totalQuestions:1,createdAt:new Date('2026-12-20T00:00:00Z'),isPublic:false,questionsJson:JSON.stringify(questions),settingsJson:'{}',author:null,_count:{submissions:0}};
 const revision=rowEditRevision(row);
-const auth={id:'actor',phone:'0900000001',role:'USER'};
+const auth={id:'actor',phone:'0900000001',role:'USER',passwordHash:'fake'};
 const req=(method:string,body?:object,suffix='')=>new NextRequest('http://localhost/api/admin/exams'+suffix,{method,headers:{'x-exam-edit-revision':revision},...(body?{body:JSON.stringify(body)}:{})});
 beforeEach(()=>{
  vi.resetAllMocks();

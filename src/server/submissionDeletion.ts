@@ -1,3 +1,4 @@
+import {requireLockedCredential,type SessionIdentity} from './sessionAuthority';
 import {createHmac,randomBytes} from 'node:crypto';
 import {Prisma,type Submission} from '@prisma/client';
 import {prisma} from './prisma';
@@ -20,13 +21,14 @@ export class SubmissionDeletionConflict extends Error {
 }
 export const submissionChanged=()=>new SubmissionDeletionConflict(409,'SUBMISSION_EDIT_CONFLICT','Bài nộp đã thay đổi hoặc chưa được xác nhận. Hãy tải lại và kiểm tra bảng điểm; chưa xóa bài nộp.');
 
-export async function deleteConfirmedSubmission(actorId:string,id:string,revision:string):Promise<void>{
+export async function deleteConfirmedSubmission(actorId:string,id:string,revision:string,session?:SessionIdentity):Promise<void>{
   if(!validSubmissionRevision(revision))throw submissionChanged();
   await prisma.$transaction(async tx=>{
-    const [actor]=await tx.$queryRaw<{id:string;role:string;phone:string}[]>(
-      Prisma.sql`SELECT id, role, phone FROM users WHERE id=${actorId} FOR UPDATE`
+    const [actor]=await tx.$queryRaw<{id:string;role:string;phone:string;passwordHash:string}[]>(
+      Prisma.sql`SELECT id, role, phone, "passwordHash" FROM users WHERE id=${actorId} FOR UPDATE`
     );
     if(!actor||!isAdminOrOwner(actor))throw new SubmissionDeletionConflict(403,'SUBMISSION_DELETE_FORBIDDEN','Bạn không có quyền xóa bài nộp.');
+    requireLockedCredential(session,actor);
     await tx.$queryRaw(Prisma.sql`SELECT id FROM submissions WHERE id=${id} FOR UPDATE`);
     const row=await tx.submission.findUnique({where:{id}});
     if(!row||submissionEditRevision(row)!==revision)throw submissionChanged();

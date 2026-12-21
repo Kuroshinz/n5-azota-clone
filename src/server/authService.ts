@@ -2,6 +2,7 @@ import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import { prisma, isDatabaseConfigured } from './prisma';
+import {rememberCredential} from './sessionAuthority';
 import { AuthPersistenceError, InvalidAuthSession, PasswordChangeConflict } from './authErrors';
 
 const JWT_SECRET = process.env.JWT_SECRET || (process.env.DATABASE_URL
@@ -873,8 +874,8 @@ export async function getAuthUser(req: any, options: { rejectInvalid?: boolean }
       throw new AuthPersistenceError();
     }
     if (!account || !matchesCredential(claims,account.passwordHash)) return invalid();
-    return { userId: account.id, phone: account.phone, fullName: account.fullName,
-      role: resolveEffectiveRole(account.phone, account.role) };
+    return rememberCredential({ userId: account.id, phone: account.phone, fullName: account.fullName,
+      role: resolveEffectiveRole(account.phone, account.role) },account.passwordHash);
   }
   if (process.env.NODE_ENV === 'production') throw new AuthPersistenceError();
   // Isolated development/test mode retains synthetic fixture tokens.
