@@ -15,6 +15,16 @@ import { NextRequest, NextResponse } from 'next/server';
 import { examService } from '@/server/examService';
 import { getAuthUser, isAdminOrOwner } from '@/server/authService';
 
+// Optional for older API integrations; the editor binds reads/writes to the
+// authenticated account that opened its draft, never to a local token.
+function editorIdentityConflict(request: NextRequest, actual: string | null) {
+  const expected=request.headers.get('x-zenox-expected-user');
+  if(expected===null || expected===actual)return null;
+  return NextResponse.json({success:false,code:'EXAM_EDITOR_IDENTITY_CHANGED',
+    error:'Phiên đăng nhập đã thay đổi. Hãy đăng nhập lại đúng tài khoản đã mở đề.'},
+    {status:409,headers:{'Cache-Control':'private, no-store'}});
+}
+
 export async function GET(
   request: NextRequest,
   { params }: { params: { id: string } }
@@ -26,6 +36,8 @@ export async function GET(
     }
     const identity=await getAuthUser(request);
     return await withExamRead(identity,async (tx,currentUser)=>{
+      const conflict=editorIdentityConflict(request,currentUser?.userId??null);
+      if(conflict)return conflict;
       const exam = await examService.getExam(id,tx);
       if (!exam) {
         return NextResponse.json({ success: false, error: 'Exam not found' }, { status: 404,headers:{'Cache-Control':'private, no-store'} });
@@ -69,6 +81,8 @@ export async function PUT(
   try {
     const { id } = params;
     const currentUser = await getAuthUser(request);
+    const conflict=editorIdentityConflict(request,currentUser?.userId??null);
+    if(conflict)return conflict;
     if (!currentUser) {
       return NextResponse.json({ success: false, error: 'Vui lòng đăng nhập' }, { status: 401 });
     }
