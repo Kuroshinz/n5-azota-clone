@@ -1,3 +1,4 @@
+import {editorIdentityConflict} from '@/server/examEditorIdentity';
 import {withExamRead} from '@/server/examReadSnapshot';
 import { calculateSubmissionScore, InvalidExamScore } from '@/server/submissionScore';
 import { normalizeProctoringReport } from '@/server/proctoringPayload';
@@ -20,17 +21,22 @@ export async function GET(request: NextRequest) {
 
     return await withExamRead(identity,async(tx,actor)=>{
       const currentUser=actor!;
+      const conflict=editorIdentityConflict(request,currentUser.userId);
+      if(conflict)return conflict;
       const { searchParams } = new URL(request.url);
       const examId = searchParams.get('examId') || undefined;
       const isMyHistory = searchParams.get('myHistory') === 'true';
+      const includePaper = searchParams.get('includePaper') === 'true';
+      if (includePaper && (!examId || isMyHistory)) return NextResponse.json({success:false,error:'Cần mã đề cho bảng điểm.'},{status:400,headers:privateResultHeaders});
 
       if (examId && !isMyHistory) {
         const exam = await examService.getExam(examId,tx);
         if (!exam) return NextResponse.json({ success: false, error: 'Không tìm thấy đề thi' }, { status: 404,headers:privateResultHeaders });
         if (managesExam(exam, currentUser)) {
           const submissions = await examService.getSubmissions(examId,undefined,tx);
-          return NextResponse.json({ success: true, submissions, isAuthor: true }, { headers: privateResultHeaders });
+          return NextResponse.json({ success: true, submissions, isAuthor: true, ...(includePaper?{exam,examVersion:examVersion(exam)}:{}) }, { headers: privateResultHeaders });
         }
+        if (includePaper) return NextResponse.json({success:false,error:'Không có quyền xem bảng điểm bài nộp'},{status:403,headers:privateResultHeaders});
         return NextResponse.json({ success: true, isAuthor: false,
           submissions: (await examService.getSubmissions(examId,currentUser.userId,tx)).map(s => studentResult(s, exam, currentUser)),
         }, { headers: privateResultHeaders });

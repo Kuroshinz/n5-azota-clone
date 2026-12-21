@@ -69,34 +69,38 @@ export default function TeacherSubmissionsPage() {
   const [mode, setMode] = useState<AttemptMode>('all');
   const [refresh, setRefresh] = useState(0);
   const [failed, setFailed] = useState(false);
+  const [identityChanged,setIdentityChanged]=useState(false);
   const [showQuestions, setShowQuestions] = useState(false);
   const [scope, setScope] = useState('');
-  const currentScope = JSON.stringify([examId, user?.id]);
+  const currentScope = JSON.stringify([examId, user?.id, refresh]);
 
   useEffect(() => {
     if (authLoading || !user || !examId) return;
     const controller = new AbortController();
-    const options = { signal: controller.signal, cache: 'no-store' as const };
+    const options = { signal: controller.signal, cache: 'no-store' as const, headers: {'x-zenox-expected-user':user.id} };
     setIsLoading(true);
     setFailed(false);
+    setIdentityChanged(false);
     setIsUnauthorized(false);
-    Promise.all([
-      fetch('/api/exams/' + encodeURIComponent(examId), options),
-      fetch('/api/submissions?examId=' + encodeURIComponent(examId), options)
-    ]).then(async responses => {
-      if (responses.some(r => [401,403].includes(r.status))) {
+    // One authorized read snapshot: never pair a previous paper with newer grades.
+    fetch('/api/submissions?examId=' + encodeURIComponent(examId) + '&includePaper=true', options).then(async response => {
+      if (response.status===409) {
+        if(!controller.signal.aborted){setIdentityChanged(true);setFailed(true);}
+        return;
+      }
+      if ([401,403].includes(response.status)) {
         if (!controller.signal.aborted) setIsUnauthorized(true);
         return;
       }
-      if (responses.some(r => !r.ok)) throw new Error();
-      const [paper, results] = await Promise.all(responses.map(r => r.json()));
+      if (!response.ok) throw new Error();
+      const results = await response.json();
       if (controller.signal.aborted) return;
-      if (!paper.success || !paper.exam || !results.success || !Array.isArray(results.submissions)) throw new Error();
-      if (paper.isAuthor !== true || results.isAuthor !== true) {
+      if (!results.success || !results.exam || results.exam.id!==examId || !Array.isArray(results.submissions)) throw new Error();
+      if (results.isAuthor !== true) {
         setIsUnauthorized(true);
         return;
       }
-      setExam(paper.exam);
+      setExam(results.exam);
       setSubmissions(results.submissions);
       setScope(currentScope);
     }).catch(() => {
@@ -185,10 +189,10 @@ export default function TeacherSubmissionsPage() {
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
   const handleExportCSV = () => {
-    if (filteredSubmissions.length) downloadCSV(gradeRows(filteredSubmissions), 'bang_diem');
+    if (scope===currentScope && !isLoading && !failed && !isUnauthorized && filteredSubmissions.length) downloadCSV(gradeRows(filteredSubmissions), 'bang_diem');
   };
   const exportQuestions = () => {
-    if (!stats.total) return;
+    if (scope!==currentScope || isLoading || failed || isUnauthorized || !stats.total) return;
     downloadCSV([
       ['Câu','Nội dung','Số bài','Đúng hoàn toàn','Chưa đúng hoàn toàn','Bỏ trống','Tỉ lệ đúng (%)'],
       ...questions.map(q => [q.index + 1, q.label, stats.total, q.keyed ? q.correct : '',
@@ -210,7 +214,7 @@ export default function TeacherSubmissionsPage() {
 
   // Access Denied Shield for non-authors
   if (user && !isUnauthorized && failed) return (
-    <div className="p-10 text-center">Không tải được bảng điểm. <button className="font-bold text-emerald-800" onClick={() => setRefresh(v => v + 1)}>Thử lại</button></div>
+    <div className="p-10 text-center">{identityChanged?'Phiên đăng nhập đã thay đổi. Hãy đăng nhập lại đúng tài khoản.':'Không tải được bảng điểm.'} <button className="font-bold text-emerald-800" onClick={() => setRefresh(v => v + 1)}>Thử lại</button></div>
   );
   if (user && !isUnauthorized && (isLoading || scope !== currentScope)) return <p role="status" className="p-10 text-center">Đang tải bảng điểm…</p>;
   if (!user || isUnauthorized) {
