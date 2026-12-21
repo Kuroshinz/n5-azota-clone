@@ -1,9 +1,18 @@
+import {NextRequest,NextResponse} from 'next/server';
 import {studentQuestion} from './studentPaper';
 import type { Exam, ExamSettings, Submission } from '@/types/exam';
 import { getAuthUser, isAdminOrOwner } from './authService';
 
 type Viewer = Awaited<ReturnType<typeof getAuthUser>>;
 export const privateResultHeaders = { 'Cache-Control': 'private, no-store' };
+
+// Empty expected actor explicitly binds a public result view to a guest.
+// Missing header retains compatibility with older integrations.
+export function resultIdentityConflict(request:NextRequest,viewer:Viewer){
+  const expected=request.headers.get('x-zenox-expected-user');
+  if(expected===null||expected===(viewer?.userId??''))return null;
+  return NextResponse.json({success:false,code:'RESULT_IDENTITY_CHANGED',error:'Phiên đăng nhập đã thay đổi. Hãy tải lại với đúng tài khoản.'},{status:409,headers:privateResultHeaders});
+}
 
 export function managesExam(exam: Exam | null, viewer: Viewer): boolean {
   return Boolean(viewer && (isAdminOrOwner(viewer) || (exam?.authorId && exam.authorId === viewer.userId)));

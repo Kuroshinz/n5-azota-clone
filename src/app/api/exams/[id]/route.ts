@@ -27,7 +27,7 @@ export async function GET(
     }
     const identity=await getAuthUser(request);
     return await withExamRead(identity,async (tx,currentUser)=>{
-      const conflict=editorIdentityConflict(request,currentUser?.userId??null);
+      const conflict=editorIdentityConflict(request,currentUser?.userId??null,true);
       if(conflict)return conflict;
       const exam = await examService.getExam(id,tx);
       if (!exam) {

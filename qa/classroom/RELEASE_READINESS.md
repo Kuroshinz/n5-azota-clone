@@ -63,3 +63,7 @@ Gate 228e5bd / 50746395458 passed TypeScript, regular Vitest, build, class PG an
 - Previous classroom e4972fa passed 50753518702/50753518790: 482 regular Vitest, 36 classroom and 80 core PostgreSQL, 4 classroom and 84 core real desktop/mobile flows.
 - Main 88a8ddf, exact QA 683dcaf passed 50771796255 with 466 regular + 81 PostgreSQL = 547, production build, 86 desktop/mobile browser flows. Manager gradebook now returns authoritative exam and grade rows in one snapshot; wrong actor denied and personal dashboard guarded. Synchronize these runtime changes without altering classroom schema or activating classroom.
 - Both disposable gates required before declaring this combined QA green; no production classroom changes authorized.
+
+### 2026-12-21: synchronize verified print and result protection
+- Previous classroom 13b4099 passed both gates 50773620502/50773620672: 484 regular + 36 classroom + 81 core PostgreSQL, 4 classroom and 86 core localhost flows. Class release remains unapproved.
+- Main 0518b4b includes combined result, leaderboard, print and mixed answer sheet; exact QA 9cef969 passed 50773659308 (553 Vitest, production build, 90 desktop/mobile flows). Synchronized class branch remains QA-only, no schema or production configuration change. Both fresh gates required.

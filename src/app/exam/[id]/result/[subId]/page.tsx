@@ -2,6 +2,7 @@
 import {evaluateQuestion,formatQuestionPoints,type QuestionStatus} from '@/utils/questionGrade';
 import {calculateScore} from '@/storage/examStorage';
 import {ReviewPractice} from '@/components/ReviewPractice';
+import {useAuth} from '@/context/AuthContext';
 import { submissionCode } from '@/utils/submissionCode';
 
 import React, { useState, useEffect, useMemo } from 'react';
@@ -46,12 +47,16 @@ export default function ExamResultPage() {
   const params = useParams();
   const examId = (params?.id as string) || '';
   const subId = (params?.subId as string) || '';
+  const {user,loading:authLoading}=useAuth();
 
   const [exam, setExam] = useState<Exam | null>(null);
   const [submission, setSubmission] = useState<Submission | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadFailed, setLoadFailed] = useState(false);
   const [refresh, setRefresh] = useState(0);
+  const [resolvedScope,setResolvedScope]=useState('');
+  const currentScope=JSON.stringify([examId,subId,user?.id,refresh]);
+  const [identityChanged,setIdentityChanged]=useState(false);
   const [policy, setPolicy] = useState<'hidden' | 'score_only' | 'score_and_answers'>('hidden');
   const [activeFilter, setActiveFilter] = useState<'all' | 'correct' | 'wrong' | 'unanswered'>('all');
   const [showCertModal, setShowCertModal] = useState(false);
@@ -65,17 +70,22 @@ export default function ExamResultPage() {
 
   // Load exam and submission data
   useEffect(() => {
-    if (!examId || !subId) return;
+    if (authLoading || !examId || !subId) return;
 
     let active = true;
+    const controller=new AbortController();
     setLoading(true);
     setLoadFailed(false);
+    setIdentityChanged(false);
+    setShowCertModal(false);
+    setActiveFilter('all');
     setSubmission(null);
     setExam(null);
     setPolicy('hidden');
     setPracticing(false);
-    fetch(`/api/submissions/${subId}`, { cache: 'no-store' })
+    fetch(`/api/submissions/${encodeURIComponent(subId)}`, { cache: 'no-store',signal:controller.signal,headers:{'x-zenox-expected-user':user?.id??''} })
       .then(res => {
+        if(res.status===409){if(active)setIdentityChanged(true);throw new Error('Result identity changed');}
         if (res.status >= 500) throw new Error('Result temporarily unavailable');
         return res.json();
       })
@@ -87,9 +97,9 @@ export default function ExamResultPage() {
         }
       })
       .catch(() => { if (active) setLoadFailed(true); })
-      .finally(() => { if (active) setLoading(false); });
-    return () => { active = false; };
-  }, [examId, subId, refresh]);
+      .finally(() => { if (active){setResolvedScope(currentScope);setLoading(false);} });
+    return () => { active = false;controller.abort(); };
+  }, [examId, subId, refresh, authLoading, user?.id, currentScope]);
 
   // Evaluate each question for status and score breakdown
   const evaluatedQuestions = useMemo<EvaluatedQuestion[]>(() => {
@@ -115,7 +125,7 @@ export default function ExamResultPage() {
     return evaluatedQuestions;
   }, [evaluatedQuestions, activeFilter]);
 
-  if (loading && (!exam || !submission)) {
+  if (authLoading || loading || resolvedScope!==currentScope) {
     return (
       <div className="flex h-screen items-center justify-center bg-slate-50">
         <div className="flex flex-col items-center gap-3">
@@ -133,7 +143,7 @@ export default function ExamResultPage() {
           <AlertCircle className="mx-auto mb-3 h-12 w-12 text-rose-500" />
           <h2 className="text-lg font-bold text-gray-900 mb-1">{loadFailed ? 'Chưa tải được kết quả' : 'Không tìm thấy bài làm'}</h2>
           <p className="text-xs text-gray-500 mb-6">
-            {loadFailed ? 'Máy chủ chưa xác nhận được kết quả. Hãy tải lại; không cần làm lại bài.' : 'Không tìm thấy thông tin bài nộp này. Có thể liên kết không chính xác hoặc bạn không có quyền xem.'}
+            {loadFailed ? (identityChanged?'Phiên đăng nhập đã thay đổi. Hãy đăng nhập lại đúng tài khoản; không cần làm lại bài.':'Máy chủ chưa xác nhận được kết quả. Hãy tải lại; không cần làm lại bài.') : 'Không tìm thấy thông tin bài nộp này. Có thể liên kết không chính xác hoặc bạn không có quyền xem.'}
           </p>
           <div className="flex flex-col gap-2">
             {loadFailed ? <button type="button" onClick={() => setRefresh(r => r + 1)} className="rounded-xl bg-indigo-600 px-4 py-2.5 text-xs font-bold text-white hover:bg-indigo-700 transition">Thử tải lại kết quả</button> :
