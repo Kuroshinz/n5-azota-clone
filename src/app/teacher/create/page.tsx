@@ -407,7 +407,7 @@ export default function CreateExamPage() {
   if(authLoading||user&&draftActor===null)return <><Navbar/><p role="status" className="p-6">Đang xác nhận tài khoản…</p></>;
   if(!user||draftActor!==user.id)return <><Navbar/><p role="alert" className="p-6">Phiên đăng nhập đã thay đổi. Hãy đăng nhập lại đúng tài khoản để tiếp tục bản nháp. <Link href="/login" className="font-bold underline" target="_blank" rel="noopener">Đăng nhập</Link></p></>;
   return (
-    <div className="zenox-workspace min-h-screen pb-28">
+    <div className="zenox-workspace min-w-0 min-h-screen pb-28">
       {/* Universal Top Navigation */}
       <Navbar />
 
@@ -471,7 +471,7 @@ export default function CreateExamPage() {
         </div>
       </div>
 
-      <main className="mx-auto max-w-7xl px-3 sm:px-6 pt-4 sm:pt-6">
+      <main className="mx-auto min-w-0 max-w-7xl px-3 sm:px-6 pt-4 sm:pt-6">
         {publishError && (
           <p role="alert" className="mb-4 rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm text-rose-900">{publishError}</p>
         )}
@@ -483,7 +483,7 @@ export default function CreateExamPage() {
         {/* Exam Metadata bar */}
         <div className="mb-6 rounded-2xl border border-gray-200 bg-white p-4 sm:p-5 shadow-sm">
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-12 items-center">
-            <div className="sm:col-span-6">
+            <div className="min-w-0 sm:col-span-6">
               <label className="block text-xs font-semibold text-gray-700 mb-1">
                 Tên đề thi:
               </label>
@@ -496,7 +496,7 @@ export default function CreateExamPage() {
               />
             </div>
 
-            <div className="sm:col-span-3">
+            <div className="min-w-0 sm:col-span-3">
               <label className="block text-xs font-semibold text-gray-700 mb-1">
                 Thời gian làm bài:
               </label>
@@ -513,14 +513,14 @@ export default function CreateExamPage() {
               </div>
             </div>
 
-            <div className="sm:col-span-3">
+            <div className="min-w-0 sm:col-span-3">
               <label className="block text-xs font-semibold text-gray-700 mb-1">
                 Chế độ chia sẻ đề thi:
               </label>
               <button
                 type="button"
                 onClick={() => setIsPublic(!isPublic)}
-                className={`w-full flex items-center justify-between rounded-xl border px-3 py-2 text-xs font-semibold transition cursor-pointer ${
+                className={`w-full flex flex-wrap gap-1 items-center justify-between rounded-xl border px-3 py-2 text-xs font-semibold transition cursor-pointer ${
                   isPublic
                     ? 'border-emerald-200 bg-emerald-50 text-emerald-800 hover:bg-emerald-100'
                     : 'border-amber-200 bg-amber-50 text-amber-800 hover:bg-amber-100'
@@ -539,12 +539,12 @@ export default function CreateExamPage() {
         </div>
 
         {/* Two-Column Editor Layout */}
-        <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-2">
+        <div className="grid grid-cols-1 items-start gap-6 xl:grid-cols-2">
           {/* Column 1: Source Input (PDF / Word / Text) */}
           <div className="flex min-w-0 flex-col overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-sm lg:sticky lg:top-20">
             {/* Tabs & Extraction Info */}
             <div className="flex flex-wrap items-center justify-between border-b border-gray-200 bg-slate-50/80 px-4 py-2.5 gap-2">
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <button
                   type="button"
                   onClick={() => setInputMode('upload')}
@@ -572,7 +572,7 @@ export default function CreateExamPage() {
               </div>
 
               {extractedInfo && (
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
                   <span className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[10px] font-bold uppercase ${
                     extractedInfo.fileType === 'pdf'
                       ? 'bg-rose-100 text-rose-700'

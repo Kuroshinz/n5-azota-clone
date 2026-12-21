@@ -249,7 +249,7 @@ function TeacherExamWorkspace({actorId}:{actorId:string}) {
             </p>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <Link
               href="/teacher/create"
               className="flex items-center gap-1.5 rounded-xl bg-indigo-600 px-4 py-2.5 text-xs font-bold text-white shadow-xs shadow-indigo-100 hover:bg-indigo-700 active:scale-95 transition"
@@ -329,7 +329,7 @@ function TeacherExamWorkspace({actorId}:{actorId:string}) {
         )}
 
         {/* Exams Grid */}
-        <div className="grid grid-cols-1 gap-6 md:grid-cols-2 lg:grid-cols-3">
+        <div className="grid grid-cols-1 gap-6 md:grid-cols-2 2xl:grid-cols-3">
           {filteredExams.map(exam => {
             const submissionsCount = exam.submissionCount ?? getSubmissions(exam.id).length;
             const state = periodOf(exam.settings, now);
@@ -340,7 +340,7 @@ function TeacherExamWorkspace({actorId}:{actorId:string}) {
             return (
               <div
                 key={exam.id}
-                className="group flex flex-col justify-between rounded-2xl border border-gray-200/80 bg-white p-5 shadow-xs transition hover:shadow-md hover:border-indigo-300"
+                className="group flex min-w-0 flex-col justify-between rounded-2xl border border-gray-200/80 bg-white p-5 shadow-xs transition hover:shadow-md hover:border-indigo-300"
               >
                 <div>
                   <div className="mb-3 flex items-center justify-between">
@@ -361,7 +361,7 @@ function TeacherExamWorkspace({actorId}:{actorId:string}) {
                       {state === 'upcoming' ? 'Mở' : 'Đóng'} lúc {new Date(time).toLocaleString('vi-VN', {dateStyle:'short', timeStyle:'short'})}
                     </span>}
                   </div>
-                  <h3 className="text-base font-bold text-gray-900 group-hover:text-indigo-600 transition line-clamp-2">
+                  <h3 className="text-base font-bold text-gray-900 group-hover:text-indigo-600 transition break-words line-clamp-2">
                     {exam.title}
                   </h3>
 
@@ -433,11 +433,11 @@ function TeacherExamWorkspace({actorId}:{actorId:string}) {
                   </Link>
 
                   {/* Row 1.5: Làm thử & Nhân bản */}
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
                     <Link
                       href={`/exam/${exam.id}?preview=true`}
                       target="_blank"
-                      className="flex-1 flex items-center justify-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50/80 py-1.5 text-xs font-semibold text-emerald-800 hover:bg-emerald-100 transition shadow-2xs"
+                      className="min-w-0 flex-1 flex items-center justify-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50/80 py-1.5 text-xs font-semibold text-emerald-800 hover:bg-emerald-100 transition shadow-2xs"
                       title="Làm thử đề thi với vai trò giáo viên (không lưu điểm)"
                     >
                       <PlayCircle className="h-3.5 w-3.5 text-emerald-600" />
@@ -448,7 +448,7 @@ function TeacherExamWorkspace({actorId}:{actorId:string}) {
                       type="button"
                       onClick={() => handleDuplicateExam(exam)}
                       disabled={cloningId === exam.id}
-                      className="flex-1 flex items-center justify-center gap-1.5 rounded-xl border border-purple-200 bg-purple-50/80 py-1.5 text-xs font-semibold text-purple-800 hover:bg-purple-100 transition shadow-2xs cursor-pointer disabled:opacity-50"
+                      className="min-w-0 flex-1 flex items-center justify-center gap-1.5 rounded-xl border border-purple-200 bg-purple-50/80 py-1.5 text-xs font-semibold text-purple-800 hover:bg-purple-100 transition shadow-2xs cursor-pointer disabled:opacity-50"
                       title="Tạo bản sao riêng tư, không kế thừa lịch thi cũ"
                     >
                       <CopyPlus className="h-3.5 w-3.5 text-purple-600" />
@@ -469,11 +469,11 @@ function TeacherExamWorkspace({actorId}:{actorId:string}) {
                       <button type="button" onClick={() => setManual(null)} className="font-bold">Đóng</button>
                     </div>
                   )}
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
                     <button
                       type="button"
                       onClick={() => copy(exam, 'link')}
-                      className="flex-1 flex items-center justify-center gap-1.5 rounded-xl border border-gray-200 bg-gray-50 py-2 text-xs font-semibold text-gray-700 hover:bg-gray-100 transition cursor-pointer"
+                      className="min-w-0 flex-1 flex items-center justify-center gap-1.5 rounded-xl border border-gray-200 bg-gray-50 py-2 text-xs font-semibold text-gray-700 hover:bg-gray-100 transition cursor-pointer"
                     >
                       {copiedId === 'link:' + exam.id ? (
                         <>
@@ -509,10 +509,10 @@ function TeacherExamWorkspace({actorId}:{actorId:string}) {
                   </div>
 
                   {/* Row 3: Edit & Leaderboard & Delete Actions */}
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
                     <Link
                       href={`/teacher/edit/${exam.id}`}
-                      className="flex-1 flex items-center justify-center gap-1.5 rounded-xl border border-gray-200 bg-white py-2 text-xs font-semibold text-gray-700 hover:bg-gray-50 transition"
+                      className="min-w-0 flex-1 flex items-center justify-center gap-1.5 rounded-xl border border-gray-200 bg-white py-2 text-xs font-semibold text-gray-700 hover:bg-gray-50 transition"
                     >
                       <Edit3 className="h-3.5 w-3.5 text-gray-500" />
                       <span>Sửa nội dung</span>

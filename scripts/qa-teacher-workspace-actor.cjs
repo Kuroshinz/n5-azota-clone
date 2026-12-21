@@ -64,7 +64,10 @@ const prisma=new PrismaClient(),password='QA-Teacher-123456';
   const copy=(await copied.json()).exam;assert.equal(copy.isPublic,false);assert.equal(copy.authorId,actor.id);
   pending=response(draft,'/api/exams','POST');await draft.getByRole('button',{name:'Xuất bản đề',exact:true}).click();const published=await pending;assert.equal(published.status(),200,await published.text());
   assert.equal((await prisma.exam.findFirstOrThrow({where:{title:createdTitle}})).authorId,actor.id);
-  for(const page of [list,draft]){const dims=await page.evaluate(()=>[document.documentElement.scrollWidth,innerWidth]);assert.ok(dims[0]<=dims[1]+1);}
+  for(const page of [list,draft]){
+   const dims=await page.evaluate(()=>({scroll:document.documentElement.scrollWidth,width:innerWidth,overflow:[...document.querySelectorAll('body *')].filter(el=>el.getBoundingClientRect().right>innerWidth+1).slice(0,8).map(el=>({tag:el.tagName,classes:String(el.className),right:el.getBoundingClientRect().right}))}));
+   assert.ok(dims.scroll<=dims.width+1,JSON.stringify({page:page.url(),viewport,dims}));
+  }
   console.log('PASS',viewport,'teacher actions and creation reject switched account; no wrong account list or writes; draft preserved; stale clone refused; correct session creates and clones');
   await a.close();await b.close();
  }
