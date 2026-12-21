@@ -10,6 +10,7 @@ import { getSubmissions } from '../../../storage/examStorage';
 import { ShareExamModal } from '../../../components/ShareExamModal';
 import { ExamSettingsModal } from '../../../components/ExamSettingsModal';
 import { Navbar } from '../../../components/Navbar';
+import {useAuth} from '@/context/AuthContext';
 import {
   Printer,
   BookOpen,
@@ -39,6 +40,15 @@ import {
 } from 'lucide-react';
 
 export default function TeacherExamsPage() {
+  const {user,loading}=useAuth();
+  if(loading)return <><Navbar/><p role="status" className="p-6">Đang xác nhận tài khoản…</p></>;
+  if(!user)return <><Navbar/><p role="alert" className="p-6">Đăng nhập để quản lý đề thi. <Link href="/login" className="font-bold underline">Đăng nhập</Link></p></>;
+  return <TeacherExamWorkspace key={user.id} actorId={user.id}/>;
+}
+
+function TeacherExamWorkspace({actorId}:{actorId:string}) {
+  const actorHeaders={'x-zenox-expected-user':actorId};
+  const listRequest=React.useRef(0);
   const [exams, setExams] = useState<Exam[]>([]);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [selectedShareExam, setSelectedShareExam] = useState<Exam | null>(null);
@@ -62,24 +72,30 @@ export default function TeacherExamsPage() {
 
   const handleDuplicateExam = async (examToClone: Exam) => {
     if (cloningId) return;
+    if(!examToClone.editRevision){alert('Chưa xác nhận phiên bản đề. Hãy tải lại danh sách.');return;}
     setCloningId(examToClone.id);
     try {
       const res = await fetch(`/api/exams/${examToClone.id}`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', ...actorHeaders,'x-exam-edit-revision':examToClone.editRevision },
         body: JSON.stringify({ action: 'clone' }),
       });
       const data = await res.json();
-      if (data.success && data.exam) {
+      if (res.ok && data.success && data.exam) {
         setToastMessage(`Đã tạo bản sao riêng tư: "${data.exam.title}". Hãy đặt lịch và công khai khi sẵn sàng.`);
         setPeriod('all');setStatusFilter('all');setSearchQuery(data.exam.title);
         // A confirmed copy must remain visible even if the list refresh fails.
         setExams(list=>[data.exam,...list.filter(e=>e.id!==data.exam.id)]);
         setTimeout(() => setToastMessage(null), 7000);
         try{
-          const freshRes = await fetch('/api/exams',{cache:'no-store'});
+          const request=++listRequest.current;
+          const freshRes = await fetch('/api/exams',{cache:'no-store',headers:actorHeaders});
           const freshData = await freshRes.json();
+          if(request!==listRequest.current)return;
           if (freshRes.ok && freshData.success && Array.isArray(freshData.exams)) setExams(freshData.exams);
+          else if(freshRes.status===401||freshData.code==='EXAM_EDITOR_IDENTITY_CHANGED'){
+            setExams([]);setFailed(true);setToastMessage(null);
+          }
         }catch{}
       } else {
         alert(data.error || 'Không thể nhân bản đề thi');
@@ -93,23 +109,29 @@ export default function TeacherExamsPage() {
 
   // Sync with Server Database
   const loadExams = async () => {
+    const request=++listRequest.current;
+    settingsRequest.current++;
+    setSelectedSettingsExam(null);setSelectedShareExam(null);setExamToDelete(null);
+    setManual(null);setCopiedId(null);setToastMessage(null);
     setIsLoading(true);
     setFailed(false);
     setExams([]);
     try {
-      const res = await fetch('/api/exams', { cache: 'no-store' });
+      const res = await fetch('/api/exams', { cache: 'no-store',headers:actorHeaders });
       const data = await res.json();
+      if(request!==listRequest.current)return;
       if (!res.ok || !data.success || !Array.isArray(data.exams)) throw new Error();
       setExams(data.exams);
     } catch {
-      setFailed(true);
+      if(request===listRequest.current)setFailed(true);
     } finally {
-      setIsLoading(false);
+      if(request===listRequest.current)setIsLoading(false);
     }
   };
 
   useEffect(() => {
     loadExams();
+    return ()=>{listRequest.current++;settingsRequest.current++;};
   }, []);
 
   const [manual, setManual] = useState<{id:string; text:string} | null>(null);
@@ -139,7 +161,7 @@ export default function TeacherExamsPage() {
     try {
       const res = await fetch(`/api/exams/${id}`, {
         method: 'DELETE',
-        headers:{'x-exam-edit-revision':examToDelete.editRevision},
+        headers:{...actorHeaders,'x-exam-edit-revision':examToDelete.editRevision},
       });
       const data = await res.json();
       if (res.ok && data.success) {
@@ -159,7 +181,7 @@ export default function TeacherExamsPage() {
   const handleOpenSettings=async(id:string)=>{
     const request=++settingsRequest.current;
     try{
-      const res=await fetch('/api/exams/'+encodeURIComponent(id),{cache:'no-store'});
+      const res=await fetch('/api/exams/'+encodeURIComponent(id),{cache:'no-store',headers:actorHeaders});
       const data=await res.json();
       if(request!==settingsRequest.current)return;
       if(!res.ok||!data.success||!data.isAuthor||typeof data.exam?.editRevision!=='string')throw new Error();
@@ -176,7 +198,7 @@ export default function TeacherExamsPage() {
     try {
       res = await fetch(`/api/exams/${id}`, {
         method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json',...actorHeaders },
         body: JSON.stringify({ settings: updatedSettings,editRevision:selectedSettingsExam.editRevision }),
       });
     } catch {
@@ -227,7 +249,7 @@ export default function TeacherExamsPage() {
             </p>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <Link
               href="/teacher/create"
               className="flex items-center gap-1.5 rounded-xl bg-indigo-600 px-4 py-2.5 text-xs font-bold text-white shadow-xs shadow-indigo-100 hover:bg-indigo-700 active:scale-95 transition"
@@ -277,7 +299,7 @@ export default function TeacherExamsPage() {
         </div>
         {isLoading && <p role="status">Đang tải đề thi…</p>}
         {failed && <p role="alert" className="rounded-xl bg-rose-50 p-5 text-rose-800">
-          Không tải được danh sách đề. <button className="font-bold underline" onClick={loadExams}>Thử lại</button>
+          Không tải được danh sách đề. Xác nhận lại đúng tài khoản nếu phiên đăng nhập thay đổi. <button className="font-bold underline" onClick={loadExams}>Thử lại</button>
         </p>}
         {!failed && !isLoading && exams.length > 0 && !filteredExams.length && (
           <div className="rounded-2xl bg-white p-8 text-center text-sm">
@@ -307,7 +329,7 @@ export default function TeacherExamsPage() {
         )}
 
         {/* Exams Grid */}
-        <div className="grid grid-cols-1 gap-6 md:grid-cols-2 lg:grid-cols-3">
+        <div className="grid grid-cols-1 gap-6 md:grid-cols-2 2xl:grid-cols-3">
           {filteredExams.map(exam => {
             const submissionsCount = exam.submissionCount ?? getSubmissions(exam.id).length;
             const state = periodOf(exam.settings, now);
@@ -318,7 +340,7 @@ export default function TeacherExamsPage() {
             return (
               <div
                 key={exam.id}
-                className="group flex flex-col justify-between rounded-2xl border border-gray-200/80 bg-white p-5 shadow-xs transition hover:shadow-md hover:border-indigo-300"
+                className="group flex min-w-0 flex-col justify-between rounded-2xl border border-gray-200/80 bg-white p-5 shadow-xs transition hover:shadow-md hover:border-indigo-300"
               >
                 <div>
                   <div className="mb-3 flex items-center justify-between">
@@ -339,7 +361,7 @@ export default function TeacherExamsPage() {
                       {state === 'upcoming' ? 'Mở' : 'Đóng'} lúc {new Date(time).toLocaleString('vi-VN', {dateStyle:'short', timeStyle:'short'})}
                     </span>}
                   </div>
-                  <h3 className="text-base font-bold text-gray-900 group-hover:text-indigo-600 transition line-clamp-2">
+                  <h3 className="text-base font-bold text-gray-900 group-hover:text-indigo-600 transition break-words line-clamp-2">
                     {exam.title}
                   </h3>
 
@@ -411,11 +433,11 @@ export default function TeacherExamsPage() {
                   </Link>
 
                   {/* Row 1.5: Làm thử & Nhân bản */}
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
                     <Link
                       href={`/exam/${exam.id}?preview=true`}
                       target="_blank"
-                      className="flex-1 flex items-center justify-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50/80 py-1.5 text-xs font-semibold text-emerald-800 hover:bg-emerald-100 transition shadow-2xs"
+                      className="min-w-0 flex-1 flex items-center justify-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50/80 py-1.5 text-xs font-semibold text-emerald-800 hover:bg-emerald-100 transition shadow-2xs"
                       title="Làm thử đề thi với vai trò giáo viên (không lưu điểm)"
                     >
                       <PlayCircle className="h-3.5 w-3.5 text-emerald-600" />
@@ -426,7 +448,7 @@ export default function TeacherExamsPage() {
                       type="button"
                       onClick={() => handleDuplicateExam(exam)}
                       disabled={cloningId === exam.id}
-                      className="flex-1 flex items-center justify-center gap-1.5 rounded-xl border border-purple-200 bg-purple-50/80 py-1.5 text-xs font-semibold text-purple-800 hover:bg-purple-100 transition shadow-2xs cursor-pointer disabled:opacity-50"
+                      className="min-w-0 flex-1 flex items-center justify-center gap-1.5 rounded-xl border border-purple-200 bg-purple-50/80 py-1.5 text-xs font-semibold text-purple-800 hover:bg-purple-100 transition shadow-2xs cursor-pointer disabled:opacity-50"
                       title="Tạo bản sao riêng tư, không kế thừa lịch thi cũ"
                     >
                       <CopyPlus className="h-3.5 w-3.5 text-purple-600" />
@@ -447,11 +469,11 @@ export default function TeacherExamsPage() {
                       <button type="button" onClick={() => setManual(null)} className="font-bold">Đóng</button>
                     </div>
                   )}
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
                     <button
                       type="button"
                       onClick={() => copy(exam, 'link')}
-                      className="flex-1 flex items-center justify-center gap-1.5 rounded-xl border border-gray-200 bg-gray-50 py-2 text-xs font-semibold text-gray-700 hover:bg-gray-100 transition cursor-pointer"
+                      className="min-w-0 flex-1 flex items-center justify-center gap-1.5 rounded-xl border border-gray-200 bg-gray-50 py-2 text-xs font-semibold text-gray-700 hover:bg-gray-100 transition cursor-pointer"
                     >
                       {copiedId === 'link:' + exam.id ? (
                         <>
@@ -487,10 +509,10 @@ export default function TeacherExamsPage() {
                   </div>
 
                   {/* Row 3: Edit & Leaderboard & Delete Actions */}
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
                     <Link
                       href={`/teacher/edit/${exam.id}`}
-                      className="flex-1 flex items-center justify-center gap-1.5 rounded-xl border border-gray-200 bg-white py-2 text-xs font-semibold text-gray-700 hover:bg-gray-50 transition"
+                      className="min-w-0 flex-1 flex items-center justify-center gap-1.5 rounded-xl border border-gray-200 bg-white py-2 text-xs font-semibold text-gray-700 hover:bg-gray-50 transition"
                     >
                       <Edit3 className="h-3.5 w-3.5 text-gray-500" />
                       <span>Sửa nội dung</span>

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { NextRequest } from 'next/server';
-import { GET, PUT } from '../src/app/api/exams/[id]/route';
+import { GET, PUT, POST as CLONE, DELETE } from '../src/app/api/exams/[id]/route';
 import { GET as LIST, POST as PUBLISH } from '../src/app/api/exams/route';
 import { authService } from '../src/server/authService';
 import { examService } from '../src/server/examService';
@@ -132,5 +132,45 @@ describe('Editor account binding',()=>{
   }
   expect((await put(owner)).status).toBe(200);
   expect((await get()).exam.title).toBe('Updated');
+ });
+});
+
+describe('Teacher workspace account binding',()=>{
+ it('does not substitute a public catalog or another actor list on a stale account',async()=>{
+  const {exam}=await setup();
+  const path='http://localhost/api/exams';
+  const headers={Authorization:'Bearer '+token,'x-zenox-expected-user':owner};
+  const matching=await LIST(new NextRequest(path,{headers}));
+  expect(matching.status).toBe(200);
+  expect((await matching.json()).exams.some((row:Exam)=>row.id===exam.id)).toBe(true);
+  for(const req of [
+   new NextRequest(path,{headers:{...headers,'x-zenox-expected-user':'other'}}),
+   new NextRequest(path,{headers:{'x-zenox-expected-user':owner}}),
+   new NextRequest(path+'?public=true',{headers}),
+  ]){
+   const res=await LIST(req);expect(res.status).toBe(409);expect(await res.json()).not.toHaveProperty('exams');
+  }
+ });
+ it('rejects wrong-actor create, clone and delete before writing; rejects stale clone revision',async()=>{
+  const {exam,get,put}=await setup();const current=(await get()).exam;
+  const candidate={...exam,id:crypto.randomUUID(),title:'New draft'};
+  const headers={Authorization:'Bearer '+token,'x-zenox-expected-user':'other'};
+  const request=(path:string,method:string,body?:object,extra?:Record<string,string>)=>new NextRequest('http://localhost/api/exams'+path,{method,headers:{...headers,...extra},...(body?{body:JSON.stringify(body)}:{})});
+  const params={params:{id:exam.id}},path='/'+exam.id;
+  const created=await PUBLISH(request('','POST',{exam:candidate,publish:true}));
+  expect(created.status).toBe(409);expect(await examService.getExam(candidate.id)).toBeNull();
+  const before=(await examService.listExams(owner)).length;
+  expect((await CLONE(request(path,'POST',{action:'clone'}),params)).status).toBe(409);
+  expect((await DELETE(request(path,'DELETE',undefined,{'x-exam-edit-revision':current.editRevision}),params)).status).toBe(409);
+  expect((await examService.listExams(owner)).length).toBe(before);
+  expect((await get()).exam.editRevision).toBe(current.editRevision);
+  expect((await put({title:'Newer source',editRevision:current.editRevision})).status).toBe(200);
+  const oldClone=await CLONE(request(path,'POST',{action:'clone'},{'x-zenox-expected-user':owner,'x-exam-edit-revision':current.editRevision}),params);
+  expect(oldClone.status).toBe(409);expect((await oldClone.json()).code).toBe('EXAM_EDIT_CONFLICT');
+  expect((await examService.listExams(owner)).length).toBe(before);
+  const fresh=(await get()).exam;
+  const clone=await CLONE(request(path,'POST',{action:'clone'},{'x-zenox-expected-user':owner,'x-exam-edit-revision':fresh.editRevision}),params);
+  expect(clone.status).toBe(200);
+  expect((await clone.json()).exam).toMatchObject({authorId:owner,isPublic:false});
  });
 });

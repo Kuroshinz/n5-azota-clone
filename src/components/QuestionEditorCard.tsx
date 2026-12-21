@@ -333,7 +333,7 @@ export const QuestionEditorCard: React.FC<QuestionEditorCardProps> = ({
 
       {/* Audio / Listening Comprehension Section */}
       <div className="mb-4 rounded-xl border border-blue-100 bg-blue-50/40 p-3">
-        <div className="flex items-center justify-between mb-2">
+        <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
           <div className="flex items-center gap-1.5 text-xs font-bold text-blue-900">
             <Volume2 className="h-4 w-4 text-blue-600" />
             <span>File âm thanh / Nghe hiểu (JLPT Choukai / Tiếng Anh):</span>
@@ -380,7 +380,7 @@ export const QuestionEditorCard: React.FC<QuestionEditorCardProps> = ({
 
       {hasIssues && (
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-200 bg-amber-50 p-2.5 text-xs text-amber-900 shadow-xs">
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-amber-200 text-amber-800 font-bold">!</span>
             <span>Phát hiện câu hỏi có phương án rỗng, thừa hoặc lặp nhãn (ví dụ trùng phím B)!</span>
           </div>
@@ -397,7 +397,7 @@ export const QuestionEditorCard: React.FC<QuestionEditorCardProps> = ({
 
       {hasFormulaIssue && (
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-sky-200 bg-sky-50/90 p-2.5 text-xs text-sky-950 shadow-2xs">
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-sky-200 text-sky-800 font-bold">⚛️</span>
             <span>Phát hiện ký tự/công thức hóa học hoặc KaTeX cần chuẩn hóa (như \text&#123;CO_2&#125;, O₂, thiếu $...)</span>
           </div>
@@ -414,7 +414,7 @@ export const QuestionEditorCard: React.FC<QuestionEditorCardProps> = ({
 
       {/* Question Content Editor */}
       <div className="mb-4">
-        <div className="flex items-center justify-between mb-1.5">
+        <div className="flex flex-wrap items-center justify-between gap-2 mb-1.5">
           <label className="block text-xs font-semibold text-gray-700">
             Nội dung câu hỏi:
           </label>
@@ -466,11 +466,11 @@ export const QuestionEditorCard: React.FC<QuestionEditorCardProps> = ({
       {/* 1. Multiple Choice Options */}
       {qType === 'multiple_choice' && (
         <div className="mb-4 space-y-2">
-          <div className="flex items-center justify-between">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <label className="text-xs font-semibold text-gray-700">
               Các phương án trả lời <span className="text-indigo-600 font-normal">(Click vào chữ cái để chọn ĐÁP ÁN ĐÚNG)</span>:
             </label>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
                 onClick={handleAutoCleanQuestion}
@@ -515,7 +515,7 @@ export const QuestionEditorCard: React.FC<QuestionEditorCardProps> = ({
                       : 'border-gray-200 bg-white hover:border-gray-300'
                   }`}
                 >
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
                     {/* Clickable Badge to set Correct Answer */}
                     <button
                       type="button"
@@ -535,7 +535,7 @@ export const QuestionEditorCard: React.FC<QuestionEditorCardProps> = ({
                       value={opt.content}
                       onChange={(e) => handleOptionContentChange(idx, e.target.value)}
                       placeholder={`Nội dung đáp án ${opt.key}...`}
-                      className="flex-1 bg-transparent text-sm text-gray-800 focus:outline-none"
+                      className="min-w-0 flex-1 basis-24 bg-transparent text-sm text-gray-800 focus:outline-none"
                     />
 
                     {isCorrect && (
@@ -577,7 +577,7 @@ export const QuestionEditorCard: React.FC<QuestionEditorCardProps> = ({
       {/* 2. True / False Sub-items */}
       {qType === 'true_false' && (
         <div className="mb-4 space-y-2">
-          <div className="flex items-center justify-between">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <label className="text-xs font-semibold text-gray-700">
               Các mệnh đề khẳng định a), b), c), d):
             </label>
