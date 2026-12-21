@@ -1,5 +1,6 @@
 import {mainPostgresTestEnabled} from '../qa/testDbGuard';
-import {describe,it,expect} from 'vitest';
+import {describe,it,expect,vi} from 'vitest';
+import {examService} from '@/server/examService';
 import {NextRequest} from 'next/server';
 import {prisma} from '@/server/prisma';
 import {authService} from '@/server/authService';
@@ -44,6 +45,32 @@ describe.skipIf(!enabled)('grade read snapshots in disposable PostgreSQL',()=>{
     expect(current.status).toBe(200);expect((await current.json()).success).toBe(true);
   },15000);
  }
+ it('returns paper and first grade from the same repeatable read despite concurrent edit',async()=>{
+  const f=await fixture(true);
+  // Disposable fixture only: remove initial row to simulate an unattempted paper.
+  await prisma.submission.delete({where:{id:f.grade.id}});
+  let fetched!:()=>void,release!:()=>void;
+  const ready=new Promise<void>(r=>{fetched=r}),hold=new Promise<void>(r=>{release=r});
+  const get=examService.getExam.bind(examService);
+  const spy=vi.spyOn(examService,'getExam').mockImplementationOnce(async(id,tx)=>{
+    const result=await get(id,tx);fetched();await hold;return result;
+  });
+  const path='/api/submissions?examId='+f.exam.id+'&includePaper=true';
+  const pending=list(f.req(path));
+  try{
+    await ready;
+    // Different transaction commits the edit and first grade atomically.
+    await prisma.$transaction(async tx=>{
+      await tx.exam.update({where:{id:f.exam.id},data:{title:'QA revised paper',questionsJson:f.exam.questionsJson.replace('"correctAnswer":"A"','"correctAnswer":"B"')}});
+      await tx.submission.create({data:{id:f.grade.id,examId:f.exam.id,userId:f.grade.userId,studentName:'QA new version',answersJson:'{"1":"B"}',proctoringReportJson:'{}',score:1,totalScore:1}});
+    });
+  }finally{release();spy.mockRestore();}
+  const original=await pending;expect(original.status).toBe(200);const old=await original.json();
+  expect(old.exam.title).toBe(f.exam.title);expect(old.exam.questions[0].correctAnswer).toBe('A');expect(old.submissions).toEqual([]);
+  const current=await list(f.req(path));expect(current.status).toBe(200);const data=await current.json();
+  expect(data.exam.title).toBe('QA revised paper');expect(data.exam.questions[0].correctAnswer).toBe('B');expect(data.submissions).toHaveLength(1);
+  expect(data.examVersion).not.toBe(old.examVersion);
+ },15000);
  it('does not give a demoted manager another user private result',async()=>{
   const f=await fixture(true);
   const run=(token?:string)=>detail(f.req('/api/submissions/'+f.grade.id,token),{params:{id:f.grade.id}});
