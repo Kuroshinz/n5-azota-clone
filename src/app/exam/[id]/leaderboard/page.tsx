@@ -19,6 +19,8 @@ import {
   Play,
   RotateCcw
 } from 'lucide-react';
+import {useAuth} from '@/context/AuthContext';
+import {csvDocument} from '@/utils/submissionAnalysis';
 import { Navbar } from '@/components/Navbar';
 
 interface LeaderboardEntry {
@@ -35,50 +37,58 @@ export default function ExamLeaderboardPage() {
   const searchParams = useSearchParams();
   const examId = params?.id as string;
   const highlightSubId = searchParams?.get('highlight') || '';
+  const {user,loading:authLoading}=useAuth();
 
-  const [exam, setExam] = useState<any>(null);
-  const [leaderboard, setLeaderboard] = useState<LeaderboardEntry[]>([]);
-  const [totalParticipants, setTotalParticipants] = useState(0);
-  const [loading, setLoading] = useState(true);
+  const [loadedExam, setExam] = useState<any>(null);
+  const [loadedLeaderboard, setLeaderboard] = useState<LeaderboardEntry[]>([]);
+  const [loadedTotal, setTotalParticipants] = useState(0);
+  const [loadingData, setLoading] = useState(true);
   const [unavailable, setUnavailable] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
 
+  const [refresh,setRefresh]=useState(0);
+  const [resolvedScope,setResolvedScope]=useState('');
+  const currentScope=JSON.stringify([examId,highlightSubId,user?.id,refresh]);
+  const confirmed=!authLoading&&resolvedScope===currentScope&&!loadingData;
+  const loading=!confirmed;
+  const exam=confirmed?loadedExam:null;
+  const leaderboard=confirmed?loadedLeaderboard:[];
+  const totalParticipants=confirmed?loadedTotal:0;
   useEffect(() => {
-    if (!examId) return;
+    if (authLoading||!examId) return;
+    const controller=new AbortController();
     const fetchLeaderboard = async () => {
       setLoading(true);
       setUnavailable('');
-      setLeaderboard([]);
+      setExam(null);setTotalParticipants(0);setLeaderboard([]);
       try {
-        const res = await fetch(`/api/exams/${examId}/leaderboard?highlight=${encodeURIComponent(highlightSubId)}`, { cache: 'no-store' });
+        const res = await fetch(`/api/exams/${encodeURIComponent(examId)}/leaderboard?highlight=${encodeURIComponent(highlightSubId)}`, { cache: 'no-store', signal:controller.signal,headers:{'x-zenox-expected-user':user?.id??''} });
         const data = await res.json();
-        if (data.success) {
+        if(controller.signal.aborted)return;
+        if (res.ok&&data.success&&data.exam?.id===examId&&Array.isArray(data.leaderboard)) {
           setExam(data.exam);
-          setLeaderboard(data.leaderboard || []);
+          setLeaderboard(data.leaderboard);
           setTotalParticipants(data.totalParticipants || 0);
           if (data.hidden) setUnavailable('Giáo viên chưa công bố điểm số.');
         } else setUnavailable(data.error || 'Không tải được bảng xếp hạng.');
       } catch (e) {
-        setUnavailable('Không tải được bảng xếp hạng.');
+        if(!controller.signal.aborted)setUnavailable('Không tải được bảng xếp hạng.');
       } finally {
-        setLoading(false);
+        if(!controller.signal.aborted){setResolvedScope(currentScope);setLoading(false);}
       }
     };
     fetchLeaderboard();
-  }, [examId, highlightSubId]);
+    return ()=>controller.abort();
+  }, [examId, highlightSubId, authLoading,user?.id,currentScope,refresh]);
 
   const handleExportLeaderboardCSV = () => {
-    if (leaderboard.length === 0) return;
+    if (!confirmed || unavailable || leaderboard.length === 0) return;
     const headers = ['Hạng', 'Họ và tên thí sinh', 'Điểm số', 'Thang điểm', 'Thời gian nộp'];
     const rows = leaderboard.map(item => [
-      item.rank,
-      `"${(item.studentName || 'Ẩn danh').replace(/"/g, '""')}"`,
-      item.score,
-      item.totalScore,
-      `"${new Date(item.submittedAt).toLocaleString('vi-VN')}"`
+      item.rank,item.studentName || 'Ẩn danh',item.score,item.totalScore,
+      new Date(item.submittedAt).toLocaleString('vi-VN',{timeZone:'Asia/Ho_Chi_Minh'})
     ]);
-
-    const csvContent = '\uFEFF' + [headers.join(','), ...rows.map(r => r.join(','))].join('\r\n');
+    const csvContent = csvDocument([headers,...rows]);
     const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
@@ -112,8 +122,10 @@ export default function ExamLeaderboardPage() {
               <button
                 type="button"
                 onClick={handleExportLeaderboardCSV}
+                disabled={loading||!!unavailable||!leaderboard.length}
                 className="flex items-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-bold text-emerald-800 hover:bg-emerald-100 transition shadow-2xs active:scale-95 cursor-pointer"
                 title="Tải bảng xếp hạng về máy định dạng Excel/CSV"
+                aria-label="Xuất Excel/CSV"
               >
                 <Download className="h-3.5 w-3.5 text-emerald-600" />
                 <span className="hidden sm:inline">Xuất Excel/CSV</span>
@@ -128,6 +140,7 @@ export default function ExamLeaderboardPage() {
                 <Printer className="h-3.5 w-3.5 text-blue-600" />
                 <span className="hidden sm:inline">In đề</span>
               </Link>
+            <button type="button" onClick={()=>setRefresh(v=>v+1)} disabled={loading} className="mx-2 text-xs font-bold text-indigo-700 disabled:opacity-50">Làm mới</button>
             <Link
               href={`/exam/${examId}`}
               className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-500 hover:text-indigo-600 transition mb-2"
