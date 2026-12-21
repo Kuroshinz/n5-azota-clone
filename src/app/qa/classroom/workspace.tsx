@@ -327,15 +327,15 @@ export default function ClassroomWorkspace(){
             {activeAssignment?.status==='in_progress'&&activeAssignment.attempt_deadline!==attempt.deadline&&<button disabled={busy} className="rounded-xl border px-4 py-2 text-sm" onClick={()=>begin(activeAssignment.id)}>Đồng bộ thời gian lượt thi</button>}
             {(!protectedDraft||Object.keys(answers).length>0)&&<button disabled={busy} className="rounded-xl border px-4 py-2 text-sm" onClick={download}>Tải bản nháp</button>}
             {protectedDraft&&<button className="rounded-xl border px-4 py-2 text-sm" onClick={()=>downloadSaved(attempt.id)}>Tải bản nháp gốc đã lưu</button>}
-            <button className="rounded-xl border px-4 py-2 text-sm" onClick={()=>{setAttempt(null);draft.current=null;}}>Về danh sách</button>
+            <button disabled={busy} className="rounded-xl border px-4 py-2 text-sm" onClick={()=>{setAttempt(null);draft.current=null;}}>Về danh sách</button>
           </div>
         </section>}
         {result&&<p role="status" className="rounded-xl border border-emerald-200 bg-emerald-50 p-3 font-bold">{result.score===null?'Đã nộp bài. Điểm chưa được công bố.':'Đã nộp bài: '+result.score+'/'+result.totalScore+' điểm'}</p>}
         {duplicateReceipt&&duplicateReceipt.actorId===data.actorId&&<section role="alert" className="rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950 space-y-2">
           <p>Lượt thi đã có kết quả trước đó. Kết quả chính thức được giữ nguyên; câu trả lời hiện tại chưa được xác nhận là bài đã chấm.</p>
           <div className="flex flex-wrap gap-2">
-            <button className="rounded-lg border px-3 py-2 font-semibold" onClick={()=>exportDraft(duplicateReceipt.attemptId,duplicateReceipt.version,duplicateReceipt.answers)}>Tải câu trả lời hiện tại</button>
-            {hasSaved(duplicateReceipt.attemptId)&&<button className="rounded-lg border px-3 py-2 font-semibold" onClick={()=>downloadSaved(duplicateReceipt.attemptId)}>Tải bản nháp đã giữ</button>}
+            <button disabled={busy} className="rounded-lg border px-3 py-2 font-semibold" onClick={()=>exportDraft(duplicateReceipt.attemptId,duplicateReceipt.version,duplicateReceipt.answers)}>Tải câu trả lời hiện tại</button>
+            {hasSaved(duplicateReceipt.attemptId)&&<button disabled={busy} className="rounded-lg border px-3 py-2 font-semibold" onClick={()=>downloadSaved(duplicateReceipt.attemptId)}>Tải bản nháp đã giữ</button>}
           </div>
         </section>}
         {review&&review.actorId===data.actorId&&<section ref={reviewSection} className={panel}>
@@ -372,11 +372,11 @@ export default function ClassroomWorkspace(){
               {a.status==='expired'&&<p className="text-sm font-semibold text-rose-700">Lượt thi đã hết hạn</p>}
               {a.status==='in_progress'&&a.attempt_deadline&&<p className="text-xs text-indigo-700">Hạn lượt đang làm: {display(a.attempt_deadline)}</p>}
               {a.submitted_at?<div className="space-y-2"><p className="text-sm text-emerald-700 font-semibold">{a.score===null?'Đã nộp. Điểm chưa được công bố.':'Đã nộp: '+a.score+'/'+a.total_score+' điểm'}</p>
-                {a.attempt_id&&hasSaved(a.attempt_id)&&<button className="rounded-lg border px-3 py-2 text-sm" onClick={()=>downloadSaved(a.attempt_id!)}>Tải bản nháp còn lại của bài đã nộp</button>}
+                {a.attempt_id&&hasSaved(a.attempt_id)&&<button disabled={busy} className="rounded-lg border px-3 py-2 text-sm" onClick={()=>downloadSaved(a.attempt_id!)}>Tải bản nháp còn lại của bài đã nộp</button>}
                 {a.can_review&&<button disabled={busy} className="rounded-lg border px-3 py-2 text-sm font-semibold" onClick={()=>openReview(a)}>Xem đáp án bài giao</button>}</div>:
                <div className="flex flex-wrap gap-2">
                  <button disabled={busy||identityChanged||!['available','in_progress'].includes(a.status||'')} className={button} onClick={()=>begin(a.id)}>{a.attempt_id?'Tiếp tục làm bài':'Bắt đầu bài giao'}</button>
-                 {a.attempt_id&&<button className="rounded-xl border px-3 py-2 text-sm" onClick={()=>downloadSaved(a.attempt_id!)}>Tải bản nháp đã lưu</button>}
+                 {a.attempt_id&&<button disabled={busy} className="rounded-xl border px-3 py-2 text-sm" onClick={()=>downloadSaved(a.attempt_id!)}>Tải bản nháp đã lưu</button>}
                </div>}
             </article>)}
           </div>
