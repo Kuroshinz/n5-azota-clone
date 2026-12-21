@@ -352,7 +352,7 @@ export default function EditExamPage() {
           if (user?.role === 'ADMIN' || user?.role === 'OWNER') { router.push('/admin'); } else { router.push('/teacher/exams'); }
         }, 1200);
       } else {
-        setSaveError(res.status===409 ? (data.error||'Đề đã thay đổi.')+' Các thay đổi của bạn vẫn ở đây. Mở đề trong thẻ khác để đối chiếu trước khi tải lại.' : data.error || 'Máy chủ chưa xác nhận lưu đề. Vui lòng thử lại.');
+        setSaveError(res.status===401 || data.code==='EXAM_EDITOR_IDENTITY_CHANGED' ? 'Phiên đăng nhập đã thay đổi. Hãy đăng nhập lại đúng tài khoản trong thẻ khác. Các thay đổi của bạn vẫn ở đây.' : res.status===409 ? (data.error||'Đề đã thay đổi.')+' Các thay đổi của bạn vẫn ở đây. Mở đề trong thẻ khác để đối chiếu trước khi tải lại.' : data.error || 'Máy chủ chưa xác nhận lưu đề. Vui lòng thử lại.');
       }
     } catch (e) {
       setSaveError('Chưa thể lưu đề lên máy chủ. Vui lòng thử lại.');

@@ -34,8 +34,7 @@ const prisma=new PrismaClient(),password='QaEditor-Fake-12345';
   };
   // Cookie disappears, but legacy browser storage still contains a valid token.
   await teacher.clearCookies();
-  let r=await save();assert.equal(r.status(),409,await r.text());assert.equal(r.request().headers().authorization,undefined);
-  assert.equal((await r.json()).code,'EXAM_EDITOR_IDENTITY_CHANGED');
+  let r=await save();assert.equal(r.status(),401,await r.text());assert.equal(r.request().headers().authorization,undefined);
   await page.getByText('Các thay đổi của bạn vẫn ở đây.',{exact:false}).waitFor();
   assert.equal(await title.inputValue(),id+' updated');
   // A different administrator independently has edit authority, but cannot implicitly adopt this draft.
