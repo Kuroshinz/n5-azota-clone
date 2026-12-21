@@ -193,10 +193,10 @@ export class ExamService {
     return null;
   }
 
-  public async listExams(authorId?: string): Promise<Exam[]> {
+  public async listExams(authorId?: string,db:Pick<Prisma.TransactionClient,'exam'>=prisma): Promise<Exam[]> {
     if (isDatabaseConfigured) {
       try {
-        const records = await prisma.exam.findMany({
+        const records = await db.exam.findMany({
           where: authorId ? { authorId } : undefined,
           include: {
             author: {

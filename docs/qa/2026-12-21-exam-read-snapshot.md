@@ -1,0 +1,5 @@
+# P0 — ordinary exam read snapshots
+Follow-up to main e04b15f. Ordinary authenticated exam list and detail check current credential/role in a repeatable-read snapshot before any private paper is retrieved. Manager list after demotion cannot broaden query; a foreign private detail stays forbidden. Guest detail uses the same snapshot for exam and PIN ticket (no migration/write). Explicit public catalog stays summary-only and independent of session; invalid signed-in dashboard token is rejected rather than silently returning the public catalog. Teacher list clears prior cards on refresh, including on failure.
+- Scope: no DB/schema/config/secret change, no data operation outside disposable fixture DB. Existing submission write gates unchanged.
+- Required exact-tree gate: TypeScript, full Vitest, production build, all opt-in PostgreSQL tests, real localhost desktop/mobile QA (new teacher reset race plus existing browser regression).
+- Next: ordinary submission history and published-review read authority; classroom QA remains separate pending schema authorization.
