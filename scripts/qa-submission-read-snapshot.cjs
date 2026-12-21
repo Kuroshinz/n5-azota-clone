@@ -18,20 +18,25 @@ const prisma=new PrismaClient(),password='QaRead-Fake-12345',changed='QaRead-Fak
    let r=await ctx.request.post(base+'/api/exams',{data:{publish:true,exam}});assert.equal(r.status(),200,await r.text());
    await prisma.submission.create({data:{id:gradeId,examId:id,userId:actor.id,studentName:'QA Grade Reader',answersJson:'{"1":"A"}',proctoringReportJson:'{}',score:10,totalScore:10}});
    const p=await ctx.newPage();
+   await p.goto(base+'/exam/'+id+'/result/'+gradeId);
+   await p.getByText('10.00',{exact:true}).first().waitFor();
    let ready,release;const locked=new Promise(r=>{ready=r}),hold=new Promise(r=>{release=r});
    const hash=await bcrypt.hash(changed,12);
    const writer=prisma.$transaction(async tx=>{await tx.user.update({where:{id:actor.id},data:{passwordHash:hash}});ready();await hold;},{timeout:15000});
    await locked;
-   const pending=p.waitForResponse(r=>r.url().endsWith('/api/submissions/'+gradeId)&&r.request().method()==='GET');
+   // Use a fetch whose body is consumed by the page, not Playwright's response
+   // inspection of a 503 body the result component intentionally does not read.
+   const pending=p.evaluate(async grade=>{const response=await fetch('/api/submissions/'+grade,{cache:'no-store'});return {status:response.status,body:await response.json()};},gradeId);
    try{
-    await p.goto(base+'/exam/'+id+'/result/'+gradeId,{waitUntil:'domcontentloaded'});let blocked=false;
+    let blocked=false;
     for(let i=0;i<55;i++){
      const [entry]=await prisma.$queryRaw`SELECT count(*)::int AS n FROM pg_stat_activity WHERE datname=current_database() AND wait_event_type='Lock' AND query LIKE '%users%FOR %'`;
      if(entry.n){blocked=true;break;}await new Promise(r=>setTimeout(r,80));
     }
     assert.ok(blocked,'result did not wait for current actor');
    }finally{release()}
-   await writer;r=await pending;assert.ok([401,503].includes(r.status()),await r.text());const data=await r.json();assert.equal(data.success,false);assert.equal(data.submission,undefined);assert.equal(data.exam,undefined);
+   await writer;const raced=await pending;assert.ok([401,503].includes(raced.status),JSON.stringify(raced));const data=raced.body;assert.equal(data.success,false);assert.equal(data.submission,undefined);assert.equal(data.exam,undefined);
+   await p.reload();
    await p.getByRole('heading',{name:/Chưa tải được kết quả|Không tìm thấy bài làm/}).waitFor();
    assert.equal(await p.getByText('10.00',{exact:true}).count(),0);
    assert.equal((await ctx.request.get(base+'/api/submissions/'+gradeId)).status(),403);

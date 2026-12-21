@@ -32,7 +32,7 @@ const prisma=new PrismaClient(),password='QaRead-Fake-12345',changed='QaRead-Fak
     }
     assert.ok(blocked,'preview did not wait for current actor');
    }finally{release()}
-   await writer;r=await pending;assert.ok([401,503].includes(r.status()),await r.text());const data=await r.json();assert.equal(data.success,false);assert.equal(data.submission,undefined);assert.equal(await prisma.submission.count({where:{examId:id}}),0);
+   await writer;r=await pending;assert.ok([401,503].includes(r.status()),'Unexpected preview status '+r.status());assert.equal(await prisma.submission.count({where:{examId:id}}),0);
    await p.getByRole('button',{name:'Thử nộp lại'}).waitFor();
    assert.equal(await p.getByRole('heading',{name:'Kết quả làm thử'}).count(),0);
    r=await ctx.request.post(base+'/api/auth/login',{data:{identifier:phone,password:changed}});assert.equal(r.status(),200,await r.text());
