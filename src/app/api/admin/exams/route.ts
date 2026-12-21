@@ -156,8 +156,8 @@ export async function POST(req: NextRequest) {
         revisions=entries.map(({id,revision})=>({id,revision}));
       }
       const result = action === 'bulk_delete'
-        ? {count: await deleteEmptyExams(ids,revisions,{actorId:auth!.userId,adminOnly:true})}
-        : await updateExamVisibility(ids,isPublic,revisions,{actorId:auth!.userId,adminOnly:true});
+        ? {count: await deleteEmptyExams(ids,revisions,{actorId:auth!.userId,adminOnly:true,session:auth!})}
+        : await updateExamVisibility(ids,isPublic,revisions,{actorId:auth!.userId,adminOnly:true,session:auth!});
       const verb = action === 'bulk_delete' ? 'xóa' : 'cập nhật';
       return NextResponse.json({success:true, count:result.count,
         message: `Đã ${verb} ${result.count}/${ids.length} đề thi.`});
@@ -175,7 +175,7 @@ export async function POST(req: NextRequest) {
       }
 
       const cloned=privateExamClone(original,original.authorId||auth!.userId,'[Bản sao] '+original.title);
-      await examService.saveExam(cloned,{source:examId,sourceRevision:original.editRevision,durable:true,createOnly:true,authority:{actorId:auth!.userId,adminOnly:true}});
+      await examService.saveExam(cloned,{source:examId,sourceRevision:original.editRevision,durable:true,createOnly:true,authority:{actorId:auth!.userId,adminOnly:true,session:auth!}});
       return NextResponse.json({
         success: true,
         message: 'Đã nhân bản đề thi thành công',
@@ -249,7 +249,7 @@ export async function PUT(req: NextRequest) {
     if(existing.isPublic===false&&updated.isPublic===true){
       const issue=examPublicationError(updated);if(issue)return invalid(issue);
     }
-    await examService.saveExam(updated, {durable:true,expected:existing,authority:{actorId:auth!.userId,adminOnly:true}});
+    await examService.saveExam(updated, {durable:true,expected:existing,authority:{actorId:auth!.userId,adminOnly:true,session:auth!}});
     return NextResponse.json({
       success: true,
       message: 'Cập nhật thông tin đề thi thành công',
@@ -285,7 +285,7 @@ export async function PATCH(req: NextRequest) {
       body.editRevision!==undefined&&!validEditRevision(body.editRevision))
       return NextResponse.json({success:false,error:'Dữ liệu hoặc phiên bản xác nhận không hợp lệ.'},{status:400});
     const {examId,isPublic,editRevision}=body;
-    const updated=await updateExamVisibility([examId],isPublic,editRevision===undefined?undefined:[{id:examId,revision:editRevision}],{actorId:auth!.userId,adminOnly:true});
+    const updated=await updateExamVisibility([examId],isPublic,editRevision===undefined?undefined:[{id:examId,revision:editRevision}],{actorId:auth!.userId,adminOnly:true,session:auth!});
     if(!updated.count)return NextResponse.json({success:false,error:'Không tìm thấy đề thi'},{status:404});
     return NextResponse.json({success:true,exam:updated.exam});
   } catch (err: any) {
@@ -327,7 +327,7 @@ export async function DELETE(req: NextRequest) {
 
     const revision=req.headers.get('x-exam-edit-revision');
     if(revision!==null&&!validEditRevision(revision))return NextResponse.json({success:false,error:'Phiên bản xác nhận không hợp lệ.'},{status:400});
-    const count = await deleteEmptyExams([examId],revision===null?undefined:{id:examId,revision},{actorId:auth!.userId,adminOnly:true});
+    const count = await deleteEmptyExams([examId],revision===null?undefined:{id:examId,revision},{actorId:auth!.userId,adminOnly:true,session:auth!});
     if (!count) return NextResponse.json({success:false,error:'Không tìm thấy đề thi'}, {status:404});
     return NextResponse.json({ success: true, message: 'Đã xóa đề thi thành công' });
   } catch (err: any) {

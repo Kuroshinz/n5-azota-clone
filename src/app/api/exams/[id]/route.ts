@@ -122,7 +122,7 @@ export async function PUT(
     if(existing.isPublic===false&&updatedExam.isPublic===true){
       const issue=examPublicationError(updatedExam);if(issue)return NextResponse.json({success:false,error:issue},{status:400});
     }
-    await examService.saveExam(updatedExam, {durable:true,expected:existing,authority:{actorId:currentUser.userId}});
+    await examService.saveExam(updatedExam, {durable:true,expected:existing,authority:{actorId:currentUser.userId,session:currentUser}});
     return NextResponse.json({ success: true, exam: updatedExam });
   } catch (error: any) {
     const authFailure = authErrorResponse(error);
@@ -162,7 +162,7 @@ export async function DELETE(
     if(confirmed!==null&&!validEditRevision(confirmed))return NextResponse.json({success:false,error:'Phiên bản xác nhận xóa đề không hợp lệ.'},{status:400});
     checkEditRevision(confirmed??undefined,existing);
     if(!existing.editRevision)throw new ExamEditConflict();
-    const success = await examService.deleteExam(id,existing.editRevision,{actorId:currentUser.userId});
+    const success = await examService.deleteExam(id,existing.editRevision,{actorId:currentUser.userId,session:currentUser});
     if (!success) {
       return NextResponse.json({ success: false, error: 'Không thể xóa đề thi' }, { status: 400 });
     }
@@ -208,7 +208,7 @@ export async function POST(
       body.title!==undefined&&(typeof body.title!=='string'||!body.title.trim()))
       return NextResponse.json({success:false,error:'Dữ liệu nhân bản không hợp lệ.'},{status:400});
     const clonedExam=privateExamClone(existing,currentUser.userId,body.title?.trim()||existing.title+' (Bản sao)');
-    await examService.saveExam(clonedExam,{source:id,sourceRevision:existing.editRevision,durable:true,createOnly:true,authority:{actorId:currentUser.userId}});
+    await examService.saveExam(clonedExam,{source:id,sourceRevision:existing.editRevision,durable:true,createOnly:true,authority:{actorId:currentUser.userId,session:currentUser}});
     return NextResponse.json({ success: true, exam: clonedExam });
   } catch (error: any) {
     const authFailure = authErrorResponse(error);

@@ -1,10 +1,11 @@
+import {rememberCredential} from '@/server/sessionAuthority';
 import {beforeEach,describe,expect,it,vi} from 'vitest';
 import {NextRequest} from 'next/server';
 import {PUT} from '@/app/api/admin/exams/route';
 const mocks=vi.hoisted(()=>({getExam:vi.fn(),saveExam:vi.fn(),findUser:vi.fn(),allowed:true}));
 vi.mock('@/server/examService',()=>({examService:{getExam:mocks.getExam,saveExam:mocks.saveExam}}));
 vi.mock('@/server/prisma',()=>({isDatabaseConfigured:true,prisma:{user:{findUnique:mocks.findUser}}}));
-vi.mock('@/server/authService',()=>({getAuthUser:()=>({userId:'owner',role:'OWNER'}),isAdminOrOwner:()=>mocks.allowed}));
+vi.mock('@/server/authService',()=>({getAuthUser:()=>rememberCredential({userId:'owner',role:'OWNER'},'fake'),isAdminOrOwner:()=>mocks.allowed}));
 const revision='a'.repeat(64);
 const original={id:'paper',title:'QA',durationMinutes:20,authorId:'teacher',isPublic:false,questions:[{id:1}],editRevision:revision,settings:{showResultAfterSubmit:'hidden',startTime:'2026-12-20T01:00:00Z',endTime:'2026-12-20T10:00:00Z',password:'••••••••'}};
 const put=(data:unknown)=>PUT(new NextRequest('http://localhost/api/admin/exams',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)}));
@@ -20,7 +21,7 @@ describe('admin quick edit integrity',()=>{
  });
  it('preserves hidden settings, schedule, PIN and question revision on a valid edit',async()=>{
    expect((await put({examId:'paper',editRevision:revision,title:' Revised ',durationMinutes:30,settings:{shuffleOptions:true},authorId:'other'})).status).toBe(200);
-   expect(mocks.saveExam).toHaveBeenCalledWith(expect.objectContaining({title:'Revised',durationMinutes:30,authorId:'other',isPublic:false,questions:original.questions,settings:expect.objectContaining({...original.settings,shuffleOptions:true})}),{durable:true,expected:original,authority:{actorId:'owner',adminOnly:true}});
+   expect(mocks.saveExam).toHaveBeenCalledWith(expect.objectContaining({title:'Revised',durationMinutes:30,authorId:'other',isPublic:false,questions:original.questions,settings:expect.objectContaining({...original.settings,shuffleOptions:true})}),{durable:true,expected:original,authority:{actorId:'owner',adminOnly:true,session:expect.objectContaining({userId:'owner'})}});
  });
  it('rejects a stale revision without writing',async()=>{
    expect((await put({examId:'paper',editRevision:'b'.repeat(64),title:'stale'})).status).toBe(409);expect(mocks.saveExam).not.toHaveBeenCalled();

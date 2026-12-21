@@ -71,7 +71,7 @@ export async function POST(request: NextRequest) {
       exam.settings=mergeExamSettings(undefined,body.settings);
       exam.authorId=authorId;
       exam.isPublic=body.isPublic??true;
-      await examService.saveExam(exam,{durable:true,createOnly:true,authority:{actorId:authorId}});
+      await examService.saveExam(exam,{durable:true,createOnly:true,authority:{actorId:authorId,session:currentUser}});
       return NextResponse.json({ success: true, exam });
     }
 
@@ -131,7 +131,7 @@ export async function POST(request: NextRequest) {
       if(existing?.isPublic===false&&exam.isPublic===true){
         const issue=examPublicationError(exam);if(issue)return NextResponse.json({success:false,error:issue},{status:400});
       }
-      await examService.saveExam(exam,{durable:true,expected:existing??undefined,createOnly:!existing,authority:{actorId:authorId}});
+      await examService.saveExam(exam,{durable:true,expected:existing??undefined,createOnly:!existing,authority:{actorId:authorId,session:currentUser}});
       return NextResponse.json({ success: true, exam });
     }
 

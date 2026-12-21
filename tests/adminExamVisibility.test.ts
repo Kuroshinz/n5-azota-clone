@@ -1,3 +1,4 @@
+import {rememberCredential} from '@/server/sessionAuthority';
 import {beforeEach,describe,expect,it,vi} from 'vitest';
 import {NextRequest} from 'next/server';
 import {rowEditRevision} from '@/server/examVersion';
@@ -6,7 +7,7 @@ import {PUT as teacherPut} from '@/app/api/exams/[id]/route';
 import {POST as fullPost} from '@/app/api/exams/route';
 const db=vi.hoisted(()=>({$transaction:vi.fn(),$queryRaw:vi.fn(),exam:{findMany:vi.fn(),updateMany:vi.fn(),update:vi.fn()},user:{findUnique:vi.fn()},getExam:vi.fn(),saveExam:vi.fn()}));
 vi.mock('@/server/prisma',()=>({prisma:db,isDatabaseConfigured:true}));
-vi.mock('@/server/authService',()=>({getAuthUser:()=>({userId:'owner',role:'OWNER'}),isAdminOrOwner:()=>true}));
+vi.mock('@/server/authService',()=>({getAuthUser:()=>rememberCredential({userId:'owner',role:'OWNER'},'fake'),isAdminOrOwner:()=>true}));
 vi.mock('@/server/examService',()=>({examService:{getExam:db.getExam,saveExam:db.saveExam}}));
 const questions=[{id:1,content:'QA?',rawText:'QA?',score:10,options:[{key:'A',content:'A'},{key:'B',content:'B'}],correctAnswer:'A'}];
 const fixture=(id:string)=>({id,title:'QA '+id,durationMinutes:20,totalQuestions:1,authorId:'owner',isPublic:false,createdAt:new Date('2026-12-20T00:00:00Z'),questionsJson:JSON.stringify(questions),settingsJson:'{"showResultAfterSubmit":"hidden","pinDigest":"fixture"}'});
@@ -18,7 +19,7 @@ const req=(method:string,body:unknown,url='http://localhost/api/admin/exams')=>n
 const patch=(data:unknown)=>PATCH(req('PATCH',data));
 const bulk=(isPublic:boolean,revisions:unknown)=>POST(req('POST',{action:'bulk_visibility',examIds:['one','two'],isPublic,editRevisions:revisions}));
 beforeEach(()=>{
- vi.resetAllMocks();db.$transaction.mockImplementation(async fn=>fn(db));db.$queryRaw.mockImplementation(async q=>String(q.strings).includes('FROM users')?[{id:'owner',role:'OWNER'}]:[{id:'one'}]);db.exam.findMany.mockResolvedValue([one]);db.exam.updateMany.mockResolvedValue({count:1});db.exam.update.mockResolvedValue({...one,isPublic:true});db.getExam.mockResolvedValue(toExam(one));db.saveExam.mockResolvedValue(toExam(one));
+ vi.resetAllMocks();db.$transaction.mockImplementation(async fn=>fn(db));db.$queryRaw.mockImplementation(async q=>String(q.strings).includes('FROM users')?[{id:'owner',role:'OWNER',passwordHash:'fake'}]:[{id:'one'}]);db.exam.findMany.mockResolvedValue([one]);db.exam.updateMany.mockResolvedValue({count:1});db.exam.update.mockResolvedValue({...one,isPublic:true});db.getExam.mockResolvedValue(toExam(one));db.saveExam.mockResolvedValue(toExam(one));
 });
 describe('confirmed publication and visibility',()=>{
  it('rejects stale single visibility before changing the paper',async()=>{
@@ -32,7 +33,7 @@ describe('confirmed publication and visibility',()=>{
   expect((await patch({examId:'one',isPublic:false})).status).toBe(200);
  });
  it('refuses stale sibling or malformed sibling in bulk without any visibility change',async()=>{
-  db.$queryRaw.mockImplementation(async q=>String(q.strings).includes('FROM users')?[{id:'owner',role:'OWNER'}]:[{id:'one'},{id:'two'}]);
+  db.$queryRaw.mockImplementation(async q=>String(q.strings).includes('FROM users')?[{id:'owner',role:'OWNER',passwordHash:'fake'}]:[{id:'one'},{id:'two'}]);
   db.exam.findMany.mockResolvedValue([one,{...two,title:'Changed'}]);
   expect((await bulk(true,[rev(one),rev(two)])).status).toBe(409);expect(db.exam.updateMany).not.toHaveBeenCalled();
   db.exam.findMany.mockResolvedValue([one,{...two,questionsJson:'[]'}]);
@@ -44,7 +45,7 @@ describe('confirmed publication and visibility',()=>{
   expect(db.$transaction).not.toHaveBeenCalled();
  });
  it('publishes validated current rows atomically with only visibility changed',async()=>{
-  db.$queryRaw.mockImplementation(async q=>String(q.strings).includes('FROM users')?[{id:'owner',role:'OWNER'}]:[{id:'one'},{id:'two'}]);db.exam.findMany.mockResolvedValue([one,two]);db.exam.updateMany.mockResolvedValue({count:2});
+  db.$queryRaw.mockImplementation(async q=>String(q.strings).includes('FROM users')?[{id:'owner',role:'OWNER',passwordHash:'fake'}]:[{id:'one'},{id:'two'}]);db.exam.findMany.mockResolvedValue([one,two]);db.exam.updateMany.mockResolvedValue({count:2});
   expect((await bulk(true,[rev(one),rev(two)])).status).toBe(200);
   expect(db.$queryRaw.mock.calls[0][0].sql).toContain('FOR UPDATE');
   expect(db.exam.updateMany).toHaveBeenCalledWith({where:{id:{in:['one','two']}},data:{isPublic:true}});
