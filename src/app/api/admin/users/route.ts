@@ -1,3 +1,4 @@
+import {withAdminRead,adminReadFailure,privateReadHeaders} from '@/server/adminReadAuthority';
 import {AccountMutationError,createManagedAccount,mutateAccounts,singleAccountRevision,validateAccountChanges,validAccountId} from '@/server/accountMutation';
 import { AccountDeletionConflict, deleteUnusedAccounts } from '@/server/accountDeletion';
 import {accountEditRevision,parseAccountRevisions,validAccountRevision} from '@/server/accountRevision';
@@ -38,10 +39,10 @@ function normalizeAdminUser<T extends { phone: string; role: string }>(user: T) 
 export async function GET(req: NextRequest) {
   try {
     const auth = await verifiedManager(req);
-    if (!isAdminOrOwner(auth)) {
+    if (!auth || !isAdminOrOwner(auth)) {
       return NextResponse.json(
         { success: false, error: 'Bạn không có quyền truy cập' },
-        { status: 403 }
+        { status: 403,headers:privateReadHeaders }
       );
     }
 
@@ -50,6 +51,7 @@ export async function GET(req: NextRequest) {
     const role = searchParams.get('role');
 
     if (!isDatabaseConfigured) {
+      if(process.env.NODE_ENV==='production')return NextResponse.json({success:false,error:'Không tải được dữ liệu tài khoản.'},{status:503,headers:privateReadHeaders});
       let localUsers = getLocalUsers().map(normalizeAdminUser);
       if (role) {
         localUsers = localUsers.filter(u => u.role === role);
@@ -61,11 +63,11 @@ export async function GET(req: NextRequest) {
           (u.email && u.email.toLowerCase().includes(query))
         );
       }
-      return NextResponse.json({ success: true, users: localUsers });
+      return NextResponse.json({ success: true, users: localUsers },{headers:privateReadHeaders});
     }
 
     try {
-      const users = await prisma.user.findMany({
+      const users = await withAdminRead(auth,tx=>tx.user.findMany({
         where: {
           AND: [
             query ? {
@@ -93,17 +95,18 @@ export async function GET(req: NextRequest) {
             }
           }
         }
-      });
+      }));
 
       const normalizedUsers = users.map(row=>{const editRevision=accountEditRevision(row);const {updatedAt,...user}=row;return {...normalizeAdminUser(user),editRevision};});
-      return NextResponse.json({ success: true, users: role ? normalizedUsers.filter(user => user.role === role) : normalizedUsers });
-    } catch {
-      return NextResponse.json({ success: false, error: 'Không tải được dữ liệu tài khoản.' }, { status: 503 });
+      return NextResponse.json({ success: true, users: role ? normalizedUsers.filter(user => user.role === role) : normalizedUsers },{headers:privateReadHeaders});
+    } catch(error) {
+      const failure=adminReadFailure(error);if(failure)return failure;
+      return NextResponse.json({ success: false, error: 'Không tải được dữ liệu tài khoản.' }, { status: 503,headers:privateReadHeaders });
     }
   } catch (err: any) {
-    const authFailure = authErrorResponse(err);
+    const authFailure = adminReadFailure(err);
     if (authFailure) return authFailure;
-    return NextResponse.json({ success: false, error: 'Không thể xử lý yêu cầu quản trị.' }, { status: 500 });
+    return NextResponse.json({ success: false, error: 'Không thể xử lý yêu cầu quản trị.' }, { status: 503,headers:privateReadHeaders });
   }
 }
 

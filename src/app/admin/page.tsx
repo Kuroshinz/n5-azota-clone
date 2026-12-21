@@ -219,6 +219,7 @@ export default function AdminDashboardPage() {
   const loadUsers = async (role = userRoleFilter) => {
     const request = ++userRequest.current;
     setSelectedUserIds(new Set());
+    setUsersList([]);
     setUsersFailed(false);
     setLoading(true);
     try {
@@ -226,7 +227,7 @@ export default function AdminDashboardPage() {
       if (userSearch) params.set('q', userSearch);
       if (role) params.set('role', role);
 
-      const res = await fetch(`/api/admin/users?${params.toString()}`);
+      const res = await fetch(`/api/admin/users?${params.toString()}`,{cache:'no-store'});
       const data = await res.json();
       if (request !== userRequest.current) return;
       if (!res.ok || !data.success || !Array.isArray(data.users)) throw new Error();

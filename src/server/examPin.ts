@@ -44,21 +44,36 @@ export async function migratePin(id:string, raw:string) {
   return upgraded;
 }
 
+async function storedSettings(id:string){
+  const row=await prisma.exam.findUnique({where:{id},select:{settingsJson:true}});
+  return row?.settingsJson||null;
+}
 async function digest(id:string) {
   if (!isDatabaseConfigured) return memory.get(id);
-  const row = await prisma.exam.findUnique({where:{id},select:{settingsJson:true}});
-  if (!row?.settingsJson) return undefined;
-  return (await migratePin(id,row.settingsJson)).pinDigest as string | undefined;
+  const raw=await storedSettings(id);
+  // A forged ticket must never trigger a legacy migration.
+  return raw?JSON.parse(raw).pinDigest as string|undefined:undefined;
 }
 
+/** Prepare settings from the exact locked row without performing any separate
+ * write. Only the authorized exam save persists this result. */
+export async function protectStored(settings:Settings, raw:string|null|undefined){
+  const {password,pinDigest:ignored,removePin,...other}=settings;
+  const input=typeof password==='string'?password.trim():'';
+  let pinDigest:string|undefined;
+  if(input&&input!==mask)pinDigest=await hash(input);
+  else if(removePin!==true&&raw){
+    const stored=JSON.parse(raw);
+    pinDigest=stored.pinDigest || (stored.password?.trim()?await hash(stored.password):undefined);
+  }
+  if(input===mask&&!pinDigest&&removePin!==true)throw new Error('Set a new exam PIN');
+  return {...other,...(pinDigest?{pinDigest}:{})};
+}
 export async function protect(id:string, settings:Settings, source?:string, commitLocal=true) {
-  const {password, pinDigest:ignored, removePin, ...other} = settings;
-  const input = typeof password === 'string' ? password.trim() : '';
-  const pinDigest = input && input !== mask ? await hash(input)
-    : removePin === true ? undefined : await digest(source || id);
-  if (input === mask && !pinDigest && removePin !== true) throw new Error('Set a new exam PIN');
-  if (!isDatabaseConfigured && commitLocal) storeLocalPin(id,{pinDigest});
-  return { ...other, ...(pinDigest ? {pinDigest} : {}) };
+  const raw=isDatabaseConfigured?await storedSettings(source||id):JSON.stringify({pinDigest:memory.get(source||id)});
+  const result=await protectStored(settings,raw);
+  if(!isDatabaseConfigured&&commitLocal)storeLocalPin(id,result);
+  return result;
 }
 
 // The memory fallback must not change the PIN before an edit precondition passes.
@@ -72,8 +87,26 @@ function signature(id:string, value:string, expires:number) {
 }
 
 export async function issue(id:string, pin:string) {
-  const value = await digest(id);
-  if (!value || !await bcrypt.compare(mac('zenox-pin:' + pin.trim()), value)) return null;
+  let value:string|undefined;
+  if(isDatabaseConfigured){
+    const raw=await storedSettings(id);
+    if(!raw)return null;
+    const stored=JSON.parse(raw);
+    if(stored.pinDigest){
+      value=stored.pinDigest;
+      if(!value||!await bcrypt.compare(mac('zenox-pin:'+pin.trim()),value))return null;
+    }else{
+      // Validate the legacy secret BEFORE hashing or changing its row. The
+      // migration compare-and-swap rejects a concurrent PIN/settings edit.
+      if(typeof stored.password!=='string'||!stored.password.trim()||
+        !timingSafeEqual(Buffer.from(mac('zenox-pin:'+pin.trim())),Buffer.from(mac('zenox-pin:'+stored.password.trim()))))return null;
+      value=(await migratePin(id,raw)).pinDigest;
+      if(!value)return null;
+    }
+  }else{
+    value=await digest(id);
+    if(!value||!await bcrypt.compare(mac('zenox-pin:'+pin.trim()),value))return null;
+  }
   const expires = Date.now() + 24*3600000;
   return expires + '.' + signature(id,value,expires);
 }

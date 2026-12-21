@@ -1,3 +1,4 @@
+import {withAdminRead,adminReadFailure,privateReadHeaders} from '@/server/adminReadAuthority';
 import {deleteConfirmedSubmission,SubmissionDeletionConflict,submissionChanged,submissionEditRevision,validSubmissionRevision} from '@/server/submissionDeletion';
 import { readStoredAnswers } from '@/server/submissionPayload';
 import { readProctoringReport } from '@/server/proctoringPayload';
@@ -20,10 +21,10 @@ function unavailable() {
 export async function GET(req: NextRequest) {
   try {
     const auth = await getAuthUser(req);
-    if (!isAdminOrOwner(auth)) {
+    if (!auth || !isAdminOrOwner(auth)) {
       return NextResponse.json(
         { success: false, error: 'Bạn không có quyền truy cập' },
-        { status: 403 }
+        { status: 403,headers:privateReadHeaders }
       );
     }
     if (!isDatabaseConfigured) return unavailable();
@@ -34,14 +35,14 @@ export async function GET(req: NextRequest) {
 
 
       try {
-        const record = await prisma.submission.findUnique({
+        const record = await withAdminRead(auth,tx=>tx.submission.findUnique({
           where: { id: subDetailId },
           include: {
             exam: true,
             user: { select: { id: true, fullName: true, phone: true, email: true } }
           }
-        });
-        if (!record) return NextResponse.json({ success: false, error: 'Bài làm không tồn tại' }, { status: 404 });
+        }));
+        if (!record) return NextResponse.json({ success: false, error: 'Bài làm không tồn tại' }, { status: 404,headers:privateReadHeaders });
 
         const storedAnswers=readStoredAnswers(record.answersJson);
         const proctoringReport=readProctoringReport(record.proctoringReportJson);
@@ -73,8 +74,8 @@ export async function GET(req: NextRequest) {
             questions: examQuestions,
             settings: visibleSettings(examSettings),
           }
-        });
-      } catch { return unavailable(); }
+        },{headers:privateReadHeaders});
+      } catch(error) { return adminReadFailure(error)||unavailable(); }
     }
 
     const search = (searchParams.get('q') || '').toLowerCase().trim();
@@ -85,7 +86,7 @@ export async function GET(req: NextRequest) {
 
 
     try {
-      const records = await prisma.submission.findMany({
+      const records = await withAdminRead(auth,tx=>tx.submission.findMany({
         where: query ? {
           OR: [
             { studentName: { contains: query, mode: 'insensitive' } },
@@ -102,7 +103,7 @@ export async function GET(req: NextRequest) {
             select: { id: true, fullName: true, phone: true }
           }
         }
-      });
+      }));
 
       const submissions = records.map(s => {
         const proctoringReport=readProctoringReport(s.proctoringReportJson);
@@ -124,10 +125,10 @@ export async function GET(req: NextRequest) {
         };
       }).filter(s => violationsOnly ? s.hasViolation : true);
 
-      return NextResponse.json({ success: true, submissions:code ? submissions.filter(s=>submissionCode(s.id)===code) : submissions }, {headers:{'Cache-Control':'no-store'}});
-    } catch { return unavailable(); }
+      return NextResponse.json({ success: true, submissions:code ? submissions.filter(s=>submissionCode(s.id)===code) : submissions }, {headers:privateReadHeaders});
+    } catch(error) { return adminReadFailure(error)||unavailable(); }
   } catch (err: any) {
-    const authFailure = authErrorResponse(err);
+    const authFailure = adminReadFailure(err);
     if (authFailure) return authFailure;
     return unavailable();
   }
