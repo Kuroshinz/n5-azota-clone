@@ -1,3 +1,4 @@
+import {withAdminRead,adminReadFailure} from '@/server/adminReadAuthority';
 import {lockSessionActor} from '@/server/sessionAuthority';
 import { authErrorResponse } from '@/server/authErrors';
 import { safeJSON, visibleSettings } from '@/server/examPin';
@@ -16,8 +17,8 @@ const healthUnavailable=()=>NextResponse.json({success:false,error:'Chưa xác n
 export async function GET(req: NextRequest) {
   try {
     const auth = await getAuthUser(req);
-    if (!isAdminOrOwner(auth)) {
-      return NextResponse.json({ success: false, error: 'Bạn không có quyền truy cập' }, { status: 403 });
+    if (!auth || !isAdminOrOwner(auth)) {
+      return NextResponse.json({ success: false, error: 'Bạn không có quyền truy cập' }, { status: 403,headers:privateHeaders });
     }
 
     let usersCount = 0;
@@ -29,14 +30,14 @@ export async function GET(req: NextRequest) {
 
     if (!isDatabaseConfigured && process.env.NODE_ENV === 'production') return healthUnavailable();
     if (isDatabaseConfigured) {
-      [usersCount, examsCount, submissionsCount, recentUsers, recentExams, recentSubs] = await prisma.$transaction(async tx=>Promise.all([
+      [usersCount, examsCount, submissionsCount, recentUsers, recentExams, recentSubs] = await withAdminRead(auth,tx=>Promise.all([
         tx.user.count(),
         tx.exam.count(),
         tx.submission.count(),
         tx.user.findMany({ take: 6, orderBy: { createdAt: 'desc' }, select: { id: true, fullName: true, role: true, createdAt: true } }),
         tx.exam.findMany({ take: 6, orderBy: { createdAt: 'desc' }, select: { id: true, title: true, createdAt: true } }),
         tx.submission.findMany({ take: 6, orderBy: { submittedAt: 'desc' }, select: { id: true, studentName: true, score: true, submittedAt: true } }),
-      ]),{isolationLevel:Prisma.TransactionIsolationLevel.RepeatableRead});
+      ]));
     } else {
       const u = getLocalUsers();
       const e = listLocalExams();
@@ -106,7 +107,7 @@ export async function GET(req: NextRequest) {
       activityLogs: activities.slice(0, 15),
     },{headers:privateHeaders});
   } catch (error) {
-    const authFailure = authErrorResponse(error);
+    const authFailure = adminReadFailure(error);
     if (authFailure) return authFailure;
     return healthUnavailable();
   }

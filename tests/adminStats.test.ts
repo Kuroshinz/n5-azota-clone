@@ -1,3 +1,4 @@
+import {rememberCredential} from '@/server/sessionAuthority';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { NextRequest } from 'next/server';
 import { GET } from '../src/app/api/admin/stats/route';
@@ -7,7 +8,7 @@ const database = vi.hoisted(() => {
   return {
     configured: false,
     authorized: true,
-    prisma: { user: createModel(), exam: createModel(), submission: createModel() },
+    prisma: { user: createModel(), exam: createModel(), submission: createModel(), $transaction:vi.fn(), $queryRaw:vi.fn() },
   };
 });
 
@@ -16,7 +17,7 @@ vi.mock('@/server/prisma', () => ({
   prisma: database.prisma,
 }));
 vi.mock('@/server/authService', () => ({
-  getAuthUser: () => null,
+  getAuthUser: () => database.authorized?rememberCredential({userId:'qa-admin',role:'ADMIN'},'fake'):null,
   isAdminOrOwner: () => database.authorized,
 }));
 
@@ -26,7 +27,9 @@ describe('Admin statistics', () => {
   beforeEach(() => {
     database.authorized = true;
     database.configured = true;
-    for (const model of Object.values(database.prisma)) {
+    database.prisma.$transaction.mockReset().mockImplementation(fn=>fn(database.prisma));
+    database.prisma.$queryRaw.mockReset().mockResolvedValue([{id:'qa-admin',role:'ADMIN',passwordHash:'fake'}]);
+    for (const model of [database.prisma.user,database.prisma.exam,database.prisma.submission]) {
       model.count.mockReset().mockResolvedValue(0);
       model.findMany.mockReset().mockResolvedValue([]);
     }

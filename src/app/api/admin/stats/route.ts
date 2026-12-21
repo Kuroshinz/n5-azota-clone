@@ -1,15 +1,16 @@
+import {withAdminRead,adminReadFailure,privateReadHeaders} from '@/server/adminReadAuthority';
 import { readProctoringReport } from '@/server/proctoringPayload';
-import { authErrorResponse } from '@/server/authErrors';
 import { NextRequest, NextResponse } from 'next/server';
-import { prisma, isDatabaseConfigured } from '@/server/prisma';
+import { isDatabaseConfigured } from '@/server/prisma';
 import { getAuthUser, isAdminOrOwner } from '@/server/authService';
 
 export async function GET(req: NextRequest) {
   try {
-    if (!isAdminOrOwner(await getAuthUser(req))) {
+    const auth=await getAuthUser(req);
+    if (!auth || !isAdminOrOwner(auth)) {
       return NextResponse.json(
         { success: false, error: 'Bạn không có quyền truy cập trang quản trị' },
-        { status: 403 }
+        { status: 403,headers:privateReadHeaders }
       );
     }
 
@@ -18,20 +19,20 @@ export async function GET(req: NextRequest) {
         success: false,
         code: 'DATABASE_NOT_CONFIGURED',
         error: 'Bản triển khai chưa có cấu hình kết nối PostgreSQL.',
-      }, { status: 503 });
+      }, { status: 503,headers:privateReadHeaders });
     }
 
     const [totalUsers, totalExams, totalSubmissions, users, exams, submissions, reports] =
-      await Promise.all([
-        prisma.user.count(),
-        prisma.exam.count(),
-        prisma.submission.count(),
-        prisma.user.findMany({
+      await withAdminRead(auth,tx=>Promise.all([
+        tx.user.count(),
+        tx.exam.count(),
+        tx.submission.count(),
+        tx.user.findMany({
           take: 5,
           orderBy: { createdAt: 'desc' },
           select: { id: true, fullName: true, phone: true, email: true, role: true, createdAt: true },
         }),
-        prisma.exam.findMany({
+        tx.exam.findMany({
           take: 5,
           orderBy: { createdAt: 'desc' },
           select: {
@@ -44,7 +45,7 @@ export async function GET(req: NextRequest) {
             author: { select: { fullName: true } },
           },
         }),
-        prisma.submission.findMany({
+        tx.submission.findMany({
           take: 5,
           orderBy: { submittedAt: 'desc' },
           select: {
@@ -56,8 +57,8 @@ export async function GET(req: NextRequest) {
             exam: { select: { id: true, title: true } },
           },
         }),
-        prisma.submission.findMany({ select: { proctoringReportJson: true } }),
-      ]);
+        tx.submission.findMany({ select: { proctoringReportJson: true } }),
+      ]));
 
     const violationCount = reports.filter(({ proctoringReportJson }) => {
       try {
@@ -72,9 +73,9 @@ export async function GET(req: NextRequest) {
       success: true,
       stats: { totalUsers, totalExams, totalSubmissions, violationCount },
       recent: { users, exams, submissions },
-    });
+    },{headers:privateReadHeaders});
   } catch (error) {
-    const authFailure = authErrorResponse(error);
+    const authFailure = adminReadFailure(error);
     if (authFailure) return authFailure;
     console.error('Admin statistics database query failed', {
       name: error instanceof Error ? error.name : 'UnknownError',
@@ -84,6 +85,6 @@ export async function GET(req: NextRequest) {
       success: false,
       code: 'DATABASE_QUERY_FAILED',
       error: 'Không đọc được thống kê từ PostgreSQL. Kiểm tra kết nối và nhật ký của bản triển khai.',
-    }, { status: 503 });
+    }, { status: 503,headers:privateReadHeaders });
   }
 }

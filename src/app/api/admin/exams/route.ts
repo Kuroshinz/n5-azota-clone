@@ -1,3 +1,4 @@
+import {adminReadFailure,privateReadHeaders} from '@/server/adminReadAuthority';
 import {ExamMutationForbidden} from '@/server/examAuthority';
 import {updateExamVisibility,InvalidExamPublication} from '@/server/examVisibility';
 import {examPublicationError} from '@/utils/examPublication';
@@ -26,10 +27,10 @@ function unavailable() {
 export async function GET(req: NextRequest) {
   try {
     const auth = await getAuthUser(req);
-    if (!isAdminOrOwner(auth)) {
+    if (!auth || !isAdminOrOwner(auth)) {
       return NextResponse.json(
         { success: false, error: 'Bạn không có quyền truy cập' },
-        { status: 403 }
+        { status: 403,headers:privateReadHeaders }
       );
     }
     if (!isDatabaseConfigured) return unavailable();
@@ -40,8 +41,8 @@ export async function GET(req: NextRequest) {
 
     if (examDetailId) {
       if (isAnalytics) {
-        const snapshot=await readExamAnalyticsSnapshot(examDetailId);
-        if(!snapshot)return NextResponse.json({success:false,error:'Đề thi không tồn tại'},{status:404});
+        const snapshot=await readExamAnalyticsSnapshot(examDetailId,auth);
+        if(!snapshot)return NextResponse.json({success:false,error:'Đề thi không tồn tại'},{status:404,headers:privateReadHeaders});
         const {exam,submissions}=snapshot;
         return NextResponse.json({
           success:true,exam,analytics:buildExamAnalytics(exam.questions,submissions),
@@ -113,7 +114,7 @@ export async function GET(req: NextRequest) {
       return NextResponse.json({success:true,exams:summaries},{headers:{'Cache-Control':'private, no-store'}});
     } catch { return unavailable(); }
   } catch (err: any) {
-    const authFailure = authErrorResponse(err);
+    const authFailure = adminReadFailure(err);
     if (authFailure) return authFailure;
     return unavailable();
   }
