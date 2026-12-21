@@ -3,7 +3,7 @@ import { authErrorResponse } from '@/server/authErrors';
 import { NextRequest, NextResponse } from 'next/server';
 import { examService } from '@/server/examService';
 import { getAuthUser } from '@/server/authService';
-import { managesExam, resultPolicy, studentResult, studentReviewExam, privateResultHeaders } from '@/server/resultPolicy';
+import { managesExam, resultIdentityConflict, resultPolicy, studentResult, studentReviewExam, privateResultHeaders } from '@/server/resultPolicy';
 
 export async function GET(request: NextRequest, { params }: { params: { id: string } }) {
   const reply = (data: object, status = 200) => NextResponse.json(data, { status, headers: privateResultHeaders });
@@ -11,6 +11,7 @@ export async function GET(request: NextRequest, { params }: { params: { id: stri
     if (!params.id) return reply({ success: false, error: 'Thiếu mã bài nộp' }, 400);
     const identity=await getAuthUser(request);
     return await withExamRead(identity,async(tx,viewer)=>{
+      const conflict=resultIdentityConflict(request,viewer);if(conflict)return conflict;
       const submission = await examService.getSubmission(params.id,tx);
       if (!submission) return reply({ success: false, error: 'Không tìm thấy bài nộp' }, 404);
       const exam = await examService.getExam(submission.examId,tx);

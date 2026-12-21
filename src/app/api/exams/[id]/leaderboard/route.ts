@@ -2,7 +2,7 @@ import {withExamRead} from '@/server/examReadSnapshot';
 import { authErrorResponse } from '@/server/authErrors';
 import { NextRequest, NextResponse } from 'next/server';
 import { getAuthUser } from '@/server/authService';
-import { managesExam, resultPolicy, privateResultHeaders } from '@/server/resultPolicy';
+import { managesExam, resultIdentityConflict, resultPolicy, privateResultHeaders } from '@/server/resultPolicy';
 import { examService } from '@/server/examService';
 
 
@@ -13,15 +13,16 @@ export async function GET(
   try {
     const { id: examId } = params;
     if (!examId) {
-      return NextResponse.json({ success: false, error: 'Thiếu mã đề thi' }, { status: 400 });
+      return NextResponse.json({ success: false, error: 'Thiếu mã đề thi' }, { status: 400,headers:privateResultHeaders });
     }
 
     const identity=await getAuthUser(req);
     return await withExamRead(identity,async(tx,viewer)=>{
+      const conflict=resultIdentityConflict(req,viewer);if(conflict)return conflict;
       // Verify exam existence and get title
       const exam = await examService.getExam(examId,tx);
       if (!exam) {
-        return NextResponse.json({ success: false, error: 'Đề thi không tồn tại' }, { status: 404 });
+        return NextResponse.json({ success: false, error: 'Đề thi không tồn tại' }, { status: 404,headers:privateResultHeaders });
       }
 
       const manager = managesExam(exam, viewer);

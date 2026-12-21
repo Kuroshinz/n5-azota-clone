@@ -1,4 +1,6 @@
 'use client';
+import {useAuth} from '@/context/AuthContext';
+import { escapeHtmlText } from '@/utils/escapeHtmlText';
 import { examCode as shortExamCode } from '@/utils/examCode';
 
 import React, { useState, useEffect, useRef } from 'react';
@@ -24,44 +26,56 @@ export default function ExamPrintPage() {
   const params = useParams();
   const router = useRouter();
   const examId = (params?.id as string) || '';
+  const {user,loading:authLoading}=useAuth();
 
   const [exam, setExam] = useState<Exam | null>(null);
   const [loading, setLoading] = useState(true);
+  const [refresh,setRefresh]=useState(0);
+  const [resolvedScope,setResolvedScope]=useState('');
+  const currentScope=JSON.stringify([examId,user?.id,refresh]);
+  const confirmed=!authLoading&&!loading&&resolvedScope===currentScope;
+  const [manager,setManager]=useState(false);
+  const [failed,setFailed]=useState(false);
+  const [identityChanged,setIdentityChanged]=useState(false);
 
   // Print settings
-  const [showAnswerKey, setShowAnswerKey] = useState(false);
-  const [showExplanations, setShowExplanations] = useState(false);
+  const [wantAnswerKey, setShowAnswerKey] = useState(false);
+  const [wantExplanations, setShowExplanations] = useState(false);
   const [includeAnswerSheet, setIncludeAnswerSheet] = useState(true);
   const [examCode, setExamCode] = useState(() => shortExamCode(examId));
   const [schoolHeader, setSchoolHeader] = useState('BỘ GIÁO DỤC VÀ ĐÀO TẠO / HỆ THỐNG KHẢO THÍ ZENOX EXAM');
   const [fontSize, setFontSize] = useState<'sm' | 'base' | 'lg'>('base');
 
   const printAreaRef = useRef<HTMLDivElement>(null);
+  const showAnswerKey=confirmed&&manager&&wantAnswerKey;
+  const showExplanations=confirmed&&manager&&wantExplanations;
 
   useEffect(() => {
-    if (!examId) return;
+    if (authLoading||!examId) return;
     setExamCode(shortExamCode(examId));
 
     let active=true;
-    setExam(null);
+    const controller=new AbortController();
+    setExam(null);setManager(false);setFailed(false);setIdentityChanged(false);
+    setShowAnswerKey(false);setShowExplanations(false);
     setLoading(true);
     // Printing follows the current server access policy, never a stale cache.
-    fetch(`/api/exams/${examId}`,{cache:'no-store'})
-      .then(res=>res.json())
+    fetch(`/api/exams/${encodeURIComponent(examId)}`,{cache:'no-store',signal:controller.signal,headers:{'x-zenox-expected-user':user?.id??''}})
+      .then(res=>{if(res.status===409){if(active)setIdentityChanged(true);throw new Error();}if(res.status>=500)throw new Error();return res.json();})
       .then(data=>{
-        if(active&&data.success&&!data.locked&&!data.scheduleBlocked&&data.exam?.questions?.length)setExam(data.exam);
+        if(active&&data.success&&!data.locked&&!data.scheduleBlocked&&data.exam?.id===examId&&data.exam?.questions?.length){setManager(data.isAuthor===true);setExam(data.exam);}
       })
-      .catch(()=>{})
-      .finally(()=>{if(active)setLoading(false);});
-    return()=>{active=false;};
-  }, [examId]);
+      .catch(()=>{if(active)setFailed(true);})
+      .finally(()=>{if(active){setResolvedScope(currentScope);setLoading(false);}});
+    return()=>{active=false;controller.abort();};
+  }, [examId,authLoading,user?.id,refresh,currentScope]);
 
   const handlePrint = () => {
-    window.print();
+    if(confirmed&&exam)window.print();
   };
 
   const handleDownloadWord = () => {
-    if (!exam) return;
+    if (!confirmed||!exam) return;
 
     const printElement = printAreaRef.current;
     if (!printElement) return;
@@ -70,7 +84,7 @@ export default function ExamPrintPage() {
       <html xmlns:o='urn:schemas-microsoft-com:office:office' xmlns:w='urn:schemas-microsoft-com:office:word' xmlns='http://www.w3.org/TR/REC-html40'>
       <head>
         <meta charset='utf-8'>
-        <title>${exam.title}</title>
+        <title>${escapeHtmlText(exam.title)}</title>
         <style>
           body { font-family: 'Times New Roman', Times, serif; font-size: 13pt; line-height: 1.35; color: #000; }
           .header-table { width: 100%; border-collapse: collapse; margin-bottom: 20px; }
@@ -102,7 +116,7 @@ export default function ExamPrintPage() {
     URL.revokeObjectURL(url);
   };
 
-  if (loading) {
+  if (!confirmed) {
     return (
       <div className="flex min-h-screen items-center justify-center text-gray-500 font-medium">
         Đang tải bản in đề thi...
@@ -113,7 +127,8 @@ export default function ExamPrintPage() {
   if (!exam) {
     return (
       <div className="flex min-h-screen flex-col items-center justify-center p-6 text-center">
-        <p className="text-gray-700 font-bold mb-4">Không tìm thấy thông tin đề thi để in!</p>
+        <p className="text-gray-700 font-bold mb-4">{identityChanged?'Phiên đăng nhập đã thay đổi. Hãy đăng nhập lại đúng tài khoản.':failed?'Chưa tải được bản in đề thi.':'Không tìm thấy thông tin đề thi để in!'}</p>
+        {failed&&<button type="button" onClick={()=>setRefresh(v=>v+1)} className="mb-3 rounded-xl border px-4 py-2 text-xs font-bold">Thử lại</button>}
         <Link href="/" className="px-4 py-2 bg-indigo-600 text-white rounded-xl text-xs font-bold">
           Quay về Trang chủ
         </Link>
@@ -183,9 +198,11 @@ export default function ExamPrintPage() {
 
           {/* Action buttons */}
           <div className="flex items-center gap-2">
+            <button type="button" onClick={()=>setRefresh(v=>v+1)} className="rounded-xl border px-3 py-2 text-xs font-bold">Làm mới</button>
             <button
               type="button"
               onClick={handleDownloadWord}
+              aria-label="Tải file Word (.doc)"
               className="flex items-center gap-1.5 rounded-xl border border-blue-200 bg-blue-50 px-3.5 py-2 text-xs font-bold text-blue-700 hover:bg-blue-100 transition shadow-xs active:scale-95 cursor-pointer"
               title="Tải file Word (.doc) tương thích Microsoft Word"
             >
@@ -211,6 +228,7 @@ export default function ExamPrintPage() {
             <label className="flex items-center gap-1.5 cursor-pointer select-none">
               <input
                 type="checkbox"
+                disabled={!manager}
                 checked={showAnswerKey}
                 onChange={e => setShowAnswerKey(e.target.checked)}
                 className="h-4 w-4 rounded text-indigo-600 focus:ring-indigo-500"
@@ -221,6 +239,7 @@ export default function ExamPrintPage() {
             <label className="flex items-center gap-1.5 cursor-pointer select-none">
               <input
                 type="checkbox"
+                disabled={!manager}
                 checked={showExplanations}
                 onChange={e => setShowExplanations(e.target.checked)}
                 className="h-4 w-4 rounded text-indigo-600 focus:ring-indigo-500"
@@ -235,7 +254,7 @@ export default function ExamPrintPage() {
                 onChange={e => setIncludeAnswerSheet(e.target.checked)}
                 className="h-4 w-4 rounded text-indigo-600 focus:ring-indigo-500"
               />
-              <span className="font-semibold text-gray-700">Kèm phiếu tô trắc nghiệm (A4)</span>
+              <span className="font-semibold text-gray-700">Kèm phiếu trả lời (A4)</span>
             </label>
           </div>
 
@@ -464,7 +483,7 @@ export default function ExamPrintPage() {
                         <span className="font-bold">Câu {multipleChoiceQs.length + idx + 1}:</span>
                         {(q.subItems || []).map(s => (
                           <span key={s.key} className="inline-flex items-center gap-0.5">
-                            <strong>{s.key}:</strong> {s.correctAnswer ? 'Đ' : 'S'}
+                            <strong>{s.key}:</strong> {typeof s.correctAnswer==='boolean'?(s.correctAnswer?'Đ':'S'):'—'}
                           </span>
                         ))}
                       </div>
@@ -496,10 +515,10 @@ export default function ExamPrintPage() {
             <div className="page-break pt-6 border-t-2 border-gray-900">
               <div className="text-center mb-4">
                 <h3 className="font-black uppercase text-sm">
-                  PHIẾU TRẢ LỜI TRẮC NGHIỆM TIÊU CHUẨN
+                  PHIẾU TRẢ LỜI
                 </h3>
                 <p className="text-[11px] text-gray-600 italic">
-                  Thí sinh dùng bút chì 2B để tô kín ô tròn chứa chữ cái đáp án lựa chọn
+                  Tô ô lựa chọn hoặc viết đáp án ngắn theo từng phần của đề.
                 </p>
               </div>
 
@@ -512,30 +531,32 @@ export default function ExamPrintPage() {
                 </div>
               </div>
 
-              {/* Bubble Grid */}
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 text-xs">
-                {Array.from({ length: Math.ceil(exam.totalQuestions / 4) }).map((_, colIdx) => (
-                  <div key={colIdx} className="space-y-1.5">
-                    {exam.questions.slice(colIdx * 10, colIdx * 10 + 10).map((q, rowIdx) => {
-                      const qNum = colIdx * 10 + rowIdx + 1;
-                      return (
-                        <div key={q.id} className="flex items-center justify-between border-b border-gray-100 pb-1">
-                          <span className="font-bold text-gray-700 w-8">{qNum}.</span>
-                          <div className="flex items-center gap-1.5">
-                            {['A', 'B', 'C', 'D'].map(letter => (
-                              <span
-                                key={letter}
-                                className="flex h-5 w-5 items-center justify-center rounded-full border border-gray-700 text-[10px] font-bold text-gray-800"
-                              >
-                                {letter}
-                              </span>
-                            ))}
-                          </div>
-                        </div>
-                      );
-                    })}
+              {/* Use exactly the same grouped order and numbering as the printed questions. */}
+              <div data-testid="print-answer-sheet" className="space-y-4 text-xs">
+                {multipleChoiceQs.length>0&&<section>
+                  <h4 className="mb-2 font-bold">Phần I — Chọn một phương án</h4>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-5 gap-y-1.5">
+                    {multipleChoiceQs.map((q,idx)=><div data-testid="print-sheet-choice" key={q.id} className="break-inside-avoid flex items-center justify-between gap-2 border-b border-gray-100 pb-1">
+                      <span className="font-bold">{idx+1}.</span>
+                      <div className="flex gap-1.5">{q.options.map(option=><span key={option.key} className="flex h-5 w-5 items-center justify-center rounded-full border border-gray-700 text-[10px]">{option.key}</span>)}</div>
+                    </div>)}
                   </div>
-                ))}
+                </section>}
+                {trueFalseQs.length>0&&<section>
+                  <h4 className="mb-2 font-bold">Phần II — Đúng / Sai</h4>
+                  {trueFalseQs.map((q,idx)=><div data-testid="print-sheet-boolean" key={q.id} className="break-inside-avoid mb-2 rounded border border-gray-300 p-2">
+                    <strong>Câu {multipleChoiceQs.length+idx+1}</strong>
+                    <div className="mt-1 grid grid-cols-2 gap-2 sm:grid-cols-4">
+                      {q.subItems?.map(item=><div key={item.key} className="flex flex-wrap items-center gap-1"><span>{item.key})</span>{['Đ','S'].map(choice=><span key={choice} className="flex h-5 w-5 items-center justify-center rounded-full border border-gray-700 text-[10px]">{choice}</span>)}</div>)}
+                    </div>
+                  </div>)}
+                </section>}
+                {shortAnswerQs.length>0&&<section>
+                  <h4 className="mb-2 font-bold">Phần III — Trả lời ngắn</h4>
+                  {shortAnswerQs.map((q,idx)=><div data-testid="print-sheet-short" key={q.id} className="break-inside-avoid mb-2 flex items-center gap-2">
+                    <strong>Câu {multipleChoiceQs.length+trueFalseQs.length+idx+1}</strong><span aria-label="Ô điền đáp án" className="min-h-6 flex-1 rounded border border-gray-600"/>
+                  </div>)}
+                </section>}
               </div>
             </div>
           )}
