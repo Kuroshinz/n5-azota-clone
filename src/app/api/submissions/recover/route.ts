@@ -1,3 +1,4 @@
+import {withExamRead} from '@/server/examReadSnapshot';
 import { NextRequest, NextResponse } from 'next/server';
 import { getAuthUser } from '@/server/authService';
 import { authErrorResponse } from '@/server/authErrors';
@@ -23,7 +24,8 @@ export async function POST(req:NextRequest){
       !readAttemptToken(body.attemptToken,{examId:body.examId,userId,attemptId:body.attemptId,examVersion:body.examVersion})){
       return reply({success:false,error:'Không xác nhận được quyền kiểm tra lượt thi này. Hãy dùng đúng phiên đăng nhập ban đầu.'},403);
     }
-    const submissionId=await examService.confirmSubmittedAttempt(body.examId,userId,body.attemptId);
+    const {examId,attemptId}=body;
+    const submissionId=await withExamRead(viewer,tx=>examService.confirmSubmittedAttempt(examId,userId,attemptId,tx));
     if(!submissionId)return reply({success:false,error:'Chưa tìm thấy bài đã nộp cho lượt này; bản nháp vẫn được giữ. Hãy thử lại hoặc liên hệ giáo viên.'},404);
     return reply({success:true,submissionId});
   }catch(error){
