@@ -1,20 +1,22 @@
+import {withExamRead} from '@/server/examReadSnapshot';
 import { authErrorResponse } from '@/server/authErrors';
 import { NextRequest, NextResponse } from 'next/server';
 import { authService, getAuthUser } from '@/server/authService';
 
 export async function GET(req: NextRequest) {
+  const reply=(data:object,status=200)=>NextResponse.json(data,{status,headers:{'Cache-Control':'private, no-store'}});
   try {
     const payload = await getAuthUser(req);
     if (!payload) {
-      return NextResponse.json({ success: true, user: null });
+      return reply({ success: true, user: null });
     }
 
-    const user = await authService.getUserById(payload.userId);
-    return NextResponse.json({ success: true, user: user || null });
+    const user=await withExamRead(payload,tx=>authService.getUserById(payload.userId,tx));
+    return reply({success:true,user:user||null});
   } catch (err: any) {
     const authFailure = authErrorResponse(err);
     if (authFailure) return authFailure;
-    return NextResponse.json({ success: false, error: err.message }, { status: 500 });
+    return reply({success:false,error:'Chưa thể xác nhận thông tin tài khoản. Hãy thử lại.'},503);
   }
 }
 

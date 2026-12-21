@@ -1,7 +1,7 @@
 import {beforeEach,describe,expect,it,vi} from 'vitest';
 import {NextRequest} from 'next/server';
 import {authService,SUPER_ADMIN_CONFIG} from '@/server/authService';
-import {PUT as profile} from '@/app/api/auth/me/route';
+import {GET as readProfile,PUT as profile} from '@/app/api/auth/me/route';
 import {POST as change} from '@/app/api/auth/change-password/route';
 import {POST as personalCode} from '@/app/api/auth/recovery-code/route';
 import {POST as ownerCode} from '@/app/api/admin/recovery-code/route';
@@ -24,6 +24,16 @@ beforeEach(()=>{
  vi.spyOn(authService,'hashPassword').mockResolvedValue('fake-new');
 });
 describe('current credential in profile, recovery and export',()=>{
+ it('refuses stale private profile reads and does not expose credentials or driver failures',async()=>{
+  const request=new NextRequest('http://localhost/api/auth/me',{headers:{authorization:'Bearer '+token}});
+  let r=await readProfile(request);expect(r.status).toBe(401);expect((await r.json()).user).toBeUndefined();
+  db.user.findUnique.mockReset();db.user.findUnique.mockResolvedValue(owner);db.$queryRaw.mockResolvedValue([owner]);
+  r=await readProfile(request);expect(r.status).toBe(200);expect(r.headers.get('cache-control')).toContain('no-store');
+  expect((await r.json()).user).not.toHaveProperty('passwordHash');
+  db.$transaction.mockRejectedValue(new Error('private-driver-detail'));
+  r=await readProfile(request);expect(r.status).toBe(503);expect(await r.text()).not.toContain('private-driver-detail');
+ });
+
  it.each([
   ['profile edit',()=>profile(req('/api/auth/me','PUT',{fullName:'QA Changed'}))],
   ['password change',()=>change(req('/api/auth/change-password','POST',{oldPassword:'FakeLocal-12345',newPassword:'NewFakeLocal-67890'}))],
