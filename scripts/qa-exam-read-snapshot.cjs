@@ -17,13 +17,20 @@ const prisma=new PrismaClient(),password='QaRead-Fake-12345',changed='QaRead-Fak
    const exam={id,title:id,durationMinutes:20,totalQuestions:1,isPublic:false,createdAt:new Date().toISOString(),questions:[{id:1,type:'multiple_choice',content:'QA paper read?',rawText:'QA answer key',score:10,options:[{key:'A',content:'Chọn A'},{key:'B',content:'Chọn B'}],correctAnswer:'A'}]};
    let r=await ctx.request.post(base+'/api/exams',{data:{publish:true,exam}});assert.equal(r.status(),200,await r.text());
    const p=await ctx.newPage();
+   // First establish the client actor, then exercise a real list refresh under the reset lock.
+   // Initial profile verification now also locks credentials; testing the initial mount
+   // would instead block profile before the list request even starts.
+   const listUrl='**/api/exams',fail=route=>route.fulfill({status:503,contentType:'application/json',body:'{"success":false}'});
+   await p.route(listUrl,fail);await p.goto(base+'/teacher/exams');
+   await p.getByText('Không tải được danh sách đề.',{exact:false}).waitFor();
+   await p.unroute(listUrl,fail);
    let ready,release;const locked=new Promise(r=>{ready=r}),hold=new Promise(r=>{release=r});
    const hash=await bcrypt.hash(changed,12);
    const writer=prisma.$transaction(async tx=>{await tx.user.update({where:{id:actor.id},data:{passwordHash:hash}});ready();await hold;},{timeout:15000});
    await locked;
    const pending=p.waitForResponse(r=>r.url().endsWith('/api/exams')&&r.request().method()==='GET');
    try{
-    await p.goto(base+'/teacher/exams',{waitUntil:'domcontentloaded'});let blocked=false;
+    await p.getByRole('button',{name:'Thử lại'}).click();let blocked=false;
     for(let i=0;i<55;i++){
      const [entry]=await prisma.$queryRaw`SELECT count(*)::int AS n FROM pg_stat_activity WHERE datname=current_database() AND wait_event_type='Lock' AND query LIKE '%users%FOR %'`;
      if(entry.n){blocked=true;break;}await new Promise(r=>setTimeout(r,80));

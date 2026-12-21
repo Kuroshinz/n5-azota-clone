@@ -1,3 +1,4 @@
+import {editorIdentityConflict} from '@/server/examEditorIdentity';
 import {withExamRead} from '@/server/examReadSnapshot';
 import {ExamMutationForbidden} from '@/server/examAuthority';
 import {examPublicationError} from '@/utils/examPublication';
@@ -21,13 +22,17 @@ export async function GET(request: NextRequest) {
 
     // 1. Authenticated user viewing their own exam dashboard (Strict Isolation)
     if (currentUser && !isPublicQuery) {
-      const exams=await withExamRead(currentUser,(tx,actor)=>{
+      return await withExamRead(currentUser,async(tx,actor)=>{
+        const conflict=editorIdentityConflict(request,actor?.userId??null);
+        if(conflict)return conflict;
         const all=searchParams.get('all')==='true'&&isAdminOrOwner(actor);
-        return examService.listExams(all?undefined:actor!.userId,tx);
+        const exams=await examService.listExams(all?undefined:actor!.userId,tx);
+        return reply({success:true,exams});
       });
-      return reply({ success: true, exams });
     }
 
+    const conflict=editorIdentityConflict(request,null);
+    if(conflict)return conflict;
     // Public catalog never retrieves private papers or raw answer keys.
     const publicExams = await examService.listPublicExams();
     return reply({ success: true, exams: publicExams });
@@ -41,6 +46,8 @@ export async function GET(request: NextRequest) {
 export async function POST(request: NextRequest) {
   try {
     const currentUser = await getAuthUser(request);
+    const conflict=editorIdentityConflict(request,currentUser?.userId??null);
+    if(conflict)return conflict;
     if (!currentUser) {
       return NextResponse.json(
         { success: false, error: 'Vui lòng đăng nhập để tạo đề thi' },

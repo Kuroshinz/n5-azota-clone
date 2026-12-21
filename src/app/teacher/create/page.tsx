@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useMemo, useRef } from 'react';
+import React, { useState, useMemo, useRef, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { parseExamText } from '../../../parser/examParser';
@@ -84,7 +84,9 @@ Câu 5: Tính diện tích hình chữ nhật có chiều dài bằng 12.5 cm v�
 
 export default function CreateExamPage() {
   const router = useRouter();
-  const { user } = useAuth();
+  const {user,loading:authLoading}=useAuth();
+  const [draftActor,setDraftActor]=useState<string|null>(null);
+  useEffect(()=>{if(user)setDraftActor(current=>current??user.id);},[user?.id]);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const [inputMode, setInputMode] = useState<'upload' | 'text'>('upload');
@@ -350,7 +352,7 @@ export default function CreateExamPage() {
   const handleSaveExam = async () => {
     if (saving.current || extracting.current || publishedExam) return;
     setPublishError('');
-    if (!user) {
+    if (!user || draftActor!==user.id) {
       setPublishError('Đăng nhập để xuất bản đề thi.');
       return;
     }
@@ -384,7 +386,7 @@ export default function CreateExamPage() {
     try {
       const response = await fetch('/api/exams', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json','x-zenox-expected-user':draftActor },
         body: JSON.stringify({ exam, publish: true }),
       });
       const result = await response.json();
@@ -402,6 +404,8 @@ export default function CreateExamPage() {
     }
   };
 
+  if(authLoading||user&&draftActor===null)return <><Navbar/><p role="status" className="p-6">Đang xác nhận tài khoản…</p></>;
+  if(!user||draftActor!==user.id)return <><Navbar/><p role="alert" className="p-6">Phiên đăng nhập đã thay đổi. Hãy đăng nhập lại đúng tài khoản để tiếp tục bản nháp. <Link href="/login" className="font-bold underline" target="_blank" rel="noopener">Đăng nhập</Link></p></>;
   return (
     <div className="zenox-workspace min-h-screen pb-28">
       {/* Universal Top Navigation */}

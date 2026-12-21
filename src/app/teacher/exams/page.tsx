@@ -10,6 +10,7 @@ import { getSubmissions } from '../../../storage/examStorage';
 import { ShareExamModal } from '../../../components/ShareExamModal';
 import { ExamSettingsModal } from '../../../components/ExamSettingsModal';
 import { Navbar } from '../../../components/Navbar';
+import {useAuth} from '@/context/AuthContext';
 import {
   Printer,
   BookOpen,
@@ -39,6 +40,15 @@ import {
 } from 'lucide-react';
 
 export default function TeacherExamsPage() {
+  const {user,loading}=useAuth();
+  if(loading)return <><Navbar/><p role="status" className="p-6">Đang xác nhận tài khoản…</p></>;
+  if(!user)return <><Navbar/><p role="alert" className="p-6">Đăng nhập để quản lý đề thi. <Link href="/login" className="font-bold underline">Đăng nhập</Link></p></>;
+  return <TeacherExamWorkspace key={user.id} actorId={user.id}/>;
+}
+
+function TeacherExamWorkspace({actorId}:{actorId:string}) {
+  const actorHeaders={'x-zenox-expected-user':actorId};
+  const listRequest=React.useRef(0);
   const [exams, setExams] = useState<Exam[]>([]);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [selectedShareExam, setSelectedShareExam] = useState<Exam | null>(null);
@@ -62,24 +72,30 @@ export default function TeacherExamsPage() {
 
   const handleDuplicateExam = async (examToClone: Exam) => {
     if (cloningId) return;
+    if(!examToClone.editRevision){alert('Chưa xác nhận phiên bản đề. Hãy tải lại danh sách.');return;}
     setCloningId(examToClone.id);
     try {
       const res = await fetch(`/api/exams/${examToClone.id}`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', ...actorHeaders,'x-exam-edit-revision':examToClone.editRevision },
         body: JSON.stringify({ action: 'clone' }),
       });
       const data = await res.json();
-      if (data.success && data.exam) {
+      if (res.ok && data.success && data.exam) {
         setToastMessage(`Đã tạo bản sao riêng tư: "${data.exam.title}". Hãy đặt lịch và công khai khi sẵn sàng.`);
         setPeriod('all');setStatusFilter('all');setSearchQuery(data.exam.title);
         // A confirmed copy must remain visible even if the list refresh fails.
         setExams(list=>[data.exam,...list.filter(e=>e.id!==data.exam.id)]);
         setTimeout(() => setToastMessage(null), 7000);
         try{
-          const freshRes = await fetch('/api/exams',{cache:'no-store'});
+          const request=++listRequest.current;
+          const freshRes = await fetch('/api/exams',{cache:'no-store',headers:actorHeaders});
           const freshData = await freshRes.json();
+          if(request!==listRequest.current)return;
           if (freshRes.ok && freshData.success && Array.isArray(freshData.exams)) setExams(freshData.exams);
+          else if(freshRes.status===401||freshData.code==='EXAM_EDITOR_IDENTITY_CHANGED'){
+            setExams([]);setFailed(true);setToastMessage(null);
+          }
         }catch{}
       } else {
         alert(data.error || 'Không thể nhân bản đề thi');
@@ -93,23 +109,29 @@ export default function TeacherExamsPage() {
 
   // Sync with Server Database
   const loadExams = async () => {
+    const request=++listRequest.current;
+    settingsRequest.current++;
+    setSelectedSettingsExam(null);setSelectedShareExam(null);setExamToDelete(null);
+    setManual(null);setCopiedId(null);setToastMessage(null);
     setIsLoading(true);
     setFailed(false);
     setExams([]);
     try {
-      const res = await fetch('/api/exams', { cache: 'no-store' });
+      const res = await fetch('/api/exams', { cache: 'no-store',headers:actorHeaders });
       const data = await res.json();
+      if(request!==listRequest.current)return;
       if (!res.ok || !data.success || !Array.isArray(data.exams)) throw new Error();
       setExams(data.exams);
     } catch {
-      setFailed(true);
+      if(request===listRequest.current)setFailed(true);
     } finally {
-      setIsLoading(false);
+      if(request===listRequest.current)setIsLoading(false);
     }
   };
 
   useEffect(() => {
     loadExams();
+    return ()=>{listRequest.current++;settingsRequest.current++;};
   }, []);
 
   const [manual, setManual] = useState<{id:string; text:string} | null>(null);
@@ -139,7 +161,7 @@ export default function TeacherExamsPage() {
     try {
       const res = await fetch(`/api/exams/${id}`, {
         method: 'DELETE',
-        headers:{'x-exam-edit-revision':examToDelete.editRevision},
+        headers:{...actorHeaders,'x-exam-edit-revision':examToDelete.editRevision},
       });
       const data = await res.json();
       if (res.ok && data.success) {
@@ -159,7 +181,7 @@ export default function TeacherExamsPage() {
   const handleOpenSettings=async(id:string)=>{
     const request=++settingsRequest.current;
     try{
-      const res=await fetch('/api/exams/'+encodeURIComponent(id),{cache:'no-store'});
+      const res=await fetch('/api/exams/'+encodeURIComponent(id),{cache:'no-store',headers:actorHeaders});
       const data=await res.json();
       if(request!==settingsRequest.current)return;
       if(!res.ok||!data.success||!data.isAuthor||typeof data.exam?.editRevision!=='string')throw new Error();
@@ -176,7 +198,7 @@ export default function TeacherExamsPage() {
     try {
       res = await fetch(`/api/exams/${id}`, {
         method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json',...actorHeaders },
         body: JSON.stringify({ settings: updatedSettings,editRevision:selectedSettingsExam.editRevision }),
       });
     } catch {
@@ -277,7 +299,7 @@ export default function TeacherExamsPage() {
         </div>
         {isLoading && <p role="status">Đang tải đề thi…</p>}
         {failed && <p role="alert" className="rounded-xl bg-rose-50 p-5 text-rose-800">
-          Không tải được danh sách đề. <button className="font-bold underline" onClick={loadExams}>Thử lại</button>
+          Không tải được danh sách đề. Xác nhận lại đúng tài khoản nếu phiên đăng nhập thay đổi. <button className="font-bold underline" onClick={loadExams}>Thử lại</button>
         </p>}
         {!failed && !isLoading && exams.length > 0 && !filteredExams.length && (
           <div className="rounded-2xl bg-white p-8 text-center text-sm">
