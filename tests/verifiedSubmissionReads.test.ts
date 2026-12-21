@@ -1,9 +1,12 @@
 import { beforeEach,describe,expect,it,vi } from 'vitest';
 import { NextRequest } from 'next/server';
+import {rememberCredential} from '@/server/sessionAuthority';
 const db=vi.hoisted(()=>({findMany:vi.fn(),findUnique:vi.fn(),exam:vi.fn()}));
-vi.mock('@/server/prisma',()=>({isDatabaseConfigured:true,prisma:{submission:{findMany:db.findMany,findUnique:db.findUnique},exam:{findUnique:db.exam}}}));
+const transaction=vi.hoisted(()=>({run:vi.fn(),lock:vi.fn()}));
+const models=vi.hoisted(()=>()=>({submission:{findMany:db.findMany,findUnique:db.findUnique},exam:{findUnique:db.exam},$queryRaw:transaction.lock}));
+vi.mock('@/server/prisma',()=>({isDatabaseConfigured:true,prisma:{...models(),$transaction:transaction.run}}));
 let actor={userId:'student',role:'USER',fullName:'QA'};
-vi.mock('@/server/authService',()=>({getAuthUser:async()=>actor,isAdminOrOwner:()=>actor.role==='ADMIN'}));
+vi.mock('@/server/authService',()=>({getAuthUser:async()=>rememberCredential(actor,'qa-old'),isAdminOrOwner:(u:any)=>u?.role==='ADMIN'}));
 import { examService } from '@/server/examService';
 import { GET as list } from '@/app/api/submissions/route';
 import { GET as detail } from '@/app/api/submissions/[id]/route';
@@ -11,8 +14,24 @@ import { GET as board } from '@/app/api/exams/[id]/leaderboard/route';
 const req=(suffix:string)=>new NextRequest('http://localhost'+suffix);
 const paper={id:'paper',title:'QA',authorId:'teacher',durationMinutes:20,totalQuestions:1,questionsJson:'[]',settingsJson:'{}',isPublic:true,createdAt:new Date(),author:null,_count:{submissions:0}};
 const row={id:'sub',examId:'paper',userId:'student',studentName:'QA',studentPhone:null,score:8,totalScore:10,answersJson:'{}',proctoringReportJson:'{}',submittedAt:new Date(),user:null};
-beforeEach(()=>{vi.resetAllMocks();actor={userId:'student',role:'USER',fullName:'QA'};db.exam.mockResolvedValue(paper);db.findMany.mockResolvedValue([row]);db.findUnique.mockResolvedValue(row);});
+beforeEach(()=>{vi.resetAllMocks();actor={userId:'student',role:'USER',fullName:'QA'};transaction.run.mockImplementation(fn=>fn(models()));transaction.lock.mockImplementation(()=>[{id:actor.userId,role:actor.role,phone:'QA',passwordHash:'qa-old'}]);db.exam.mockResolvedValue(paper);db.findMany.mockResolvedValue([row]);db.findUnique.mockResolvedValue(row);});
 describe('Verified submission reads',()=>{
+ it('blocks list, detail, and leaderboard on a changed credential before reading data',async()=>{
+  transaction.lock.mockResolvedValue([{id:'student',role:'USER',phone:'QA',passwordHash:'qa-new'}]);
+  for(const response of [await list(req('/api/submissions?myHistory=true')),await detail(req('/api/submissions/sub'),{params:{id:'sub'}}),await board(req('/api/exams/paper/leaderboard'),{params:{id:'paper'}})]){
+    expect(response.status).toBe(401);expect((await response.json()).code).toBe('AUTH_SESSION_INVALID');
+  }
+  expect(db.findMany).not.toHaveBeenCalled();expect(db.findUnique).not.toHaveBeenCalled();expect(db.exam).not.toHaveBeenCalled();
+ });
+ it('does not retain stale manager access after demotion',async()=>{
+  actor={userId:'other',role:'ADMIN',fullName:'QA'};transaction.lock.mockResolvedValue([{id:'other',role:'USER',phone:'QA',passwordHash:'qa-old'}]);
+  db.exam.mockResolvedValue({...paper,isPublic:false});
+  expect((await detail(req('/api/submissions/sub'),{params:{id:'sub'}})).status).toBe(403);
+  expect((await board(req('/api/exams/paper/leaderboard'),{params:{id:'paper'}})).status).toBe(403);
+  expect((await list(req('/api/submissions?examId=paper'))).status).toBe(200);
+  expect(db.findMany.mock.calls.at(-1)?.[0].where).toEqual({examId:'paper',userId:'other'});
+ });
+
  it('scopes student history in the database and allows full paper list only to managers',async()=>{
    expect((await list(req('/api/submissions?myHistory=true'))).status).toBe(200);
    expect(db.findMany.mock.calls.at(-1)?.[0].where).toEqual({userId:'student'});

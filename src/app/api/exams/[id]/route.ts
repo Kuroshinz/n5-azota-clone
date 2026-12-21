@@ -1,3 +1,4 @@
+import {withExamRead} from '@/server/examReadSnapshot';
 import {ExamMutationForbidden} from '@/server/examAuthority';
 import {examPublicationError} from '@/utils/examPublication';
 import {privateExamClone} from '@/server/examClone';
@@ -23,35 +24,37 @@ export async function GET(
     if (!id) {
       return NextResponse.json({ success: false, error: 'Exam ID is required' }, { status: 400 });
     }
-    const exam = await examService.getExam(id);
-    if (!exam) {
-      return NextResponse.json({ success: false, error: 'Exam not found' }, { status: 404 });
-    }
-
-    const currentUser = await getAuthUser(request);
-    const isAuthorOrAdmin = Boolean(currentUser && (currentUser.userId === exam.authorId || isAdminOrOwner(currentUser)));
-
-    // If exam is private and caller is not the author or admin
-    if (exam.isPublic === false && !isAuthorOrAdmin) {
-      return NextResponse.json(
-        { success: false, error: 'Đề thi này đang ở chế độ riêng tư' },
-        { status: 403 }
-      );
-    }
-
-    const serverNow=Date.now();
-    // DATA PRIVACY: If caller is NOT the author or admin, sanitize and strictly strip all answers
-    if (!isAuthorOrAdmin) {
-      const scheduleBlocked=scheduleBlock(exam.settings,serverNow);
-      if(scheduleBlocked)return NextResponse.json({success:true,scheduleBlocked,serverNow,isAuthor:false,exam:studentPaper(exam,false)},{headers:{'Cache-Control':'private, no-store'}});
-      if (exam.settings?.password && !await admits(id,request.headers.get('x-exam-ticket'))) {
-        return NextResponse.json({success:true,locked:true,serverNow,isAuthor:false,exam:studentPaper(exam,false)},{headers:{'Cache-Control':'private, no-store'}});
+    const identity=await getAuthUser(request);
+    return await withExamRead(identity,async (tx,currentUser)=>{
+      const exam = await examService.getExam(id,tx);
+      if (!exam) {
+        return NextResponse.json({ success: false, error: 'Exam not found' }, { status: 404,headers:{'Cache-Control':'private, no-store'} });
       }
 
-      return NextResponse.json({ success: true, exam: studentPaper(exam,true), examVersion:examVersion(exam), serverNow, isAuthor: false }, {headers:{'Cache-Control':'private, no-store'}});
-    }
+      const isAuthorOrAdmin = Boolean(currentUser && (currentUser.userId === exam.authorId || isAdminOrOwner(currentUser)));
 
-    return NextResponse.json({ success: true, exam, examVersion:examVersion(exam), serverNow, isAuthor: true }, {headers:{'Cache-Control':'private, no-store'}});
+      // If exam is private and caller is not the author or admin
+      if (exam.isPublic === false && !isAuthorOrAdmin) {
+        return NextResponse.json(
+          { success: false, error: 'Đề thi này đang ở chế độ riêng tư' },
+          { status: 403,headers:{'Cache-Control':'private, no-store'} }
+        );
+      }
+
+      const serverNow=Date.now();
+      // DATA PRIVACY: If caller is NOT the author or admin, sanitize and strictly strip all answers
+      if (!isAuthorOrAdmin) {
+        const scheduleBlocked=scheduleBlock(exam.settings,serverNow);
+        if(scheduleBlocked)return NextResponse.json({success:true,scheduleBlocked,serverNow,isAuthor:false,exam:studentPaper(exam,false)},{headers:{'Cache-Control':'private, no-store'}});
+        if (exam.settings?.password && !await admits(id,request.headers.get('x-exam-ticket'),tx)) {
+          return NextResponse.json({success:true,locked:true,serverNow,isAuthor:false,exam:studentPaper(exam,false)},{headers:{'Cache-Control':'private, no-store'}});
+        }
+
+        return NextResponse.json({ success: true, exam: studentPaper(exam,true), examVersion:examVersion(exam), serverNow, isAuthor: false }, {headers:{'Cache-Control':'private, no-store'}});
+      }
+
+      return NextResponse.json({ success: true, exam, examVersion:examVersion(exam), serverNow, isAuthor: true }, {headers:{'Cache-Control':'private, no-store'}});
+    });
   } catch (error: any) {
     const authFailure = authErrorResponse(error);
     if (authFailure) return authFailure;

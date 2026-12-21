@@ -1,4 +1,5 @@
 import bcrypt from 'bcryptjs';
+import type {Prisma} from '@prisma/client';
 import { createHmac, timingSafeEqual, randomBytes } from 'node:crypto';
 import { isDatabaseConfigured, prisma } from './prisma';
 
@@ -44,13 +45,13 @@ export async function migratePin(id:string, raw:string) {
   return upgraded;
 }
 
-async function storedSettings(id:string){
-  const row=await prisma.exam.findUnique({where:{id},select:{settingsJson:true}});
+async function storedSettings(id:string,db:Pick<Prisma.TransactionClient,'exam'>=prisma){
+  const row=await db.exam.findUnique({where:{id},select:{settingsJson:true}});
   return row?.settingsJson||null;
 }
-async function digest(id:string) {
+async function digest(id:string,db:Pick<Prisma.TransactionClient,'exam'>=prisma) {
   if (!isDatabaseConfigured) return memory.get(id);
-  const raw=await storedSettings(id);
+  const raw=await storedSettings(id,db);
   // A forged ticket must never trigger a legacy migration.
   return raw?JSON.parse(raw).pinDigest as string|undefined:undefined;
 }
@@ -117,9 +118,9 @@ function validTicket(id:string,ticket:unknown,value:string|undefined,now:number)
   if(+time<=now)return false;
   return timingSafeEqual(Buffer.from(proof),Buffer.from(signature(id,value,+time)));
 }
-export async function admits(id:string,ticket:unknown) {
+export async function admits(id:string,ticket:unknown,db:Pick<Prisma.TransactionClient,'exam'>=prisma) {
   if(typeof ticket!=='string'||!/^\d{13}\.[a-f0-9]{64}$/.test(ticket))return false;
-  return validTicket(id,ticket,await digest(id),Date.now());
+  return validTicket(id,ticket,await digest(id,db),Date.now());
 }
 // No database read or PIN migration here: the caller already holds the
 // authoritative exam row lock. A legacy un-migrated PIN fails closed.

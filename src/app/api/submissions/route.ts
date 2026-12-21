@@ -1,3 +1,4 @@
+import {withExamRead} from '@/server/examReadSnapshot';
 import { calculateSubmissionScore, InvalidExamScore } from '@/server/submissionScore';
 import { normalizeProctoringReport } from '@/server/proctoringPayload';
 import { isObject,validAttemptId,validAnswerMap,validGuestLabel,answersFitQuestions,InvalidAnswersForExam } from '@/server/submissionPayload';
@@ -12,35 +13,38 @@ import { getAuthUser, isAdminOrOwner } from '@/server/authService';
 
 export async function GET(request: NextRequest) {
   try {
-    const currentUser = await getAuthUser(request);
-    if (!currentUser) {
-      return NextResponse.json({ success: false, error: 'Vui lòng đăng nhập' }, { status: 401 });
+    const identity = await getAuthUser(request,{rejectInvalid:true});
+    if (!identity) {
+      return NextResponse.json({ success: false, error: 'Vui lòng đăng nhập' }, { status: 401,headers:privateResultHeaders });
     }
 
-    const { searchParams } = new URL(request.url);
-    const examId = searchParams.get('examId') || undefined;
-    const isMyHistory = searchParams.get('myHistory') === 'true';
+    return await withExamRead(identity,async(tx,actor)=>{
+      const currentUser=actor!;
+      const { searchParams } = new URL(request.url);
+      const examId = searchParams.get('examId') || undefined;
+      const isMyHistory = searchParams.get('myHistory') === 'true';
 
-    if (examId && !isMyHistory) {
-      const exam = await examService.getExam(examId);
-      if (!exam) return NextResponse.json({ success: false, error: 'Không tìm thấy đề thi' }, { status: 404 });
-      if (managesExam(exam, currentUser)) {
-        const submissions = await examService.getSubmissions(examId);
-        return NextResponse.json({ success: true, submissions, isAuthor: true }, { headers: privateResultHeaders });
+      if (examId && !isMyHistory) {
+        const exam = await examService.getExam(examId,tx);
+        if (!exam) return NextResponse.json({ success: false, error: 'Không tìm thấy đề thi' }, { status: 404,headers:privateResultHeaders });
+        if (managesExam(exam, currentUser)) {
+          const submissions = await examService.getSubmissions(examId,undefined,tx);
+          return NextResponse.json({ success: true, submissions, isAuthor: true }, { headers: privateResultHeaders });
+        }
+        return NextResponse.json({ success: true, isAuthor: false,
+          submissions: (await examService.getSubmissions(examId,currentUser.userId,tx)).map(s => studentResult(s, exam, currentUser)),
+        }, { headers: privateResultHeaders });
       }
-      return NextResponse.json({ success: true, isAuthor: false,
-        submissions: (await examService.getSubmissions(examId,currentUser.userId)).map(s => studentResult(s, exam, currentUser)),
-      }, { headers: privateResultHeaders });
-    }
-    const mine = await examService.getSubmissions(undefined,currentUser.userId);
-    const exams = new Map(await Promise.all([...new Set(mine.map(s => s.examId))].map(async id =>
-      [id, await examService.getExam(id)] as const
-    )));
-    const submissions = mine.map(sub => {
-      const exam = exams.get(sub.examId) ?? null;
-      return { ...studentResult(sub, exam, currentUser), examTitle: exam?.title || 'Đề thi trắc nghiệm', totalQuestions: exam?.totalQuestions ?? 0 };
+      const mine = await examService.getSubmissions(undefined,currentUser.userId,tx);
+      const exams = new Map(await Promise.all([...new Set(mine.map(s => s.examId))].map(async id =>
+        [id, await examService.getExam(id,tx)] as const
+      )));
+      const submissions = mine.map(sub => {
+        const exam = exams.get(sub.examId) ?? null;
+        return { ...studentResult(sub, exam, currentUser), examTitle: exam?.title || 'Đề thi trắc nghiệm', totalQuestions: exam?.totalQuestions ?? 0 };
+      });
+      return NextResponse.json({ success: true, submissions }, { headers: privateResultHeaders });
     });
-    return NextResponse.json({ success: true, submissions }, { headers: privateResultHeaders });
   } catch (error: any) {
     const authFailure = authErrorResponse(error);
     if (authFailure) return authFailure;
@@ -71,40 +75,37 @@ export async function POST(request: NextRequest) {
     if (body.isPreview && !currentUser) {
       return NextResponse.json({success:false,error:'Vui lòng đăng nhập để làm thử đề.'},{status:401});
     }
-    const paper = await examService.getExam(body.examId);
-    if (!paper) return NextResponse.json({success:false},{status:404});
-    const manager = currentUser && (paper.authorId === currentUser.userId || isAdminOrOwner(currentUser));
-    if (body.isPreview && !manager) {
-      return NextResponse.json({success:false,error:'Chỉ người tạo đề hoặc quản trị viên được làm thử.'},{status:403});
-    }
-    if (!manager && (paper.isPublic === false || (paper.settings?.password && !await admits(paper.id,body.ticket)))) {
-      throw new ExamAccessChanged();
-    }
-
     if (body.examVersion !== undefined && (typeof body.examVersion !== 'string' || !/^[a-f0-9]{64}$/.test(body.examVersion))) {
       return NextResponse.json({success:false,error:'Phiên bản đề không hợp lệ.'},{status:400});
     }
-    const version = body.examVersion ?? examVersion(paper);
-    // Handle Teacher Test Run / Preview mode (grade without persisting to database/leaderboard)
+
+    // Preview reveals grading information without creating a submission.
+    // Check current manager authority before grading against that snapshot.
     if (body.isPreview) {
-      if (version !== examVersion(paper)) throw new ExamVersionChanged();
-      if(!answersFitQuestions(paper.questions,answers))throw new InvalidAnswersForExam();
-      const { score, totalScore } = calculateSubmissionScore(paper, answers);
-      const previewSub = {
-        id: `preview-${Date.now()}`,
-        examId: body.examId,
-        userId: currentUser ? currentUser.userId : null,
-        studentName: currentUser ? `${currentUser.fullName} (Giáo viên làm thử)` : 'Giáo viên (Làm thử)',
-        studentPhone: null,
-        answers,
-        score,
-        totalScore,
-        submittedAt: new Date().toISOString(),
-        proctoringReport: normalizeProctoringReport(body.proctoringReport),
-        isPreview: true,
-      };
-      return NextResponse.json({ success: true, submission: previewSub }, {headers:{'Cache-Control':'private, no-store'}});
+      return await withExamRead(currentUser,async(tx,viewer)=>{
+        const paper=await examService.getExam(body.examId,tx);
+        if(!paper)return NextResponse.json({success:false},{status:404,headers:privateResultHeaders});
+        if(!managesExam(paper,viewer)){
+          return NextResponse.json({success:false,error:'Chỉ người tạo đề hoặc quản trị viên được làm thử.'},{status:403,headers:privateResultHeaders});
+        }
+        if(body.examVersion!==undefined&&body.examVersion!==examVersion(paper))throw new ExamVersionChanged();
+        if(!answersFitQuestions(paper.questions,answers))throw new InvalidAnswersForExam();
+        const {score,totalScore}=calculateSubmissionScore(paper,answers);
+        const previewSub={
+          id:`preview-${Date.now()}`,examId:paper.id,userId:viewer!.userId,
+          studentName:`${viewer!.fullName} (Giáo viên làm thử)`,studentPhone:null,
+          answers,score,totalScore,submittedAt:new Date().toISOString(),
+          proctoringReport:normalizeProctoringReport(body.proctoringReport),isPreview:true,
+        };
+        return NextResponse.json({success:true,submission:previewSub},{headers:privateResultHeaders});
+      });
     }
+
+    const paper=await examService.getExam(body.examId);
+    if(!paper)return NextResponse.json({success:false},{status:404});
+    const manager=currentUser&&(paper.authorId===currentUser.userId||isAdminOrOwner(currentUser));
+    if(!manager&&(paper.isPublic===false||(paper.settings?.password&&!await admits(paper.id,body.ticket))))throw new ExamAccessChanged();
+    const version=body.examVersion??examVersion(paper);
 
     // Accept submission from logged in user or guest student
     const studentName = (currentUser ? currentUser.fullName : (body.studentName && body.studentName.trim())) || 'Học sinh';
@@ -131,7 +132,7 @@ export async function POST(request: NextRequest) {
     try {
       const viewer=currentUser?await getAuthUser(request):null;
       if(!currentUser||viewer?.userId===currentUser.userId){
-        receipt=studentResult(submission,await examService.getExam(body.examId),viewer);
+        receipt=await withExamRead(viewer,async(tx,actor)=>studentResult(submission,await examService.getExam(body.examId,tx),actor));
       }
     } catch {}
     return NextResponse.json({ success: true, alreadySubmitted:submission.alreadySubmitted===true, submission:receipt }, { headers: privateResultHeaders });

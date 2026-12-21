@@ -61,12 +61,16 @@ const password='LocalFake-12345',newPassword='LocalReset-67890';
    const refused=await r.json();assert.equal(refused.success,false);
    for(const k of ['classes','members','owned','assigned','rows','review'])assert.equal(refused[k],undefined);
    await p.getByRole('alert').filter({hasText:refused.error}).waitFor();
+   assert.equal(await p.getByLabel('Mã lớp để chia sẻ').count(),0);
+   assert.equal(await p.getByRole('heading',{name:'Lớp tôi quản lý'}).count(),0);
+   await p.getByRole('button',{name:'Tải lại dữ liệu'}).waitFor();
    const secondLogin=await ctx.request.post(base+'/api/auth/login',{data:{identifier:phone,password:again}});assert.equal(secondLogin.status(),200,await secondLogin.text());
-   pending=waitRead();await p.reload();r=await pending;assert.equal(r.status(),200,await r.text());
+   pending=waitRead();await p.getByRole('button',{name:'Tải lại dữ liệu'}).click();r=await pending;assert.equal(r.status(),200,await r.text());
    assert.equal((await r.json()).classes.length,1);
+   await p.getByLabel('Mã lớp để chia sẻ').waitFor();
 
    const dims=await p.evaluate(()=>[document.documentElement.scrollWidth,innerWidth]);assert.ok(dims[0]<=dims[1]+1);
-   console.log('PASS',viewport,'class creation and private workspace read denied after in-flight reset; new session restores one class');
+   console.log('PASS',viewport,'class creation and private workspace read denied after in-flight reset, stale class data hidden; new session restores one class');
    await ctx.close();
   }
  }finally{await browser.close();await prisma.$disconnect();}

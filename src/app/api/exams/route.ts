@@ -1,3 +1,4 @@
+import {withExamRead} from '@/server/examReadSnapshot';
 import {ExamMutationForbidden} from '@/server/examAuthority';
 import {examPublicationError} from '@/utils/examPublication';
 import { authErrorResponse } from '@/server/authErrors';
@@ -14,17 +15,16 @@ import { randomUUID } from 'node:crypto';
 export async function GET(request: NextRequest) {
   const reply=(data:object,status=200)=>NextResponse.json(data,{status,headers:{'Cache-Control':'private, no-store'}});
   try {
-    const currentUser = await getAuthUser(request);
     const { searchParams } = new URL(request.url);
     const isPublicQuery = searchParams.get('public') === 'true';
+    const currentUser = isPublicQuery ? null : await getAuthUser(request,{rejectInvalid:true});
 
     // 1. Authenticated user viewing their own exam dashboard (Strict Isolation)
     if (currentUser && !isPublicQuery) {
-      if (searchParams.get('all') === 'true' && isAdminOrOwner(currentUser)) {
-        const exams = await examService.listExams();
-        return reply({ success: true, exams });
-      }
-      const exams = await examService.listExams(currentUser.userId);
+      const exams=await withExamRead(currentUser,(tx,actor)=>{
+        const all=searchParams.get('all')==='true'&&isAdminOrOwner(actor);
+        return examService.listExams(all?undefined:actor!.userId,tx);
+      });
       return reply({ success: true, exams });
     }
 

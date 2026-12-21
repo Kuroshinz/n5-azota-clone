@@ -48,6 +48,7 @@ export default function ClassroomWorkspace(){
   const [pendingSubmission,setPendingSubmission]=useState(false);
   const draft=useRef<{key:string;actor:string;raw:string|null;blocked:boolean;pending:boolean}|null>(null);
   const busyRef=useRef(false);
+  const refreshGeneration=useRef(0),confirmedActor=useRef<string|null>(null);
   const [extensionMinutes,setExtensionMinutes]=useState(15);
   const [makeupMinutes,setMakeupMinutes]=useState(30);
   const receivedAt=useRef(0);
@@ -58,18 +59,37 @@ export default function ClassroomWorkspace(){
   const activeRevoked=activeStatus==='revoked';
   const identityChanged=Boolean(attempt&&data&&draft.current&&draft.current.actor!==data.actorId);
 
+  // Hide unverifiable private data without discarding local or in-memory drafts.
+  function invalidateWorkspace(){
+    refreshGeneration.current++;
+    confirmedActor.current=null;
+    setData(null);setReview(null);setGradebook(null);setResult(null);setNotice('');
+  }
+
   async function refresh(){
-    const r=await fetch(api,{cache:'no-store'});const body=await r.json();
-    if(!r.ok||!body.success)throw new Error(body.error||'Không tải được lớp.');
-    setReview(last=>last?.actorId===body.actorId?last:null);
-    setDuplicateReceipt(last=>last?.actorId===body.actorId?last:null);
+    const generation=++refreshGeneration.current;
     try{
-      const raw=sessionStorage.getItem(assignmentIntentKey(body.actorId));
-      const saved=raw===null?null:readAssignmentIntent(raw,body.actorId);
-      setAssignPending(saved);setAssignStorageBlocked(raw!==null&&!saved);
-    }catch{setAssignPending(null);setAssignStorageBlocked(true);}
-    setData(body);setSelected(last=>body.classes.some((c:ClassRow)=>c.id===last)?last:body.classes[0]?.id||'');
-    setExamId(last=>body.exams.some((e:ExamRow)=>e.id===last)?last:body.exams[0]?.id||'');
+      const r=await fetch(api,{cache:'no-store'});const body=await r.json();
+      if(!r.ok||!body.success||typeof body.actorId!=='string'||!body.actorId||!['classes','members','exams','owned','assigned','joinRequests','myRequests','myMemberships'].every(key=>Array.isArray(body[key])))throw new Error(body.error||'Không tải được lớp.');
+      if(generation!==refreshGeneration.current)return;
+      const sameActor=confirmedActor.current===body.actorId;
+      confirmedActor.current=body.actorId;
+      setReview(last=>last&&last.actorId===body.actorId&&body.assigned.some((a:Assignment)=>a.id===last.paper.assignmentId&&a.can_review)?last:null);
+      setGradebook(last=>sameActor&&body.owned.some((a:Assignment)=>a.id===last?.id)?last:null);
+      if(!sameActor)setResult(null);
+      setDuplicateReceipt(last=>last?.actorId===body.actorId?last:null);
+      try{
+        const raw=sessionStorage.getItem(assignmentIntentKey(body.actorId));
+        const saved=raw===null?null:readAssignmentIntent(raw,body.actorId);
+        setAssignPending(saved);setAssignStorageBlocked(raw!==null&&!saved);
+      }catch{setAssignPending(null);setAssignStorageBlocked(true);}
+      setData(body);setSelected(last=>body.classes.some((c:ClassRow)=>c.id===last)?last:body.classes[0]?.id||'');
+      setExamId(last=>body.exams.some((e:ExamRow)=>e.id===last)?last:body.exams[0]?.id||'');
+      setError('');
+    }catch(e){
+      if(generation!==refreshGeneration.current)return;
+      invalidateWorkspace();throw e;
+    }
   }
   useEffect(()=>{
     setOpens(toLocalDateTime(new Date(Date.now()-60000).toISOString()));
@@ -98,6 +118,8 @@ export default function ClassroomWorkspace(){
       const body=await r.json();
       if(!r.ok||!body.success){
         rejected?.(body);
+        if(r.status===401||body.code==='ATTEMPT_IDENTITY_CHANGED'||body.code==='AUTH_SESSION_INVALID')invalidateWorkspace();
+        else if(r.status===403&&'action' in payload){if(payload.action==='review')setReview(null);if(payload.action==='gradebook')setGradebook(null);}
         if(['ASSIGNMENT_CANCELLED','ASSIGNMENT_EXPIRED','ASSIGNMENT_CLOSED','ASSIGNMENT_REVOKED','CLASS_JOIN_CODE_CHANGED','CLASS_MEMBERSHIP_CHANGED','ASSIGNMENT_SOURCE_CHANGED','ASSIGNMENT_ROSTER_CHANGED','ASSIGNMENT_CONFIRMATION_REQUIRED'].includes(body.code))await refresh().catch(()=>undefined);
         throw new Error(body.error||'Thao tác thất bại.');
       }
@@ -174,6 +196,7 @@ export default function ClassroomWorkspace(){
     writeDraft(next);
   }
   function begin(assignmentId:string){
+    if(identityChanged){setError('Hãy dùng lại tài khoản của lượt thi cũ trước khi mở bài khác.');return;}
     setReview(null);setResult(null);setDuplicateReceipt(null);
     void action({action:'start',assignmentId},body=>{
       const current:Attempt=body.attempt;receivedAt.current=performance.now();setAttempt(current);
@@ -240,13 +263,13 @@ export default function ClassroomWorkspace(){
     });
   }
   function download(){
-    if(attempt&&data)exportDraft(attempt.id,attempt.version,answers);
+    if(attempt&&data&&!identityChanged)exportDraft(attempt.id,attempt.version,answers);
   }
   function hasSaved(attemptId:string){
     try{return Boolean(data&&localStorage.getItem(draftKey(data.actorId,attemptId))!==null);}catch{return false;}
   }
   function downloadSaved(attemptId:string){
-    if(!data)return;
+    if(!data||identityChanged&&attempt?.id===attemptId)return;
     try{
       const key=draft.current&&attempt?.id===attemptId?draft.current.key:draftKey(data.actorId,attemptId);
       const raw=localStorage.getItem(key);
@@ -263,8 +286,9 @@ export default function ClassroomWorkspace(){
         <p className="text-sm text-amber-800 mt-1">Bản thử nghiệm localhost — không dùng cho lớp thật.</p></header>
       {error&&<div role="alert" className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm text-rose-900 break-words">{error}</div>}
       {notice&&<div role="status" className="rounded-xl bg-emerald-50 p-3 text-sm text-emerald-800">{notice}</div>}
-      {!data?<button className={button} onClick={()=>refresh().catch(e=>setError(e.message))}>Tải lại dữ liệu</button>:<>
-        {attempt&&<section className={panel}>
+      {!data?<section className={panel}>{attempt&&<p role="status">Bản nháp đang được giữ trên thiết bị. Đăng nhập lại đúng tài khoản để tiếp tục hoặc tải bản nháp.</p>}<button className={button} onClick={()=>refresh().catch(e=>setError(e.message))}>Tải lại dữ liệu</button></section>:<>
+        {identityChanged&&<section className={panel}><p role="alert">Phiên đăng nhập đã thay đổi. Bản nháp cũ vẫn được giữ; hãy đăng nhập đúng tài khoản và tải lại dữ liệu để tiếp tục.</p></section>}
+        {attempt&&!identityChanged&&<section className={panel}>
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="text-lg font-bold">Lượt thi đang làm</h2>
             <p className="font-mono font-bold text-indigo-700">Còn {Math.floor(remaining/60)}:{String(remaining%60).padStart(2,'0')}</p>
@@ -341,7 +365,7 @@ export default function ClassroomWorkspace(){
                 {a.attempt_id&&hasSaved(a.attempt_id)&&<button className="rounded-lg border px-3 py-2 text-sm" onClick={()=>downloadSaved(a.attempt_id!)}>Tải bản nháp còn lại của bài đã nộp</button>}
                 {a.can_review&&<button disabled={busy} className="rounded-lg border px-3 py-2 text-sm font-semibold" onClick={()=>openReview(a)}>Xem đáp án bài giao</button>}</div>:
                <div className="flex flex-wrap gap-2">
-                 <button disabled={busy||!['available','in_progress'].includes(a.status||'')} className={button} onClick={()=>begin(a.id)}>{a.attempt_id?'Tiếp tục làm bài':'Bắt đầu bài giao'}</button>
+                 <button disabled={busy||identityChanged||!['available','in_progress'].includes(a.status||'')} className={button} onClick={()=>begin(a.id)}>{a.attempt_id?'Tiếp tục làm bài':'Bắt đầu bài giao'}</button>
                  {a.attempt_id&&<button className="rounded-xl border px-3 py-2 text-sm" onClick={()=>downloadSaved(a.attempt_id!)}>Tải bản nháp đã lưu</button>}
                </div>}
             </article>)}

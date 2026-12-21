@@ -193,10 +193,10 @@ export class ExamService {
     return null;
   }
 
-  public async listExams(authorId?: string): Promise<Exam[]> {
+  public async listExams(authorId?: string,db:Pick<Prisma.TransactionClient,'exam'>=prisma): Promise<Exam[]> {
     if (isDatabaseConfigured) {
       try {
-        const records = await prisma.exam.findMany({
+        const records = await db.exam.findMany({
           where: authorId ? { authorId } : undefined,
           include: {
             author: {
@@ -359,10 +359,10 @@ export class ExamService {
   }
 
   /** Read-only confirmation: do not load answers, regrade, or create anything. */
-  public async confirmSubmittedAttempt(examId:string,userId:string|null,attemptId:string):Promise<string|null> {
+  public async confirmSubmittedAttempt(examId:string,userId:string|null,attemptId:string,db:Pick<Prisma.TransactionClient,'submission'>=prisma):Promise<string|null> {
     const id=submissionIdForAttempt(examId,userId,attemptId);
     if(isDatabaseConfigured){
-      const record=await prisma.submission.findUnique({where:{id},select:{id:true,examId:true,userId:true}});
+      const record=await db.submission.findUnique({where:{id},select:{id:true,examId:true,userId:true}});
       return record&&record.examId===examId&&record.userId===userId?record.id:null;
     }
     if(process.env.NODE_ENV==='production')throw new Error('PostgreSQL is required to confirm a submission');
@@ -370,10 +370,10 @@ export class ExamService {
     return record&&record.examId===examId&&(record.userId??null)===userId?record.id:null;
   }
 
-  public async getSubmission(id: string): Promise<Submission | null> {
+  public async getSubmission(id: string,db:Pick<Prisma.TransactionClient,'submission'>=prisma): Promise<Submission | null> {
     if (isDatabaseConfigured) {
       try {
-        const record = await prisma.submission.findUnique({
+        const record = await db.submission.findUnique({
           where: { id },
           include: {
             user: {
@@ -410,10 +410,10 @@ export class ExamService {
     return memorySubmissions.get(id) || null;
   }
 
-  public async getSubmissions(examId?: string, userId?: string): Promise<Submission[]> {
+  public async getSubmissions(examId?: string, userId?: string,db:Pick<Prisma.TransactionClient,'submission'>=prisma): Promise<Submission[]> {
     if (isDatabaseConfigured) {
       try {
-        const records = await prisma.submission.findMany({
+        const records = await db.submission.findMany({
           where: { ...(examId ? { examId } : {}), ...(userId ? { userId } : {}) },
           include: {
             user: {

@@ -62,6 +62,22 @@ describe('credential reset between authentication and durable mutation',()=>{
   db.exam.findUnique.mockResolvedValueOnce(paper).mockResolvedValueOnce(paper).mockRejectedValue(new Error('fake unavailable after commit'));
   const response=await attempt();expect(response.status).toBe(200);const data=await response.json();expect(data.submission.score).toBeNull();expect(data.submission.id).toBeTruthy();expect(db.submission.create).toHaveBeenCalledTimes(1);
  });
+ it('rejects preview before grading after credential reset or demotion',async()=>{
+  const preview=()=>submit(req('/api/submissions','POST',{examId:paper.id,isPreview:true,answers:{1:'A'}}));
+  let response=await preview();expect(response.status).toBe(401);
+  db.$queryRaw.mockImplementation(async q=>String(q.strings).includes('FROM users')?[{...actor,role:'USER'}]:[{id:paper.id}]);
+  response=await preview();expect(response.status).toBe(403);expect((await response.json()).submission).toBeUndefined();
+  db.$queryRaw.mockImplementation(async q=>String(q.strings).includes('FROM users')?[actor]:[{id:paper.id}]);
+  response=await preview();expect(response.status).toBe(200);expect((await response.json()).submission.score).toBe(10);
+  expect(db.submission.create).not.toHaveBeenCalled();
+ });
+ it('keeps the durable receipt but hides the grade if authority changes at the final read lock',async()=>{
+  let accountLocks=0;
+  db.$queryRaw.mockImplementation(async q=>String(q.strings).includes('FROM users')?[++accountLocks===1?actor:changed]:[{id:paper.id}]);
+  const res=await attempt();expect(res.status).toBe(200);const body=await res.json();
+  expect(body.submission.id).toBeTruthy();expect(body.submission.score).toBeNull();expect(body.submission.answers).toEqual({});
+  expect(db.submission.create).toHaveBeenCalledTimes(1);expect(accountLocks).toBe(2);
+ });
  it('allows an ordinary public attempt after demotion, without showing hidden score',async()=>{
   db.$queryRaw.mockImplementation(async q=>String(q.strings).includes('FROM users')?[{...actor,role:'USER'}]:[{id:paper.id}]);
   db.user.findUnique.mockResolvedValueOnce(actor).mockResolvedValue({...actor,role:'USER'});

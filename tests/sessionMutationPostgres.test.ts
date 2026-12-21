@@ -53,6 +53,16 @@ describe.skipIf(!enabled)('current credential under transaction lock (disposable
    expect(await prisma.submission.findMany({where:{examId:f.paper.id}})).toEqual([f.grade]);
   });
  }
+ for(const change of ['reset','demote'] as const){
+  it('rejects preview grading during '+change+' without creating a submission',async()=>{
+   const f=await fixture();
+   const run=()=>submit(f.req('/api/submissions','POST',{examId:f.paper.id,isPreview:true,answers:{1:'A'}}));
+   const response=await whileReset(f.actor.id,run,change==='reset'?{passwordHash:'fake-after'}:{role:'USER'});
+   expect([401,503]).toContain(response.status);
+   const out=await response.json();expect(out.success).toBe(false);expect(out).not.toHaveProperty('submission');
+   expect(await prisma.submission.count({where:{examId:f.paper.id}})).toBe(1);
+  });
+ }
  it('does not allow a demoted administrator to submit a private paper',async()=>{
   const f=await fixture();await prisma.exam.update({where:{id:f.paper.id},data:{isPublic:false}});
   const response=await whileReset(f.actor.id,f.attempt,{role:'USER'});

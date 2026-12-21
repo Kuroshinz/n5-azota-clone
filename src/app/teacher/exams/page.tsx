@@ -95,6 +95,7 @@ export default function TeacherExamsPage() {
   const loadExams = async () => {
     setIsLoading(true);
     setFailed(false);
+    setExams([]);
     try {
       const res = await fetch('/api/exams', { cache: 'no-store' });
       const data = await res.json();
