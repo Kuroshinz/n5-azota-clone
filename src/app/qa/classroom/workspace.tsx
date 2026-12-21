@@ -35,7 +35,8 @@ export default function ClassroomWorkspace(){
   const [name,setName]=useState(''),[joinCode,setJoinCode]=useState(''),[examId,setExamId]=useState('');
   const [opens,setOpens]=useState(''),[closes,setCloses]=useState('');
   const [assignPending,setAssignPending]=useState<AssignmentIntent|null>(null),[assignStorageBlocked,setAssignStorageBlocked]=useState(false);
-  const [busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState('');
+  const [actionBusy,setBusy]=useState(false),[refreshing,setRefreshing]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState('');
+  const busy=actionBusy||refreshing;
   const [attempt,setAttempt]=useState<Attempt|null>(null),[answers,setAnswers]=useState<Answers>({});
   const [duplicateReceipt,setDuplicateReceipt]=useState<{actorId:string;attemptId:string;version:string;answers:Answers}|null>(null);
   const [remaining,setRemaining]=useState(0),[result,setResult]=useState<{score:number|null;totalScore:number|null}|null>(null);
@@ -47,7 +48,7 @@ export default function ClassroomWorkspace(){
   const [protectedDraft,setProtectedDraft]=useState(false);
   const [pendingSubmission,setPendingSubmission]=useState(false);
   const draft=useRef<{key:string;actor:string;raw:string|null;blocked:boolean;pending:boolean}|null>(null);
-  const busyRef=useRef(false);
+  const busyRef=useRef(false),refreshPending=useRef(false),lastActor=useRef<string|null>(null);
   const refreshGeneration=useRef(0),confirmedActor=useRef<string|null>(null);
   const [extensionMinutes,setExtensionMinutes]=useState(15);
   const [makeupMinutes,setMakeupMinutes]=useState(30);
@@ -62,17 +63,21 @@ export default function ClassroomWorkspace(){
   // Hide unverifiable private data without discarding local or in-memory drafts.
   function invalidateWorkspace(){
     refreshGeneration.current++;
+    refreshPending.current=false;setRefreshing(false);
     confirmedActor.current=null;
     setData(null);setReview(null);setGradebook(null);setResult(null);setNotice('');
   }
 
   async function refresh(){
     const generation=++refreshGeneration.current;
+    refreshPending.current=true;setRefreshing(true);
     try{
       const r=await fetch(api,{cache:'no-store'});const body=await r.json();
       if(!r.ok||!body.success||typeof body.actorId!=='string'||!body.actorId||!['classes','members','exams','owned','assigned','joinRequests','myRequests','myMemberships'].every(key=>Array.isArray(body[key])))throw new Error(body.error||'Không tải được lớp.');
       if(generation!==refreshGeneration.current)return;
       const sameActor=confirmedActor.current===body.actorId;
+      if(lastActor.current!==null&&lastActor.current!==body.actorId){setName('');setJoinCode('');}
+      lastActor.current=body.actorId;
       confirmedActor.current=body.actorId;
       setReview(last=>last&&last.actorId===body.actorId&&body.assigned.some((a:Assignment)=>a.id===last.paper.assignmentId&&a.can_review)?last:null);
       setGradebook(last=>sameActor&&body.owned.some((a:Assignment)=>a.id===last?.id)?last:null);
@@ -89,7 +94,7 @@ export default function ClassroomWorkspace(){
     }catch(e){
       if(generation!==refreshGeneration.current)return;
       invalidateWorkspace();throw e;
-    }
+    }finally{if(generation===refreshGeneration.current){refreshPending.current=false;setRefreshing(false);}}
   }
   useEffect(()=>{
     setOpens(toLocalDateTime(new Date(Date.now()-60000).toISOString()));
@@ -112,9 +117,10 @@ export default function ClassroomWorkspace(){
     window.addEventListener('storage',changedElsewhere);return()=>window.removeEventListener('storage',changedElsewhere);
   },[]);
   async function action(payload:object,after?:(body:any)=>void|Promise<void>,rejected?:(body:any)=>void){
-    if(busyRef.current)return;busyRef.current=true;setBusy(true);setError('');setNotice('');
+    const actor=data?.actorId;
+    if(!actor||confirmedActor.current!==actor||busyRef.current||refreshPending.current)return;busyRef.current=true;setBusy(true);setError('');setNotice('');
     try{
-      const r=await fetch(api,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...payload,expectedActorId:data?.actorId})});
+      const r=await fetch(api,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...payload,expectedActorId:actor})});
       const body=await r.json();
       if(!r.ok||!body.success){
         rejected?.(body);
@@ -123,12 +129,13 @@ export default function ClassroomWorkspace(){
         if(['ASSIGNMENT_CANCELLED','ASSIGNMENT_EXPIRED','ASSIGNMENT_CLOSED','ASSIGNMENT_REVOKED','CLASS_JOIN_CODE_CHANGED','CLASS_MEMBERSHIP_CHANGED','ASSIGNMENT_SOURCE_CHANGED','ASSIGNMENT_ROSTER_CHANGED','ASSIGNMENT_CONFIRMATION_REQUIRED'].includes(body.code))await refresh().catch(()=>undefined);
         throw new Error(body.error||'Thao tác thất bại.');
       }
+      if(confirmedActor.current!==actor)throw new Error('Phiên đăng nhập đã thay đổi; hãy tải lại để xác nhận thao tác.');
       await after?.(body);
     }catch(e){setError(e instanceof Error?e.message:'Không kết nối được máy chủ.');}
     finally{busyRef.current=false;setBusy(false);}
   }
   function assignPaper(){
-    if(!data||busyRef.current||assignStorageBlocked)return;
+    if(!data||busyRef.current||refreshPending.current||assignStorageBlocked)return;
     const actorId=data.actorId,key=assignmentIntentKey(actorId);
     let intent:AssignmentIntent,raw:string;
     try{
@@ -166,7 +173,7 @@ export default function ClassroomWorkspace(){
     },body=>{if(definiteAssignmentRefusal(body.code))clear();});
   }
   function discardAssignmentIntent(){
-    if(!data||busyRef.current||!window.confirm('Bỏ yêu cầu chờ trên thẻ này? Nếu máy chủ đã giao bài, thao tác này không hủy bài đó. Hãy kiểm tra danh sách trước khi giao lại.'))return;
+    if(!data||busyRef.current||refreshPending.current||!window.confirm('Bỏ yêu cầu chờ trên thẻ này? Nếu máy chủ đã giao bài, thao tác này không hủy bài đó. Hãy kiểm tra danh sách trước khi giao lại.'))return;
     try{sessionStorage.removeItem(assignmentIntentKey(data.actorId));setAssignPending(null);setAssignStorageBlocked(false);}
     catch{setAssignStorageBlocked(true);}
   }
@@ -191,11 +198,12 @@ export default function ClassroomWorkspace(){
     }
   }
   function changed(qid:number,value:StudentAnswerValue){
-    if(!attempt||!data||busyRef.current||draft.current?.blocked||draft.current?.pending||identityChanged||remaining===0||activeCancelled||activeExpired||activeRevoked)return;
+    if(!attempt||!data||busyRef.current||refreshPending.current||draft.current?.blocked||draft.current?.pending||identityChanged||remaining===0||activeCancelled||activeExpired||activeRevoked)return;
     const next={...answers,[qid]:value};setAnswers(next);
     writeDraft(next);
   }
   function begin(assignmentId:string){
+    if(refreshPending.current||busyRef.current||!data)return;
     if(identityChanged){setError('Hãy dùng lại tài khoản của lượt thi cũ trước khi mở bài khác.');return;}
     setReview(null);setResult(null);setDuplicateReceipt(null);
     void action({action:'start',assignmentId},body=>{
@@ -217,7 +225,7 @@ export default function ClassroomWorkspace(){
   }
   function submit(){
     const current=draft.current;
-    if(!attempt||!data||!current||current.blocked||busyRef.current||identityChanged||remaining===0||activeCancelled||activeExpired||activeRevoked)return;
+    if(!attempt||!data||!current||current.blocked||busyRef.current||refreshPending.current||identityChanged||remaining===0||activeCancelled||activeExpired||activeRevoked)return;
     // Persist the pending state before requesting a grade. An unconfirmed
     // response may already have committed; retry the same immutable answers.
     if(!writeDraft(answers,true,true))return;
@@ -241,6 +249,7 @@ export default function ClassroomWorkspace(){
     });
   }
   function exportDraft(attemptId:string,version:string,savedAnswers:Answers){
+    if(refreshPending.current||!data||confirmedActor.current!==data.actorId)return;
     downloadText(JSON.stringify({attemptId,version,answers:savedAnswers},null,2),'application/json','zenox-draft-'+attemptId+'.json');
   }
   function downloadText(content:string,type:string,name:string){
@@ -269,7 +278,7 @@ export default function ClassroomWorkspace(){
     try{return Boolean(data&&localStorage.getItem(draftKey(data.actorId,attemptId))!==null);}catch{return false;}
   }
   function downloadSaved(attemptId:string){
-    if(!data||identityChanged&&attempt?.id===attemptId)return;
+    if(!data||refreshPending.current||confirmedActor.current!==data.actorId||identityChanged&&attempt?.id===attemptId)return;
     try{
       const key=draft.current&&attempt?.id===attemptId?draft.current.key:draftKey(data.actorId,attemptId);
       const raw=localStorage.getItem(key);
@@ -286,7 +295,8 @@ export default function ClassroomWorkspace(){
         <p className="text-sm text-amber-800 mt-1">Bản thử nghiệm localhost — không dùng cho lớp thật.</p></header>
       {error&&<div role="alert" className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm text-rose-900 break-words">{error}</div>}
       {notice&&<div role="status" className="rounded-xl bg-emerald-50 p-3 text-sm text-emerald-800">{notice}</div>}
-      {!data?<section className={panel}>{attempt&&<p role="status">Bản nháp đang được giữ trên thiết bị. Đăng nhập lại đúng tài khoản để tiếp tục hoặc tải bản nháp.</p>}<button className={button} onClick={()=>refresh().catch(e=>setError(e.message))}>Tải lại dữ liệu</button></section>:<>
+      {refreshing&&<p role="status" className="text-sm text-slate-600">Đang xác nhận lại dữ liệu lớp…</p>}
+      {!data?<section className={panel}>{attempt&&<p role="status">Bản nháp đang được giữ trên thiết bị. Đăng nhập lại đúng tài khoản để tiếp tục hoặc tải bản nháp.</p>}<button disabled={busy} className={button} onClick={()=>refresh().catch(e=>setError(e.message))}>Tải lại dữ liệu</button></section>:<>
         {identityChanged&&<section className={panel}><p role="alert">Phiên đăng nhập đã thay đổi. Bản nháp cũ vẫn được giữ; hãy đăng nhập đúng tài khoản và tải lại dữ liệu để tiếp tục.</p></section>}
         {attempt&&!identityChanged&&<section className={panel}>
           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -315,7 +325,7 @@ export default function ClassroomWorkspace(){
           <div className="flex flex-wrap gap-2">
             <button disabled={busy||protectedDraft||identityChanged||remaining===0||attempt.submitted||activeCancelled||activeExpired||activeRevoked} className={button} onClick={submit}>{pendingSubmission?'Thử nộp lại bài giao':'Nộp bài giao'}</button>
             {activeAssignment?.status==='in_progress'&&activeAssignment.attempt_deadline!==attempt.deadline&&<button disabled={busy} className="rounded-xl border px-4 py-2 text-sm" onClick={()=>begin(activeAssignment.id)}>Đồng bộ thời gian lượt thi</button>}
-            {(!protectedDraft||Object.keys(answers).length>0)&&<button className="rounded-xl border px-4 py-2 text-sm" onClick={download}>Tải bản nháp</button>}
+            {(!protectedDraft||Object.keys(answers).length>0)&&<button disabled={busy} className="rounded-xl border px-4 py-2 text-sm" onClick={download}>Tải bản nháp</button>}
             {protectedDraft&&<button className="rounded-xl border px-4 py-2 text-sm" onClick={()=>downloadSaved(attempt.id)}>Tải bản nháp gốc đã lưu</button>}
             <button className="rounded-xl border px-4 py-2 text-sm" onClick={()=>{setAttempt(null);draft.current=null;}}>Về danh sách</button>
           </div>
@@ -374,7 +384,7 @@ export default function ClassroomWorkspace(){
         <section className={panel}>
           <h2 className="font-bold text-lg">Tham gia lớp</h2><p className="text-sm text-slate-600">Khi bạn gửi yêu cầu, giáo viên thấy tên của bạn; sau khi duyệt, giáo viên quản lý lớp có thể thấy số điện thoại đăng ký.</p>
           <form className="flex flex-col sm:flex-row gap-2" onSubmit={e=>{e.preventDefault();void action({action:'request_join',joinCode:joinCode.trim()},async()=>{await refresh();setJoinCode('');setNotice('Đã kiểm tra yêu cầu. Nếu lớp nhận yêu cầu, hãy chờ giáo viên duyệt.');});}}>
-            <input className={field} aria-label="Mã tham gia lớp" placeholder="Mã do giáo viên chia sẻ" value={joinCode} onChange={e=>setJoinCode(e.target.value)} required maxLength={36}/>
+            <input disabled={busy} className={field} aria-label="Mã tham gia lớp" placeholder="Mã do giáo viên chia sẻ" value={joinCode} onChange={e=>setJoinCode(e.target.value)} required maxLength={36}/>
             <button disabled={busy} className={button}>Gửi yêu cầu tham gia</button>
           </form>
           <div className="space-y-2">
@@ -391,11 +401,11 @@ export default function ClassroomWorkspace(){
         <section className={panel}>
           <h2 className="font-bold text-lg">Lớp tôi quản lý</h2>
           <form className="flex flex-col sm:flex-row gap-2" onSubmit={e=>{e.preventDefault();void action({action:'create_class',name},async body=>{await refresh();setSelected(body.id);setName('');setNotice('Đã tạo lớp.');});}}>
-            <input className={field} aria-label="Tên lớp" placeholder="Tên lớp (ví dụ 11A1)" value={name} onChange={e=>setName(e.target.value)} required maxLength={120}/>
+            <input disabled={busy} className={field} aria-label="Tên lớp" placeholder="Tên lớp (ví dụ 11A1)" value={name} onChange={e=>setName(e.target.value)} required maxLength={120}/>
             <button disabled={busy} className={button}>Tạo lớp</button>
           </form>
           {data.classes.length>0&&<>
-            <label className="block text-sm font-semibold">Lớp đang chọn<select aria-label="Lớp đang chọn" className={field} value={selected} onChange={e=>setSelected(e.target.value)}>{data.classes.map(c=><option key={c.id} value={c.id}>{c.name}</option>)}</select></label>
+            <label className="block text-sm font-semibold">Lớp đang chọn<select disabled={busy} aria-label="Lớp đang chọn" className={field} value={selected} onChange={e=>setSelected(e.target.value)}>{data.classes.map(c=><option key={c.id} value={c.id}>{c.name}</option>)}</select></label>
             {data.classes.find(c=>c.id===selected)&&(()=>{
               const current=data.classes.find(c=>c.id===selected)!.join_code;
               return <div className="space-y-2">

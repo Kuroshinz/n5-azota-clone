@@ -112,3 +112,25 @@ describe('Teacher edit revisions',()=>{
   expect((await put({title:'Đã đối chiếu',editRevision:current.editRevision})).status).toBe(200);
  });
 });
+
+describe('Editor account binding',()=>{
+ it('rejects wrong-account reads and writes, allows a matching editor and legacy clients',async()=>{
+  const {exam,get}=await setup();
+  const current=(await get()).exam;
+  const path='http://localhost/api/exams/'+exam.id,params={params:{id:exam.id}};
+  const headers={Authorization:'Bearer '+token,'x-zenox-expected-user':'different-account'};
+  const wrongRead=await GET(new NextRequest(path,{headers}),params);
+  expect(wrongRead.status).toBe(409);
+  expect(await wrongRead.json()).toMatchObject({success:false,code:'EXAM_EDITOR_IDENTITY_CHANGED'});
+  const put=async(expected:string,authenticated=true)=>PUT(new NextRequest(path,{method:'PUT',
+   headers:{...(authenticated?{Authorization:'Bearer '+token}:{}),'x-zenox-expected-user':expected},
+   body:JSON.stringify({title:'Updated',editRevision:current.editRevision})}),params);
+  for(const response of [await put('different-account'),await put(owner,false),await put('')]){
+   expect(response.status).toBe(409);
+   expect((await response.json()).code).toBe('EXAM_EDITOR_IDENTITY_CHANGED');
+   expect((await get()).exam.title).toBe(current.title);
+  }
+  expect((await put(owner)).status).toBe(200);
+  expect((await get()).exam.title).toBe('Updated');
+ });
+});

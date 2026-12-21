@@ -5,6 +5,9 @@ import {PATCH as publish} from '@/app/api/admin/exams/route';
 import {POST as createUser,PUT as editUser,DELETE as removeUser} from '@/app/api/admin/users/route';
 import {DELETE as removeGrade} from '@/app/api/admin/submissions/route';
 import {POST as submit} from '@/app/api/submissions/route';
+import {POST as start} from '@/app/api/exams/[id]/attempt/route';
+import {examService} from '@/server/examService';
+import {examVersion} from '@/server/examVersion';
 import {submissionEditRevision} from '@/server/submissionDeletion';
 import {rowEditRevision} from '@/server/examVersion';
 const db=vi.hoisted(()=>({
@@ -61,6 +64,17 @@ describe('credential reset between authentication and durable mutation',()=>{
   db.$queryRaw.mockImplementation(async q=>String(q.strings).includes('FROM users')?[actor]:[{id:paper.id}]);
   db.exam.findUnique.mockResolvedValueOnce(paper).mockResolvedValueOnce(paper).mockRejectedValue(new Error('fake unavailable after commit'));
   const response=await attempt();expect(response.status).toBe(200);const data=await response.json();expect(data.submission.score).toBeNull();expect(data.submission.id).toBeTruthy();expect(db.submission.create).toHaveBeenCalledTimes(1);
+ });
+ it('does not issue an attempt lease with a stale credential or stale manager role',async()=>{
+  db.exam.findUnique.mockResolvedValue({...paper,isPublic:false});
+  const version=examVersion((await examService.getExam(paper.id))!);
+  const run=()=>start(req('/api/exams/'+paper.id+'/attempt','POST',{attemptId:crypto.randomUUID(),examVersion:version,expectedUserId:actor.id}),{params:{id:paper.id}});
+  let response=await run();expect(response.status).toBe(401);expect((await response.json()).attemptToken).toBeUndefined();
+  db.$queryRaw.mockResolvedValue([{...actor,role:'USER'}]);
+  response=await run();expect(response.status).toBe(403);expect((await response.json()).attemptToken).toBeUndefined();
+  db.$queryRaw.mockResolvedValue([actor]);
+  response=await run();expect(response.status).toBe(200);expect((await response.json()).attemptToken).toBeTruthy();
+  expect(db.submission.create).not.toHaveBeenCalled();
  });
  it('rejects preview before grading after credential reset or demotion',async()=>{
   const preview=()=>submit(req('/api/submissions','POST',{examId:paper.id,isPreview:true,answers:{1:'A'}}));

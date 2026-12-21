@@ -69,8 +69,33 @@ const password='LocalFake-12345',newPassword='LocalReset-67890';
    assert.equal((await r.json()).classes.length,1);
    await p.getByLabel('Mã lớp để chia sẻ').waitFor();
 
+   // Switch cookies while the old workspace is visible. A delayed refresh must
+   // prevent both an ordinary click and form submission via Enter/requestSubmit.
+   const other=await browser.newContext({viewport,serviceWorkers:'block'});
+   const otherReg=await other.request.post(base+'/api/auth/register',{data:{phone:'09474'+String(viewport.width).padStart(5,'0'),fullName:'QA Classroom Other',password}});assert.equal(otherReg.status(),200,await otherReg.text());
+   const otherActor=(await otherReg.json()).user;
+   const ownCookie=(await ctx.cookies(base)).find(c=>c.name==='azota_token'),otherCookie=(await other.cookies(base)).find(c=>c.name==='azota_token');assert.ok(ownCookie&&otherCookie);
+   await p.getByLabel('Tên lớp',{exact:true}).fill('Old actor unsent class');
+   await ctx.addCookies([otherCookie]);
+   let captured,finish;const capturedGet=new Promise(r=>{captured=r}),holdGet=new Promise(r=>{finish=r});
+   let posts=0;const delayed=async r=>{if(r.request().method()==='GET'){const actual=await r.fetch();captured();await holdGet;await r.fulfill({response:actual});}else{posts++;await r.continue();}};
+   await p.route('**'+route,delayed);pending=waitRead();
+   try{
+    await p.getByRole('button',{name:'Làm mới danh sách'}).click();await capturedGet;
+    assert.ok(await p.getByRole('button',{name:'Tạo lớp',exact:true}).isDisabled());
+    await p.getByLabel('Tên lớp',{exact:true}).evaluate(el=>el.form.requestSubmit());
+    assert.equal(posts,0);
+   }finally{finish();}
+   r=await pending;assert.equal(r.status(),200);assert.equal((await r.json()).actorId,otherActor.id);
+   await p.getByLabel('Mã lớp để chia sẻ').waitFor({state:'hidden'});assert.equal(await p.getByLabel('Tên lớp',{exact:true}).inputValue(),'');
+   await p.unroute('**'+route,delayed);
+   assert.equal((await prisma.$queryRaw`SELECT id FROM qa_classrooms WHERE owner_id=${otherActor.id}`).length,0);
+   await ctx.addCookies([ownCookie]);pending=waitRead();await p.getByRole('button',{name:'Làm mới danh sách'}).click();r=await pending;assert.equal(r.status(),200);
+   await p.getByLabel('Mã lớp để chia sẻ').waitFor();
+   await other.close();
+
    const dims=await p.evaluate(()=>[document.documentElement.scrollWidth,innerWidth]);assert.ok(dims[0]<=dims[1]+1);
-   console.log('PASS',viewport,'class creation and private workspace read denied after in-flight reset, stale class data hidden; new session restores one class');
+   console.log('PASS',viewport,'class creation and private workspace read denied after in-flight reset, stale class data hidden; new session restores one class, delayed switched-account refresh blocks stale actions');
    await ctx.close();
   }
  }finally{await browser.close();await prisma.$disconnect();}
