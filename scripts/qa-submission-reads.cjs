@@ -36,7 +36,7 @@ const base='http://127.0.0.1:'+Number(process.env.QA_PORT||3107);
    await p.unroute(detailUrl,failure);await p.getByRole('button',{name:'Thử tải lại kết quả'}).click();
    await p.getByText('10.00',{exact:true}).first().waitFor();
    assert.equal(p.url(),resultUrl);
-   const t=await teacher.newPage();const listUrl='**/api/submissions?examId='+id;
+   const t=await teacher.newPage();const listUrl='**/api/submissions?examId='+id+'&includePaper=true';
    await t.route(listUrl,failure);await t.goto(base+'/teacher/submissions/'+id);
    await t.getByText('Không tải được bảng điểm.',{exact:false}).waitFor();
    await t.unroute(listUrl,failure);await t.getByRole('button',{name:'Thử lại'}).click();

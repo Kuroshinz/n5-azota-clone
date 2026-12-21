@@ -58,3 +58,8 @@ Gate 228e5bd / 50746395458 passed TypeScript, regular Vitest, build, class PG an
 ### 2026-12-21: synchronize verified teacher workspace actions
 - Exact prior classroom ad62920 passed disposable gates 50747001710 and 50747001574: 480 regular Vitest, 36 classroom and 80 core PostgreSQL, 4 classroom and 82 core desktop/mobile flows. Guarded receipt download regression resolved; delayed switched-cookie refresh disables actions.
 - Main f419f0b integrates teacher workspace actor binding, clone revision checks, preserved drafts and mobile overflow fix (teacher gate 50746790599: 464 regular plus 80 PostgreSQL, 84 browser flows). Synchronize without changing class schema or production activation; both fresh gates required.
+
+### 2026-12-21: synchronize verified atomic gradebook / dashboard
+- Previous classroom e4972fa passed 50753518702/50753518790: 482 regular Vitest, 36 classroom and 80 core PostgreSQL, 4 classroom and 84 core real desktop/mobile flows.
+- Main 88a8ddf, exact QA 683dcaf passed 50771796255 with 466 regular + 81 PostgreSQL = 547, production build, 86 desktop/mobile browser flows. Manager gradebook now returns authoritative exam and grade rows in one snapshot; wrong actor denied and personal dashboard guarded. Synchronize these runtime changes without altering classroom schema or activating classroom.
+- Both disposable gates required before declaring this combined QA green; no production classroom changes authorized.

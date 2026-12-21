@@ -1,7 +1,7 @@
 name: Zenox classroom disposable localhost QA
 on:
   push:
-    branches: [qa/classroom-sync-teacher-20261221]
+    branches: [qa/classroom-sync-gradebook-20261221]
 permissions:
   contents: read
 jobs:

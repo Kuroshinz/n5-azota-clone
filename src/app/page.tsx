@@ -52,12 +52,18 @@ export default function StudentDashboardPage() {
   const router = useRouter();
   const { user, loading: authLoading } = useAuth();
 
-  const [exams, setExams] = useState<Exam[]>([]);
-  const [submissions, setSubmissions] = useState<HistorySubmission[]>([]);
+  const [loadedExams, setExams] = useState<Exam[]>([]);
+  const [loadedSubmissions, setSubmissions] = useState<HistorySubmission[]>([]);
   const [historyError, setHistoryError] = useState(false);
   const [examsError,setExamsError]=useState(false);
   const [refresh,setRefresh]=useState(0);
-  const [isLoading, setIsLoading] = useState(true);
+  const [loadingData, setIsLoading] = useState(true);
+  const [confirmedScope, setConfirmedScope] = useState('');
+  const currentScope=JSON.stringify([user?.id,refresh]);
+  const confirmed=!authLoading && confirmedScope===currentScope;
+  const isLoading=loadingData||!confirmed;
+  const exams=confirmed?loadedExams:[];
+  const submissions=confirmed?loadedSubmissions:[];
 
   // Search & Filter state
   const [searchQuery, setSearchQuery] = useState('');
@@ -70,21 +76,21 @@ export default function StudentDashboardPage() {
   useEffect(() => {
     if(authLoading)return;
     const controller=new AbortController();
-    const options={cache:'no-store' as const,signal:controller.signal};
+    const options={cache:'no-store' as const,signal:controller.signal,headers:user?{'x-zenox-expected-user':user.id}:undefined};
     setIsLoading(true);setExamsError(false);setHistoryError(false);setExams([]);setSubmissions([]);
-    const fetchExams=fetch('/api/exams',options).then(async res=>{
+    const fetchExams=fetch(user?'/api/exams':'/api/exams?public=true',options).then(async res=>{
       const data=await res.json();
       if(!res.ok||!data.success||!Array.isArray(data.exams))throw new Error();
       if(!controller.signal.aborted)setExams(data.exams);
     }).catch(()=>{if(!controller.signal.aborted)setExamsError(true);});
-    const fetchHistory=fetch('/api/submissions?myHistory=true',options).then(async res=>{
+    const fetchHistory=user?fetch('/api/submissions?myHistory=true',options).then(async res=>{
       const data=await res.json();
       if(!res.ok||!data.success||!Array.isArray(data.submissions))throw new Error();
       if(!controller.signal.aborted)setSubmissions(data.submissions);
-    }).catch(()=>{if(!controller.signal.aborted)setHistoryError(true);});
-    Promise.all([fetchExams,fetchHistory]).finally(()=>{if(!controller.signal.aborted)setIsLoading(false);});
+    }).catch(()=>{if(!controller.signal.aborted)setHistoryError(true);}):Promise.resolve();
+    Promise.all([fetchExams,fetchHistory]).finally(()=>{if(!controller.signal.aborted){setConfirmedScope(currentScope);setIsLoading(false);}});
     return ()=>controller.abort();
-  },[authLoading,user?.id,refresh]);
+  },[authLoading,user?.id,refresh,currentScope]);
 
   // Filtered and searched exams
   const filteredExams = useMemo(() => {
