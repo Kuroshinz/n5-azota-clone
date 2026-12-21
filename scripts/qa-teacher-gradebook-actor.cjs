@@ -40,13 +40,16 @@ const prisma=new PrismaClient(),password='QA-Gradebook-123456';
   await a.addCookies([cookieB]);
   const gradeResponse=grade.waitForResponse(r=>r.url().endsWith(path));
   await grade.getByRole('button',{name:'Làm mới'}).click();
-  const rejected=await gradeResponse;assert.equal(rejected.status(),409);const rejectedBody=await rejected.json();assert.equal(rejectedBody.exam,undefined);assert.equal(rejectedBody.submissions,undefined);
+  const rejected=await gradeResponse;assert.equal(rejected.status(),409);assert.equal(rejected.request().headers()['x-zenox-expected-user'],actor.id);
+  // The page deliberately does not consume a 409 body. Assert payload via APIRequestContext instead of a stalled Chromium response body.
+  const deniedApi=await a.request.get(base+path,{headers:{'x-zenox-expected-user':actor.id}});assert.equal(deniedApi.status(),409);const rejectedBody=await deniedApi.json();assert.equal(rejectedBody.exam,undefined);assert.equal(rejectedBody.submissions,undefined);
   await grade.getByText(/Phiên đăng nhập đã thay đổi/).waitFor();assert.equal(await grade.getByRole('button',{name:/Xuất CSV/}).count(),0);
   const historyResponse=home.waitForResponse(r=>r.url().endsWith('/api/submissions?myHistory=true'));
   const examsResponse=home.waitForResponse(r=>r.url().endsWith('/api/exams'));
   await home.getByRole('button',{name:'Thử lại danh sách đề'}).click();
   for(const pending of [historyResponse,examsResponse]){
-   const response=await pending;assert.equal(response.status(),409);const body=await response.json();assert.equal(body.exams,undefined);assert.equal(body.submissions,undefined);
+   const response=await pending;assert.equal(response.status(),409);assert.equal(response.request().headers()['x-zenox-expected-user'],actor.id);
+   const api=await a.request.get(response.url(),{headers:{'x-zenox-expected-user':actor.id}});assert.equal(api.status(),409);const body=await api.json();assert.equal(body.exams,undefined);assert.equal(body.submissions,undefined);
   }
   await home.getByRole('button',{name:/Lịch sử làm bài/}).click();
   await home.getByText('Không tải được lịch sử làm bài.',{exact:true}).waitFor();
