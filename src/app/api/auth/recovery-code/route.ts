@@ -1,3 +1,5 @@
+import {accountIdentityConflict} from '@/server/accountIdentity';
+import {withExamRead} from '@/server/examReadSnapshot';
 import { authErrorResponse } from '@/server/authErrors';
 import { NextRequest, NextResponse } from 'next/server';
 import { getAuthUser } from '@/server/authService';
@@ -7,7 +9,9 @@ export async function GET(request: NextRequest) {
   try {
     const user = await getAuthUser(request);
     if (!user) return NextResponse.json({ error: 'Vui lòng đăng nhập.' }, { status: 401, headers: recoveryHeaders });
-    return NextResponse.json({ createdAt: await getRecoveryStatus(user.userId) }, { headers: recoveryHeaders });
+    const conflict=accountIdentityConflict(request,user.userId);
+    if(conflict)return conflict;
+    return NextResponse.json({ createdAt: await withExamRead(user,tx=>getRecoveryStatus(user.userId,tx)) }, { headers: recoveryHeaders });
   } catch (error) {
     const authFailure = authErrorResponse(error);
     if (authFailure) return authFailure;
@@ -19,6 +23,8 @@ export async function POST(request: NextRequest) {
   try {
     const user = await getAuthUser(request);
     if (!user) return NextResponse.json({ error: 'Vui lòng đăng nhập.' }, { status: 401, headers: recoveryHeaders });
+    const conflict=accountIdentityConflict(request,user.userId);
+    if(conflict)return conflict;
     const body = await request.json().catch(() => null);
     if (typeof body?.currentPassword !== 'string' || !body.currentPassword || body.currentPassword.length > 512) {
       return NextResponse.json({ error: 'Nhập mật khẩu hiện tại.' }, { status: 400, headers: recoveryHeaders });

@@ -1,3 +1,4 @@
+import {accountIdentityConflict} from '@/server/accountIdentity';
 import {sessionResponse} from '@/server/sessionCookie';
 import { authErrorResponse } from '@/server/authErrors';
 import { NextRequest, NextResponse } from 'next/server';
@@ -14,6 +15,8 @@ export async function POST(req: NextRequest) {
       );
     }
 
+    const conflict=accountIdentityConflict(req,payload.userId);
+    if(conflict)return conflict;
     const body = await req.json();
     if (!body.oldPassword) {
       return NextResponse.json(

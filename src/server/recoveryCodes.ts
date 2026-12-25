@@ -38,9 +38,9 @@ async function storeCode(tx: Prisma.TransactionClient, userId: string, code: str
   `;
 }
 
-export async function getRecoveryStatus(userId: string) {
+export async function getRecoveryStatus(userId: string,db:Prisma.TransactionClient=prisma) {
   if (!isDatabaseConfigured) throw new Error('Recovery database unavailable');
-  const [record] = await prisma.$queryRaw<Array<{ created_at: Date }>>`
+  const [record] = await db.$queryRaw<Array<{ created_at: Date }>>`
     SELECT created_at FROM public.account_recovery_codes WHERE user_id = ${userId}
       AND (expires_at IS NULL OR expires_at > now())
   `;
