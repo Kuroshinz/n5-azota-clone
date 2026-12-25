@@ -1,3 +1,4 @@
+import {sessionResponse} from '@/server/sessionCookie';
 import { authErrorResponse } from '@/server/authErrors';
 import { NextRequest, NextResponse } from 'next/server';
 import { authService } from '@/server/authService';
@@ -17,17 +18,7 @@ export async function POST(req: NextRequest) {
 
     const { user, token } = await authService.loginUser(identifier, password);
 
-    const isHttps = req.nextUrl.protocol === 'https:';
-    const response = NextResponse.json({ success: true, user, token });
-    response.cookies.set('azota_token', token, {
-      httpOnly: false, // allow client-side cookie synchronization
-      secure: isHttps,
-      sameSite: 'lax',
-      path: '/',
-      maxAge: 7 * 24 * 60 * 60 // 7 days
-    });
-
-    return response;
+    return sessionResponse(req,{success:true,user},token);
   } catch (err: any) {
     const authFailure = authErrorResponse(err);
     if (authFailure) return authFailure;

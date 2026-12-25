@@ -70,7 +70,7 @@ export function Workspace({children}: {children: React.ReactNode}) {
             className={(active ? 'zd-on ' : '') + (href === '/settings' ? 'zd-foot' : '')}>
             <Icon size={20}/><span>{title}</span>
           </Link>)}
-        {!loading && (user ? <button title="Đăng xuất" aria-label="Đăng xuất" onClick={async () => {await logout(); router.replace('/login')}}><LogOut size={20}/><span>Đăng xuất</span></button>
+        {!loading && (user ? <button title="Đăng xuất" aria-label="Đăng xuất" onClick={async () => {if(await logout()) router.replace('/login')}}><LogOut size={20}/><span>Đăng xuất</span></button>
           : <Link href="/login" title="Đăng nhập" aria-label="Đăng nhập"><LogIn size={20}/><span>Đăng nhập</span></Link>)}
       </nav>
       {children}
