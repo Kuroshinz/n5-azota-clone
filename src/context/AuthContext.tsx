@@ -114,14 +114,17 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   };
 
   const updateProfile = async (data: { fullName?: string; email?: string }) => {
+    if(!user)return {success:false,error:'Vui lòng đăng nhập lại.'};
+    const actor=user.id,requestGeneration=generation.current;
     try {
       const res = await fetch('/api/auth/me', {
         method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json','x-zenox-expected-user':actor },
         body: JSON.stringify(data),
       });
       const result = await res.json();
-      if (result.success && result.user) {
+      if(requestGeneration!==generation.current)return {success:false,error:'Phiên đăng nhập đã thay đổi. Hãy tải lại.'};
+      if (res.ok && result.success && result.user?.id===actor) {
         setUser(result.user);
         return { success: true, user: result.user };
       }
@@ -132,13 +135,16 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   };
 
   const changePassword = async (data: { oldPassword: string; newPassword: string }) => {
+    if(!user)return {success:false,error:'Vui lòng đăng nhập lại.'};
+    const actor=user.id,requestGeneration=generation.current;
     try {
       const res = await fetch('/api/auth/change-password', {
         method: 'POST',
-        headers: cookieHeaders,
+        headers: {...cookieHeaders,'x-zenox-expected-user':actor},
         body: JSON.stringify(data),
       });
       const result = await res.json();
+      if(requestGeneration!==generation.current)return {success:false,error:'Phiên đăng nhập đã thay đổi. Hãy tải lại.'};
       if (res.ok && result.success) {
         purgeLegacyCredential();
         return { success: true };

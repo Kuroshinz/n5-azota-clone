@@ -1,3 +1,4 @@
+import {accountIdentityConflict} from '@/server/accountIdentity';
 import {withExamRead} from '@/server/examReadSnapshot';
 import { authErrorResponse } from '@/server/authErrors';
 import { NextRequest, NextResponse } from 'next/server';
@@ -30,13 +31,15 @@ export async function PUT(req: NextRequest) {
       );
     }
 
+    const conflict=accountIdentityConflict(req,payload.userId);
+    if(conflict)return conflict;
     const body = await req.json();
     const updatedUser = await authService.updateProfile(payload.userId, {
       fullName: body.fullName,
       email: body.email,
     },payload);
 
-    return NextResponse.json({ success: true, user: updatedUser });
+    return NextResponse.json({ success: true, user: updatedUser },{headers:{'Cache-Control':'private, no-store'}});
   } catch (err: any) {
     const authFailure = authErrorResponse(err);
     if (authFailure) return authFailure;
