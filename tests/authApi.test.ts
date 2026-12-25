@@ -80,7 +80,7 @@ describe('Auth API Routes', () => {
     expect(meData.user?.fullName).toBe('Nguyễn Văn API');
 
     // Logout
-    const logoutRes = await logoutHandler();
+    const logoutRes = await logoutHandler(new NextRequest('http://localhost:3000/api/auth/logout'));
     expect(logoutRes.status).toBe(200);
     expect(logoutRes.cookies.get('azota_token')?.value).toBe('');
   });

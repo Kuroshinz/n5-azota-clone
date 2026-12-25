@@ -1,6 +1,6 @@
 'use client';
 
-import React, { createContext, useContext, useEffect, useState } from 'react';
+import React, { createContext, useContext, useEffect, useRef, useState } from 'react';
 
 export interface UserProfile {
   id: string;
@@ -16,7 +16,7 @@ interface AuthContextType {
   loading: boolean;
   login: (identifier: string, password: string) => Promise<{ success: boolean; error?: string }>;
   register: (data: { fullName: string; phone: string; email?: string; password: string }) => Promise<{ success: boolean; error?: string }>;
-  logout: () => Promise<void>;
+  logout: () => Promise<boolean>;
   refreshUser: () => Promise<void>;
   updateProfile: (data: { fullName?: string; email?: string }) => Promise<{ success: boolean; error?: string; user?: UserProfile }>;
   changePassword: (data: { oldPassword: string; newPassword: string }) => Promise<{ success: boolean; error?: string }>;
@@ -28,49 +28,34 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [user, setUser] = useState<UserProfile | null>(null);
   const [loading, setLoading] = useState(true);
 
-  const syncClientCookie = (token: string) => {
-    try {
-      if (typeof document !== 'undefined') {
-        document.cookie = `azota_token=${token}; path=/; max-age=${7 * 24 * 60 * 60}; SameSite=Lax;`;
-      }
-      if (typeof localStorage !== 'undefined') {
-        localStorage.setItem('azota_token', token);
-      }
-    } catch (e) {
-      console.warn('Cookie sync warning:', e);
-    }
+  const generation=useRef(0);
+  // Do not write or read credentials in browser storage. Remove only the
+  // legacy Zenox token key; exam drafts and unrelated preferences stay intact.
+  const purgeLegacyCredential=()=>{
+    try{localStorage.removeItem('azota_token');}catch{}
   };
-
-  const clearClientCookie = () => {
-    try {
-      if (typeof document !== 'undefined') {
-        document.cookie = 'azota_token=; path=/; max-age=0; SameSite=Lax;';
-      }
-      if (typeof localStorage !== 'undefined') {
-        localStorage.removeItem('azota_token');
-      }
-    } catch (e) {
-      console.warn('Cookie clear warning:', e);
-    }
-  };
+  const cookieHeaders={'Content-Type':'application/json','x-zenox-cookie-session':'1'};
 
   const refreshUser = async () => {
+    const requestGeneration=++generation.current;
     try {
-      const res = await fetch('/api/auth/me');
+      const res = await fetch('/api/auth/me',{cache:'no-store'});
       const data = await res.json();
-      if (data.success && data.user) {
+      if(requestGeneration!==generation.current)return;
+      if (res.ok && data.success && data.user) {
         setUser(data.user);
       } else {
         setUser(null);
       }
     } catch {
-      setUser(null);
+      if(requestGeneration===generation.current)setUser(null);
     } finally {
-      setLoading(false);
+      if(requestGeneration===generation.current)setLoading(false);
     }
   };
 
   useEffect(() => {
+    purgeLegacyCredential();
     refreshUser();
   }, []);
 
@@ -78,15 +63,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     try {
       const res = await fetch('/api/auth/login', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: cookieHeaders,
         body: JSON.stringify({ identifier, password })
       });
       const data = await res.json();
-      if (data.success && data.user) {
-        if (data.token) {
-          syncClientCookie(data.token);
-        }
-        setUser(data.user);
+      if (res.ok && data.success && data.user) {
+        generation.current++;purgeLegacyCredential();
+        setUser(data.user);setLoading(false);
         return { success: true };
       }
       return { success: false, error: data.error || 'Đăng nhập thất bại' };
@@ -99,15 +82,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     try {
       const res = await fetch('/api/auth/register', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: cookieHeaders,
         body: JSON.stringify(input)
       });
       const data = await res.json();
-      if (data.success && data.user) {
-        if (data.token) {
-          syncClientCookie(data.token);
-        }
-        setUser(data.user);
+      if (res.ok && data.success && data.user) {
+        generation.current++;purgeLegacyCredential();
+        setUser(data.user);setLoading(false);
         return { success: true };
       }
       return { success: false, error: data.error || 'Đăng ký thất bại' };
@@ -118,13 +99,17 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const logout = async () => {
     try {
-      await fetch('/api/auth/logout', { method: 'POST' });
-    } finally {
-      clearClientCookie();
-      setUser(null);
-      if (typeof window !== 'undefined') {
-        window.location.href = '/login';
-      }
+      const res=await fetch('/api/auth/logout',{method:'POST',cache:'no-store'});
+      const data=await res.json();
+      if(!res.ok||!data.success)throw new Error();
+      generation.current++;purgeLegacyCredential();setUser(null);setLoading(false);
+      window.location.href='/login';
+      return true;
+    }catch{
+      // A server-set HttpOnly cookie cannot be deleted from JavaScript.
+      // Never pretend a failed logout has revoked the current session.
+      window.alert('Chưa thể đăng xuất. Hãy kiểm tra kết nối và thử lại.');
+      return false;
     }
   };
 
@@ -150,12 +135,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     try {
       const res = await fetch('/api/auth/change-password', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: cookieHeaders,
         body: JSON.stringify(data),
       });
       const result = await res.json();
-      if (result.success) {
-        if (result.token) syncClientCookie(result.token);
+      if (res.ok && result.success) {
+        purgeLegacyCredential();
         return { success: true };
       }
       return { success: false, error: result.error || 'Đổi mật khẩu thất bại' };

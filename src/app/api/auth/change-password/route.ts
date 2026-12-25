@@ -1,3 +1,4 @@
+import {sessionResponse} from '@/server/sessionCookie';
 import { authErrorResponse } from '@/server/authErrors';
 import { NextRequest, NextResponse } from 'next/server';
 import { authService, getAuthUser } from '@/server/authService';
@@ -32,14 +33,7 @@ export async function POST(req: NextRequest) {
       newPassword: body.newPassword,
     },payload);
 
-    const response=NextResponse.json({
-      success: true, token,
-      message: 'Đổi mật khẩu thành công. Vui lòng ghi nhớ mật khẩu mới của bạn.'
-    },{headers:{'Cache-Control':'private, no-store'}});
-    response.cookies.set('azota_token',token,{
-      httpOnly:false,secure:req.nextUrl.protocol==='https:',sameSite:'lax',path:'/',maxAge:7*24*60*60
-    });
-    return response;
+    return sessionResponse(req,{success:true,message:'Đổi mật khẩu thành công. Vui lòng ghi nhớ mật khẩu mới của bạn.'},token);
   } catch (err: any) {
     const authFailure = authErrorResponse(err);
     if (authFailure) return authFailure;
