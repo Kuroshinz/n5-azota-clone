@@ -1,6 +1,7 @@
 'use client';
 import {SessionRetryNotice} from '@/components/SessionRetryNotice';
-import { examCode, examSharePath, examEntryPath, normalizeExamCode } from '@/utils/examCode';
+import { examCode, examSharePath } from '@/utils/examCode';
+import {confirmCurrentShare} from '@/utils/currentExamShare';
 
 import React, { useState, useEffect } from 'react';
 import { useParams, useRouter } from 'next/navigation';
@@ -87,6 +88,13 @@ export default function EditExamPage() {
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [isUnauthorized, setIsUnauthorized] = useState(false);
   const [copiedLink, setCopiedLink] = useState(false);
+  const shareRequest=React.useRef(0);
+  const shareBusy=React.useRef(false);
+  const [checkingShare,setCheckingShare]=useState(false);
+  const [shareMessage,setShareMessage]=useState('');
+  const [shareManual,setShareManual]=useState('');
+  const shareTarget=React.useRef({actor:user?.id,id:examId,revision:exam?.editRevision});
+  shareTarget.current={actor:user?.id,id:examId,revision:exam?.editRevision};
   const [isImportModalOpen, setIsImportModalOpen] = useState(false);
   const [normalizeToast, setNormalizeToast] = useState<string | null>(null);
   const [draggedIndex, setDraggedIndex] = useState<number | null>(null);
@@ -97,6 +105,7 @@ export default function EditExamPage() {
   useEffect(() => {
     if (!examId || authLoading || (sessionUnavailable&&!user)) return;
     let cancelled = false;
+    shareRequest.current++;setShareManual('');setShareMessage('');setCopiedLink(false);
     const loadData = async () => {
       setIsLoading(true);
       setIsUnauthorized(false);
@@ -132,7 +141,7 @@ export default function EditExamPage() {
       }
     };
     loadData();
-    return () => { cancelled = true; };
+    return () => { cancelled = true;shareRequest.current++; };
   }, [examId, authLoading, sessionUnavailable, user, reload]);
 
   // Question editing handlers
@@ -290,12 +299,33 @@ export default function EditExamPage() {
     );
   };
 
-  // Copy shareable exam link
-  const handleCopyLink = () => {
-    const url = `${window.location.origin}${examSharePath(examId)}`;
-    navigator.clipboard.writeText(url);
-    setCopiedLink(true);
-    setTimeout(() => setCopiedLink(false), 2000);
+  // Only copy a current server-authorized saved paper. Never reload the
+  // editor to recover verification: unsaved question edits would be lost.
+  const handleCopyLink=async()=>{
+    if(shareBusy.current||saving.current||!exam||!user||loadedActor!==user.id||!exam.editRevision)return;
+    shareBusy.current=true;setCheckingShare(true);setCopiedLink(false);setShareManual('');setShareMessage('');
+    const request=++shareRequest.current,actor=user.id,id=exam.id,revision=exam.editRevision;
+    const current=()=>request===shareRequest.current&&!saving.current&&shareTarget.current.actor===actor&&
+      shareTarget.current.id===id&&shareTarget.current.revision===revision;
+    try{
+      const fresh=await confirmCurrentShare(actor,exam);
+      if(!current())return;
+      if(!fresh){
+        setShareMessage('Chưa xác nhận được đề đã lưu hoặc phiên đăng nhập. Kiểm tra đề trong thẻ khác; các chỉnh sửa tại đây vẫn được giữ.');
+        return;
+      }
+      const text=window.location.origin+examSharePath(fresh.id);
+      const note=fresh.isPublic===false?'Đề đã lưu đang riêng tư. Học sinh chưa thể vào thi bằng link này.':'Link thuộc đề đã lưu trên máy chủ, không bao gồm thay đổi chưa lưu.';
+      setShareMessage(note);
+      try{
+        await navigator.clipboard.writeText(text);
+        if(!current())return;
+        setCopiedLink(true);
+        window.setTimeout(()=>{if(current())setCopiedLink(false)},2000);
+      }catch{
+        if(current())setShareManual(text);
+      }
+    }finally{shareBusy.current=false;setCheckingShare(false);}
   };
 
   // Save changes
@@ -310,6 +340,7 @@ export default function EditExamPage() {
       setSaveError('Kiểm tra nội dung, điểm và đáp án trước khi lưu.');
       return;
     }
+    shareRequest.current++;setShareManual('');setShareMessage('');setCopiedLink(false);
     saving.current = true;
     setIsSaving(true);
     setSaveSuccess(false);
@@ -500,7 +531,7 @@ export default function EditExamPage() {
           <div className="flex min-w-0 flex-wrap items-center gap-2">
             {/* Share link button */}
             <button
-              onClick={handleCopyLink}
+              type="button" onClick={()=>void handleCopyLink()} disabled={checkingShare||isSaving||saveSuccess}
               className="inline-flex items-center gap-1.5 rounded-xl border border-gray-200 bg-white px-3 py-2 text-xs font-semibold text-gray-700 hover:bg-gray-50 transition shadow-sm"
               title="Sao chép link làm bài gửi học sinh"
             >
@@ -512,7 +543,7 @@ export default function EditExamPage() {
               ) : (
                 <>
                   <Copy className="h-4 w-4 text-gray-500" />
-                  <span>Copy Link thi</span>
+                  <span>{checkingShare?'Đang xác nhận…':'Chép link thi'}</span>
                 </>
               )}
             </button>
@@ -597,6 +628,13 @@ export default function EditExamPage() {
           </div>
         </div>
 
+        {shareMessage && <div role="status" className="mb-4 rounded-xl border border-slate-200 bg-white p-3 text-sm text-slate-700">
+          <p>{shareMessage}</p>
+          {shareManual && <div className="mt-2 space-y-1">
+            <label htmlFor="editor-manual-share" className="block text-xs font-semibold">Không chép tự động được. Sao chép link bên dưới:</label>
+            <input id="editor-manual-share" readOnly value={shareManual} onFocus={e=>e.target.select()} className="w-full min-w-0 rounded-lg border border-slate-300 px-2 py-2 text-xs"/>
+          </div>}
+        </div>}
         {saveError && <p role="alert" className="mb-4 rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm text-rose-800">{saveError}</p>}
         {(exam.submissionCount ?? 0) > 0 && <p className="mb-4 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">Đề đã có bài nộp. Hãy nhân bản đề từ danh sách đề thi nếu cần sửa câu hỏi; chỉ lưu thông tin và cấu hình không đổi nội dung câu hỏi.</p>}
         {/* Basic Info & Sharing Card */}
