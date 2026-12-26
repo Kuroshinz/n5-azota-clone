@@ -380,16 +380,17 @@ function ExamSession() {
     return () => { active = false; };
   }, [examId, isPreview, expectedActor]);
 
-  const persist = (pending = false) => {
+  const persistDraft = (ordered:Question[],pending = false) => {
     if(storageConflictRef.current)return false;
-    if (!storageKey.current || !indexKey.current || !draftSnapshot.current || finished.current || !hasStarted || isPreview) return true;
-    // Once a submission may have reached the server, never downgrade its
-    // recovery marker just because a stale navigation/pagehide event runs.
+    if (finished.current || isPreview) return true;
+    // The pending marker is also an in-memory input guard when storage is
+    // unavailable. Do not depend on successfully acquiring a storage key.
     draftPending.current ||= pending;
+    if (!storageKey.current || !indexKey.current || !draftSnapshot.current) return true;
     try {
       const raw=JSON.stringify({
         attemptId: pendingAttempt.current, examVersion:version.current || undefined, attemptToken:attemptToken.current, deadline: deadline.current,
-        answers:latestAnswers.current, flags: Array.from(latestFlags.current), audioPlays:latestAudioPlays.current, order: questionOrder(displayQuestions),
+        answers:latestAnswers.current, flags: Array.from(latestFlags.current), audioPlays:latestAudioPlays.current, order: questionOrder(ordered),
         current: latestQuestionIndex.current, mode: latestViewMode.current, submitted: draftPending.current
       });
       const result=writeAttemptDraft(sessionStorage,storageKey.current,indexKey.current,draftSnapshot.current,raw);
@@ -401,6 +402,7 @@ function ExamSession() {
     // still submit the in-memory answers or explicitly export them.
     return true;
   };
+  const persist = (pending = false) => hasStarted ? persistDraft(displayQuestions,pending) : true;
   useEffect(()=>{
     if(!hasStarted||isPreview)return;
     const watch=(event:StorageEvent)=>{
@@ -679,7 +681,9 @@ function ExamSession() {
       exam.settings?.shuffleQuestions ?? false,
       exam.settings?.shuffleOptions ?? false
     );
-    setDisplayQuestions(resume?.ordered ?? shuffled);
+    const ordered=resume?.ordered ?? shuffled;
+    if(!mounted.current)return;
+    setDisplayQuestions(ordered);
     // Only restore UI answers after a successful lease (or an existing saved
     // lease). A rejected start must not carry one candidate's answers into
     // somebody else's new attempt on the same page.
@@ -702,6 +706,9 @@ function ExamSession() {
 
     candidate.current = startingCandidate;
     setSessionWarning(false);
+    // Store the granted lease, order and empty/restored sheet before showing
+    // the first question. A late effect must not be the first durable write.
+    persistDraft(ordered,draftPending.current);
     setHasStarted(true);
 
     if (isProctoringEnabled) {
