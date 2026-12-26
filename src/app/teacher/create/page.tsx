@@ -8,7 +8,7 @@ import React, { useState, useMemo, useRef, useEffect, useLayoutEffect } from 're
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { parseExamText } from '../../../parser/examParser';
-import { checkDocumentInput, DocumentBoundaryError } from '../../../parser/documentLimits';
+import { checkDocumentInput, checkDocumentText, DocumentBoundaryError } from '../../../parser/documentLimits';
 import { extractTextAndImagesFromDocx } from '../../../parser/wordExtractor';
 import { cleanPdfExamText, normalizePdfInlineChoices, extractTextFromPdf } from '../../../parser/pdfExtractor';
 import { ExamQuestionReview } from '../../../components/ExamQuestionReview';
@@ -251,6 +251,7 @@ export default function CreateExamPage() {
     setIsExtracting(true);
     setInputMode('upload');
     try{
+      checkDocumentInput(file.size);
       let text:string;
       let info:NonNullable<typeof extractedInfo>;
       const sizeKb=`${(file.size/1024).toFixed(1)} KB`;
@@ -259,15 +260,14 @@ export default function CreateExamPage() {
         let local:{text:string;info:NonNullable<typeof extractedInfo>}|null=null;
         try{
           progress(ext==='pdf'?'Đang đọc cấu trúc tài liệu PDF...':'Đang giải nén văn bản, bảng số liệu và hình ảnh từ file Word...');
-          checkDocumentInput(file.size);
           const buffer=await file.arrayBuffer();
           if(!operation.isCurrent())return;
           if(ext==='pdf'){
-            const result=await extractTextFromPdf(buffer,progress);
+            const result=await extractTextFromPdf(buffer,progress,operation.signal);
             if(!result.rawText?.trim())throw new Error('PDF không có lớp chữ. Hãy dùng bản Word hoặc PDF có thể chọn chữ.');
             local={text:result.rawText,info:{fileName:file.name,fileType:ext,fileSize:`${(file.size/(1024*1024)).toFixed(1)} MB`,pageCount:result.pageCount,detectedQuestions:result.questionCount}};
           }else{
-            const result=await extractTextAndImagesFromDocx(buffer);
+            const result=await extractTextAndImagesFromDocx(buffer,operation.signal);
             if(!result.rawText?.trim())throw new Error('Không tìm thấy nội dung trong file Word.');
             local={text:result.rawText,info:{fileName:file.name,fileType:ext,fileSize:sizeKb,imageCount:result.imageCount}};
           }
@@ -303,6 +303,7 @@ export default function CreateExamPage() {
         info={fileName:file.name,fileType:ext,fileSize:sizeKb};
       }
       if(!operation.isCurrent())return;
+      checkDocumentText(text.length);
       setRawText(text);setExtractedInfo(info);
       setTitle(current=>current.trim()?current:file.name.replace(/\.[^/.]+$/,'').trim());
       setInputMode('text');

@@ -7,7 +7,7 @@ export const maxDuration=60;
 
 export async function POST(request:NextRequest){
   return parseDocumentUpload(request,'pdf',async buffer=>{
-    const result=await extractTextFromPdf(buffer);
+    const result=await extractTextFromPdf(buffer,undefined,request.signal);
     return {text:result.rawText,pageCount:result.pageCount,questionCount:result.questionCount};
   });
 }

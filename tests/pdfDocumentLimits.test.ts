@@ -26,6 +26,17 @@ describe('PDF extraction boundaries',()=>{
     await expect(extractTextFromPdf(new Uint8Array([1]))).rejects.toMatchObject({status:413});
     expect(mocks.getText).toHaveBeenCalledTimes(2);expect(mocks.destroy).toHaveBeenCalledTimes(1);
   });
+  it('stops before later PDF batches and disposes after cancellation',async()=>{
+    const controller=new AbortController();
+    mocks.getText.mockImplementationOnce(async()=>{controller.abort();return {total:5,pages:[{num:1}],text:'QA'};});
+    await expect(extractTextFromPdf(new Uint8Array([1]),undefined,controller.signal)).rejects.toMatchObject({name:'AbortError'});
+    expect(mocks.getText).toHaveBeenCalledTimes(1);expect(mocks.destroy).toHaveBeenCalledTimes(1);
+  });
+  it('does not start PDF extraction after cancellation',async()=>{
+    const controller=new AbortController();controller.abort();
+    await expect(extractTextFromPdf(new Uint8Array([1]),undefined,controller.signal)).rejects.toMatchObject({name:'AbortError'});
+    expect(mocks.getText).not.toHaveBeenCalled();
+  });
   it('disposes on extraction failure and does not mask original error',async()=>{
     mocks.getText.mockRejectedValue(new Error('fixture failure'));mocks.destroy.mockRejectedValue(new Error('cleanup failure'));
     await expect(extractTextFromPdf(new Uint8Array([1]))).rejects.toThrow('fixture failure');

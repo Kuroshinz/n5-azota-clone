@@ -1,4 +1,4 @@
-import {describe,expect,it} from 'vitest';
+import {describe,expect,it,vi} from 'vitest';
 import JSZip from 'jszip';
 import {DOCX_LIMITS,inspectDocx,validateDocxArchive} from '../src/parser/docxLimits';
 import {extractTextAndImagesFromDocx} from '../src/parser/wordExtractor';
@@ -57,6 +57,24 @@ describe('DOCX bounded archive parsing',()=>{
     await expect(validateDocxArchive(bytes)).rejects.toMatchObject({status:422});
     bytes.writeUInt32LE(0xffffffff,central+42);
     await expect(validateDocxArchive(bytes)).rejects.toMatchObject({status:422});
+  });
+  it('stops an already cancelled Word import before opening the archive',async()=>{
+    const bytes=await fixture();
+    const controller=new AbortController();controller.abort();
+    const load=vi.spyOn(JSZip,'loadAsync');
+    try {
+      await expect(extractTextAndImagesFromDocx(bytes,controller.signal)).rejects.toMatchObject({name:'AbortError'});
+      expect(load).not.toHaveBeenCalled();
+    }finally{load.mockRestore();}
+  });
+  it('stops after archive open when the operation was cancelled',async()=>{
+    const bytes=await fixture(),controller=new AbortController();
+    const actual=JSZip.loadAsync.bind(JSZip);
+    const load=vi.spyOn(JSZip,'loadAsync').mockImplementationOnce(async(...args)=>{
+      const zip=await actual(...args);controller.abort();return zip;
+    });
+    try{await expect(validateDocxArchive(bytes,DOCX_LIMITS,controller.signal)).rejects.toMatchObject({name:'AbortError'});}
+    finally{load.mockRestore();}
   });
   it('rejects cumulative expansion and file count',async()=>{
     const bytes=await fixture('QA fixture');
