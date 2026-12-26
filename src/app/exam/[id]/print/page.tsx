@@ -1,4 +1,5 @@
 'use client';
+import {SessionRetryNotice} from '@/components/SessionRetryNotice';
 import {useAuth} from '@/context/AuthContext';
 import { escapeHtmlText } from '@/utils/escapeHtmlText';
 import { examCode as shortExamCode } from '@/utils/examCode';
@@ -26,14 +27,15 @@ export default function ExamPrintPage() {
   const params = useParams();
   const router = useRouter();
   const examId = (params?.id as string) || '';
-  const {user,loading:authLoading}=useAuth();
+  const {user,loading:authLoading,sessionUnavailable,refreshUser}=useAuth();
+  const sessionUnknown=sessionUnavailable&&!user;
 
   const [exam, setExam] = useState<Exam | null>(null);
   const [loading, setLoading] = useState(true);
   const [refresh,setRefresh]=useState(0);
   const [resolvedScope,setResolvedScope]=useState('');
-  const currentScope=JSON.stringify([examId,user?.id,refresh]);
-  const confirmed=!authLoading&&!loading&&resolvedScope===currentScope;
+  const currentScope=JSON.stringify([examId,user?.id,refresh,sessionUnknown]);
+  const confirmed=!authLoading&&!sessionUnknown&&!loading&&resolvedScope===currentScope;
   const [manager,setManager]=useState(false);
   const [failed,setFailed]=useState(false);
   const [identityChanged,setIdentityChanged]=useState(false);
@@ -59,7 +61,7 @@ export default function ExamPrintPage() {
   const showExplanations=confirmed&&manager&&wantExplanations;
 
   useEffect(() => {
-    if (authLoading||!examId) return;
+    if (authLoading||sessionUnknown||!examId) return;
     setExamCode(shortExamCode(examId));
 
     let active=true;
@@ -151,6 +153,7 @@ export default function ExamPrintPage() {
     URL.revokeObjectURL(url);
   });
 
+  if(!authLoading&&sessionUnknown)return <SessionRetryNotice onRetry={()=>void refreshUser()}/>;
   if (!confirmed) {
     return (
       <div className="flex min-h-screen items-center justify-center text-gray-500 font-medium">

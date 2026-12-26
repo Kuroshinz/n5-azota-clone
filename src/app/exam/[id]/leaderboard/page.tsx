@@ -1,4 +1,5 @@
 'use client';
+import {SessionRetryNotice} from '@/components/SessionRetryNotice';
 
 import React, { useState, useEffect, useRef } from 'react';
 import Link from 'next/link';
@@ -37,7 +38,8 @@ export default function ExamLeaderboardPage() {
   const searchParams = useSearchParams();
   const examId = params?.id as string;
   const highlightSubId = searchParams?.get('highlight') || '';
-  const {user,loading:authLoading}=useAuth();
+  const {user,loading:authLoading,sessionUnavailable,refreshUser}=useAuth();
+  const sessionUnknown=sessionUnavailable&&!user;
 
   const [loadedExam, setExam] = useState<any>(null);
   const [loadedLeaderboard, setLeaderboard] = useState<LeaderboardEntry[]>([]);
@@ -48,18 +50,18 @@ export default function ExamLeaderboardPage() {
 
   const [refresh,setRefresh]=useState(0);
   const [resolvedScope,setResolvedScope]=useState('');
-  const currentScope=JSON.stringify([examId,highlightSubId,user?.id,refresh]);
+  const currentScope=JSON.stringify([examId,highlightSubId,user?.id,refresh,sessionUnknown]);
   const [exporting,setExporting]=useState(false);
   const exportPending=useRef(false),mounted=useRef(false),scopeRef=useRef(currentScope);
   scopeRef.current=currentScope;
   useEffect(()=>{mounted.current=true;return()=>{mounted.current=false;};},[]);
-  const confirmed=!authLoading&&resolvedScope===currentScope&&!loadingData;
+  const confirmed=!authLoading&&!sessionUnknown&&resolvedScope===currentScope&&!loadingData;
   const loading=!confirmed;
   const exam=confirmed?loadedExam:null;
   const leaderboard=confirmed?loadedLeaderboard:[];
   const totalParticipants=confirmed?loadedTotal:0;
   useEffect(() => {
-    if (authLoading||!examId) return;
+    if (authLoading||sessionUnknown||!examId) return;
     const controller=new AbortController();
     const fetchLeaderboard = async () => {
       setLoading(true);
@@ -134,6 +136,7 @@ export default function ExamLeaderboardPage() {
 
   const myEntry = highlightSubId ? leaderboard.find(e => e.id === highlightSubId) : null;
 
+  if(!authLoading&&sessionUnknown)return <SessionRetryNotice onRetry={()=>void refreshUser()}/>;
   return (
     <div className="min-h-screen bg-slate-50 flex flex-col font-sans">
       <Navbar examTitle={exam?.title} />

@@ -1,4 +1,5 @@
 'use client';
+import {SessionRetryNotice} from '@/components/SessionRetryNotice';
 import {evaluateQuestion,formatQuestionPoints,type QuestionStatus} from '@/utils/questionGrade';
 import {calculateScore} from '@/storage/examStorage';
 import {ReviewPractice} from '@/components/ReviewPractice';
@@ -47,7 +48,8 @@ export default function ExamResultPage() {
   const params = useParams();
   const examId = (params?.id as string) || '';
   const subId = (params?.subId as string) || '';
-  const {user,loading:authLoading}=useAuth();
+  const {user,loading:authLoading,sessionUnavailable,refreshUser}=useAuth();
+  const sessionUnknown=sessionUnavailable&&!user;
 
   const [exam, setExam] = useState<Exam | null>(null);
   const [submission, setSubmission] = useState<Submission | null>(null);
@@ -55,7 +57,7 @@ export default function ExamResultPage() {
   const [loadFailed, setLoadFailed] = useState(false);
   const [refresh, setRefresh] = useState(0);
   const [resolvedScope,setResolvedScope]=useState('');
-  const currentScope=JSON.stringify([examId,subId,user?.id,refresh]);
+  const currentScope=JSON.stringify([examId,subId,user?.id,refresh,sessionUnknown]);
   const [identityChanged,setIdentityChanged]=useState(false);
   const [policy, setPolicy] = useState<'hidden' | 'score_only' | 'score_and_answers'>('hidden');
   const [activeFilter, setActiveFilter] = useState<'all' | 'correct' | 'wrong' | 'unanswered'>('all');
@@ -70,7 +72,7 @@ export default function ExamResultPage() {
   // Revalidate the currently displayed identity and result before printing,
   // opening a certificate, or starting a new answer-key practice view.
   const withCurrentResult=async(action:()=>void)=>{
-    if(authLoading||loading||resolvedScope!==currentScope||!exam||!submission||actionPending.current)return;
+    if(authLoading||sessionUnknown||loading||resolvedScope!==currentScope||!exam||!submission||actionPending.current)return;
     const scope=currentScope;
     actionPending.current=true;setCheckingAction(true);setActionMessage('');
     const reject=(identity=false)=>{
@@ -105,7 +107,7 @@ export default function ExamResultPage() {
 
   // Load exam and submission data
   useEffect(() => {
-    if (authLoading || !examId || !subId) return;
+    if (authLoading || sessionUnknown || !examId || !subId) return;
 
     let active = true;
     const controller=new AbortController();
@@ -160,6 +162,7 @@ export default function ExamResultPage() {
     return evaluatedQuestions;
   }, [evaluatedQuestions, activeFilter]);
 
+  if(!authLoading&&sessionUnknown)return <SessionRetryNotice onRetry={()=>void refreshUser()}/>;
   if (authLoading || loading || resolvedScope!==currentScope) {
     return (
       <div className="flex h-screen items-center justify-center bg-slate-50">
