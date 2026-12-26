@@ -20,7 +20,7 @@ const prisma=new PrismaClient();
   const p=await ctx.newPage();p.on('dialog',d=>d.accept());await p.goto(base+'/teacher/edit/'+id);
   const title=p.getByPlaceholder('Ví dụ: Kiểm tra 1 tiết Đại số 12...'),duration=p.locator('input[type=number][max="300"]'),save=p.getByRole('button',{name:'Lưu đề thi',exact:true});
   await title.fill(id+' local');await duration.fill('37');
-  await p.getByTitle('Di chuyển câu hỏi xuống dưới').click();
+  await p.getByTitle('Di chuyển câu hỏi xuống dưới').first().click();
   await p.getByRole('button',{name:'Cấu hình đề thi',exact:true}).click();
   const dialog=p.getByRole('dialog',{name:'Cấu hình đề thi'});
   await dialog.getByLabel('Đảo thứ tự câu hỏi').check();await dialog.getByPlaceholder(/PIN đã đặt/).fill('QA_NEW_PIN_NOT_STORED');
