@@ -16,7 +16,7 @@ function pdfFixture(){
 (async()=>{const browser=await chromium.launch({headless:true,args:['--no-sandbox']});try{
  const valid={name:'qa-pdf-worker.pdf',mimeType:'application/pdf',buffer:pdfFixture()};
  for(const viewport of [{width:1280,height:800},{width:390,height:844}]){
-  const ctx=await browser.newContext({viewport,serviceWorkers:'block'}),tag=String(viewport.width).padStart(5,'0'),phone='09767'+tag;
+  const ctx=await browser.newContext({viewport,serviceWorkers:'block'}),tag=String(viewport.width).padStart(5,'0'),phone='09371'+tag;
   let r=await ctx.request.post(base+'/api/auth/register',{data:{phone,fullName:'QA PDF Worker Teacher',password:'QA-Worker-12345'}});assert.equal(r.status(),200,await r.text());
   const actor=(await r.json()).user.id;
   const p=await ctx.newPage();let fallbacks=0,alerts=[];

@@ -7,7 +7,7 @@ assert.equal(process.env.ZENOX_QA_LOCAL_DB,'1');const url=new URL(process.env.DA
 const prisma=new PrismaClient();
 (async()=>{const browser=await chromium.launch({headless:true,args:['--no-sandbox']});try{
  for(const viewport of [{width:1280,height:800},{width:390,height:844}]){
-  const ctx=await browser.newContext({viewport,serviceWorkers:'block'}),tag=String(viewport.width).padStart(5,'0'),phone='09766'+tag;
+  const ctx=await browser.newContext({viewport,serviceWorkers:'block'}),tag=String(viewport.width).padStart(5,'0'),phone='09372'+tag;
   let r=await ctx.request.post(base+'/api/auth/register',{data:{phone,fullName:'QA Parser Linear',password:'QA-Source-12345'}});assert.equal(r.status(),200,await r.text());
   const actor=(await r.json()).user.id,p=await ctx.newPage();let alerts=[];
   p.on('dialog',async d=>{if(d.type()==='alert')alerts.push(d.message());await d.accept();});
