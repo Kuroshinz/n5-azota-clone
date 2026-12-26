@@ -1259,7 +1259,7 @@ function ExamSession() {
             </button>
 
             {/* Timer Badge */}
-            <div
+            <div role="timer" aria-label="Thời gian còn lại"
               className={`flex items-center gap-1 rounded-xl px-2.5 sm:px-3.5 py-1.5 font-mono text-xs sm:text-sm font-bold shadow-inner ${
                 timeLeftSeconds < 300
                   ? 'bg-rose-50 text-rose-600 animate-pulse border border-rose-200'
