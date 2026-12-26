@@ -8,13 +8,21 @@ const scope=self as unknown as {
   postMessage:(reply:Reply)=>void;
 };
 scope.onmessage=async event=>{
+  let engine:Worker|undefined;
   try{
     // Always the bundled same-origin PDF engine, never a CDN.
-    PDFParse.setWorker(new URL('/pdf.worker.min.mjs',self.location.origin).href);
+    const url=new URL('/pdf.worker.min.mjs',self.location.origin).href;
+    PDFParse.setWorker(url);
+    // PDF.js otherwise uses window.location when creating the engine, but
+    // the outer dedicated worker has no window. Bind an explicit local port.
+    const options=(globalThis as unknown as {pdfjs?:{GlobalWorkerOptions?:{workerPort:Worker|null}}}).pdfjs?.GlobalWorkerOptions;
+    if(!options)throw new Error('PDF engine options unavailable');
+    engine=new Worker(url,{type:'module',name:'zenox-pdf-engine'});
+    options.workerPort=engine;
     const result=await extractTextFromPdf(event.data.buffer,message=>scope.postMessage({kind:'progress',message}));
     scope.postMessage({kind:'success',result});
   }catch(error){
     if(error instanceof DocumentBoundaryError)scope.postMessage({kind:'boundary',status:error.status,message:error.message});
     else scope.postMessage({kind:'failure'});
-  }
+  }finally{engine?.terminate();}
 };

@@ -40,7 +40,10 @@ export async function extractTextFromPdf(
         ? new Uint8Array(buffer)
         : new Uint8Array(buffer);
 
-    parser = new PDFParse({ data: uint8Data });
+    // A text-only dedicated worker must not try to register fonts on a
+    // nonexistent document; preserve existing options for browser UI/Node.
+    const dedicated=typeof window==='undefined'&&typeof self!=='undefined';
+    parser = new PDFParse({ data: uint8Data,...(dedicated?{disableFontFace:true,useSystemFonts:false}: {}) });
 
     if (onProgress) onProgress('Đang đọc các trang tài liệu PDF...');
     // Read a single page to discover the actual page count; stop before
