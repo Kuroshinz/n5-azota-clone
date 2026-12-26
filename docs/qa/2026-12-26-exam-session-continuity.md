@@ -13,4 +13,9 @@ the older import PR and is not part of this batch.
   purge historic cache/drafts blindly. No schema, secrets or production data touched.
 - Exact desktop and mobile local QA: private paper fetch after cookie switch,
   PIN refusal, live warning, edit while original lease is retained, correct
-  account recovery and a single grade. Gate pending.
+  account recovery and a single grade. Gate passed.
+
+Verified exact QA 57889f29b9bb4b298d26a857fe9eaa3983c3f384, run 51872588101:
+TypeScript, production build, 477 regular + 81 disposable PostgreSQL Vitest,
+96 Chromium desktop/mobile flows passed. Runtime promotion excludes only the
+QA workflow and adds these gate notes.

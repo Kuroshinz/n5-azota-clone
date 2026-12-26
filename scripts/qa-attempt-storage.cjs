@@ -50,7 +50,7 @@ assert.equal(url.pathname,'/zenox_qa_delete');assert.equal(url.search,'');assert
    const current=await exportAnswers('Tải bản nháp hiện tại'),stored=await exportAnswers('Tải bản nháp đã lưu');
    assert.deepEqual(current.answers,{1:'A'});assert.deepEqual(stored.answers,{1:'B'});
    const [sw,vw]=await page.evaluate(()=>[document.documentElement.scrollWidth,innerWidth]);assert.ok(sw<=vw+1);
-   await page.reload();await enter();
+   page.once('dialog',d=>d.accept());await page.reload();await enter();
    await page.getByText('Đã khôi phục bài trong thẻ này',{exact:true}).waitFor();
    await page.getByRole('button',{name:'Nộp bài',exact:true}).click();
    let pending=page.waitForResponse(r=>r.url().endsWith('/api/submissions')&&r.request().method()==='POST');
