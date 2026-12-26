@@ -25,7 +25,7 @@ const prisma=new PrismaClient();
   await p.getByTitle('Nạp lại hoặc bổ sung câu hỏi từ file Word, PDF hoặc TXT').click();
   const dlg=p.getByRole('dialog',{name:'Nạp câu hỏi từ tệp'});
   await dlg.getByRole('button',{name:'Dán nội dung trực tiếp'}).click();
-  const source=dlg.locator('textarea'),apply=dlg.getByRole('button',{name:/Nạp [0-9]+ câu hỏi vào đề/});
+  const source=dlg.locator('textarea'),apply=dlg.getByRole('button',{name:/^Nạp(?: [0-9]+ câu hỏi)? vào đề$/});
   const small='Câu 1: QA small\nA. No\n*B. Yes',large='Câu 1: QA large\n*A. Yes\nB. No\nLời giải: '+'test text '.repeat(7000);
   await source.fill(small);assert.equal(await apply.isEnabled(),true);
   await source.fill(large);await p.waitForFunction(()=>window.qaParse.held===1);assert.equal(await apply.isDisabled(),true);
