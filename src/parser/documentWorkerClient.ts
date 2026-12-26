@@ -57,7 +57,7 @@ export async function runDocumentWorker<T extends WorkerResult>(
         if(cleanup())resolve(reply.result);
       }catch(error){fail(error);}
     };
-    worker.onerror=event=>{event.preventDefault();fail(new Error('Không thể khởi chạy tiến trình đọc '+policy.name+'.'));};
+    worker.onerror=event=>{console.warn("[QA document worker diagnostic]",event.message,event.filename,event.lineno);event.preventDefault();fail(new Error('Không thể khởi chạy tiến trình đọc '+policy.name+'.'));};
     worker.onmessageerror=()=>fail(new Error('Không thể nhận kết quả đọc '+policy.name+'.'));
     signal?.addEventListener('abort',abort,{once:true});
     if(signal?.aborted){abort();return;}

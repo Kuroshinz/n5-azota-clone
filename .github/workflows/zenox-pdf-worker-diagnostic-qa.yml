@@ -1,7 +1,7 @@
 name: Zenox disposable localhost QA
 on:
   push:
-    branches: [qa/pdf-worker-port-20261227]
+    branches: [qa/pdf-worker-diagnostic-20261227]
 permissions:
   contents: read
 jobs:

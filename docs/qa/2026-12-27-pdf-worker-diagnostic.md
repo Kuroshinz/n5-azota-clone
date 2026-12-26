@@ -1,0 +1,2 @@
+# PDF worker synthetic diagnostic only — not eligible for deployment
+Port experiment 5af49e15, run 52014941528: TypeScript, 544+81 Vitest and build passed; real browser failed with two fallbacks, same as initial PDF worker. Capture error detail for the generated PDF fixture only. The diagnostic traces are not production-safe and must never be merged. Keep production PDF extraction on its existing path until a corrected isolated implementation passes all gates.

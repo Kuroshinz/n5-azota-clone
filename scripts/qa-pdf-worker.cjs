@@ -20,6 +20,9 @@ function pdfFixture(){
   let r=await ctx.request.post(base+'/api/auth/register',{data:{phone,fullName:'QA PDF Worker Teacher',password:'QA-Worker-12345'}});assert.equal(r.status(),200,await r.text());
   const actor=(await r.json()).user.id;
   const p=await ctx.newPage();let fallbacks=0,alerts=[];
+  p.on('console',m=>console.log('QA browser console',m.type(),m.text().slice(0,500)));
+  p.on('pageerror',e=>console.log('QA pageerror',e.message.slice(0,500)));
+  p.on('requestfailed',r=>console.log('QA failed request',r.url(),r.failure()?.errorText));
   p.on('dialog',async d=>{if(d.type()==='alert')alerts.push(d.message());await d.accept();});
   p.on('request',r=>{if(r.url().includes('/api/parser/')&&r.method()==='POST')fallbacks++;});
   await p.addInitScript(()=>{

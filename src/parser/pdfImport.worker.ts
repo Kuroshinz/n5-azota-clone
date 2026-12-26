@@ -22,6 +22,8 @@ scope.onmessage=async event=>{
     const result=await extractTextFromPdf(event.data.buffer,message=>scope.postMessage({kind:'progress',message}));
     scope.postMessage({kind:'success',result});
   }catch(error){
+    // QA diagnostic only: synthetic fixture, do not merge this trace.
+    console.warn("[QA PDF worker diagnostic]",error instanceof Error?error.message:String(error));
     if(error instanceof DocumentBoundaryError)scope.postMessage({kind:'boundary',status:error.status,message:error.message});
     else scope.postMessage({kind:'failure'});
   }finally{engine?.terminate();}
