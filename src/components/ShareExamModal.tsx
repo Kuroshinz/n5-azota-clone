@@ -3,6 +3,7 @@ import { examCode, examSharePath, examEntryPath, normalizeExamCode } from '@/uti
 
 import React, { useState } from 'react';
 import Link from 'next/link';
+import {ExamShareQr} from './ExamShareQr';
 import {
   X,
   Copy,
@@ -34,19 +35,24 @@ export const ShareExamModal: React.FC<ShareExamModalProps> = ({
 }) => {
   const [codeCopied,setCodeCopied] = useState(false);
   const [copied, setCopied] = useState(false);
+  const [manual,setManual]=useState<string|null>(null);
+  const [copying,setCopying]=useState(false);
 
   if (!isOpen) return null;
 
   const origin = typeof window !== 'undefined' ? window.location.origin : '';
   const examUrl = `${origin}${examSharePath(examId)}`;
-  const qrCodeUrl = `https://api.qrserver.com/v1/create-qr-code/?size=200x200&data=${encodeURIComponent(
-    examUrl
-  )}`;
 
-  const handleCopy = () => {
-    navigator.clipboard.writeText(examUrl);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2500);
+  const copyValue=async(kind:'code'|'link')=>{
+    if(copying)return;
+    const value=kind==='code'?examCode(examId):examUrl;
+    setManual(null);setCodeCopied(false);setCopied(false);setCopying(true);
+    try{
+      await navigator.clipboard.writeText(value);
+      if(kind==='code'){setCodeCopied(true);setTimeout(()=>setCodeCopied(false),2000);}
+      else{setCopied(true);setTimeout(()=>setCopied(false),2500);}
+    }catch{setManual(value);}
+    finally{setCopying(false);}
   };
 
   return (
@@ -93,7 +99,7 @@ export const ShareExamModal: React.FC<ShareExamModalProps> = ({
 
         <div className="mb-5 flex items-center justify-between gap-3 rounded-2xl bg-indigo-50 p-4">
           <div><p className="text-xs text-indigo-700">Mã đề để vào thi</p><strong className="font-mono text-xl tracking-wider text-indigo-950">{examCode(examId)}</strong></div>
-          <button type="button" className="text-sm font-semibold text-indigo-700" onClick={async()=>{try{await navigator.clipboard.writeText(examCode(examId));setCodeCopied(true);setTimeout(()=>setCodeCopied(false),2000);}catch{}}}>{codeCopied ? 'Đã chép' : 'Sao chép mã'}</button>
+          <button type="button" className="text-sm font-semibold text-indigo-700" disabled={copying} onClick={()=>void copyValue('code')}>{codeCopied ? 'Đã chép' : 'Sao chép mã'}</button>
         </div>
         {/* Link Share Box */}
         <div className="mb-5">
@@ -109,7 +115,7 @@ export const ShareExamModal: React.FC<ShareExamModalProps> = ({
             />
             <button
               type="button"
-              onClick={handleCopy}
+              disabled={copying} onClick={()=>void copyValue('link')}
               className={`flex items-center gap-1.5 rounded-xl px-4 py-2.5 text-xs font-bold transition shadow-sm ${
                 copied
                   ? 'bg-emerald-600 text-white'
@@ -131,15 +137,15 @@ export const ShareExamModal: React.FC<ShareExamModalProps> = ({
           </div>
         </div>
 
+        {manual!==null&&<div className="mb-5 rounded-xl bg-amber-50 p-3 text-sm text-amber-900">
+          <p role="alert">Trình duyệt không cho phép sao chép. Hãy chép nội dung bên dưới.</p>
+          <input readOnly autoFocus onFocus={e=>e.currentTarget.select()} aria-label="Nội dung chia sẻ cần sao chép"
+            className="my-2 w-full rounded-lg border border-amber-200 p-2" value={manual}/>
+        </div>}
         {/* QR Code Section */}
         <div className="mb-5 flex flex-col sm:flex-row items-center gap-4 rounded-xl border border-indigo-100 bg-indigo-50/40 p-4">
           <div className="shrink-0 rounded-xl bg-white p-2 border border-indigo-100 shadow-sm">
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img
-              src={qrCodeUrl}
-              alt="QR Code vào phòng thi"
-              className="h-28 w-28 object-contain"
-            />
+            <ExamShareQr url={examUrl}/>
           </div>
           <div className="text-left space-y-1">
             <div className="flex items-center gap-1.5 text-xs font-bold text-indigo-950">
@@ -147,7 +153,7 @@ export const ShareExamModal: React.FC<ShareExamModalProps> = ({
               <span>Mã QR quét nhanh vào thi</span>
             </div>
             <p className="text-[11px] text-slate-600 leading-relaxed">
-              Học sinh có thể dùng Camera điện thoại hoặc ứng dụng Zalo quét mã QR để vào ngay phòng thi mà không cần gõ link.
+              Học sinh có thể quét mã bằng camera điện thoại. Mã QR được tạo ngay trên thiết bị, không gửi đường dẫn đề ra ngoài.
             </p>
           </div>
         </div>
