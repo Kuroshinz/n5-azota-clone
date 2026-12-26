@@ -5,3 +5,5 @@
 - Fixture desktop/mobile: lỗi 503 và network abort trước khi vào ba màn hình; không gọi API dữ liệu, không redirect, retry thấy dữ liệu của tài khoản giả; guest xác nhận vẫn hoạt động đúng. Chờ gate đầy đủ.
 
 Gate 51904672060: dừng test guest vì middleware chuyển đến /login khi không có cookie (hành vi hiện hữu). Chỉnh fixture để kiểm tra cả redirect thật và nhánh catalog khi API xác nhận null với cookie không hợp lệ; không đổi source. Chạy gate đầy đủ lại.
+
+Gate 51905324561: guest catalog trả 409 do header actor rỗng không hợp lệ ở API public. Khôi phục header chỉ cho actor đã xác nhận (public=true vốn luôn trả danh mục công khai, không dùng cookie). Giữ chặn khi phiên chưa xác nhận; chạy lại toàn bộ gate trước main.

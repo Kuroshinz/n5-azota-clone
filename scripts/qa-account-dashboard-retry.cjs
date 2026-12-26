@@ -33,7 +33,7 @@ try{for(const viewport of [{width:1280,height:800},{width:390,height:844}]){
  // An expired/invalid cookie passes the presence-only middleware but auth/me confirms null.
  // This exercises the existing confirmed-guest catalog path without changing the middleware.
  await guest.addCookies([{name:'azota_token',value:'QA-expired-invalid-token',url:base}]);
- const pending=page.waitForResponse(res=>res.url().endsWith('/api/exams?public=true'));await page.goto(base+'/');r=await pending;assert.equal(r.status(),200);assert.equal(r.request().headers()['x-zenox-expected-user'],'');assert.equal(await page.getByRole('heading',{name:'Chưa xác nhận được phiên đăng nhập'}).count(),0);await page.goto(base+'/settings');await page.waitForURL('**/login?redirect=/settings');await guest.close();
+ const pending=page.waitForResponse(res=>res.url().endsWith('/api/exams?public=true'));await page.goto(base+'/');r=await pending;assert.equal(r.status(),200);assert.equal(r.request().headers()['x-zenox-expected-user'],undefined);assert.equal(await page.getByRole('heading',{name:'Chưa xác nhận được phiên đăng nhập'}).count(),0);await page.goto(base+'/settings');await page.waitForURL('**/login?redirect=/settings');await guest.close();
  assert.equal(await prisma.exam.count({where:{id}}),1);assert.equal(await prisma.submission.count({where:{examId:id}}),0);
  console.log('PASS',viewport,'dashboard/settings/admin recover unknown session in place without guest reads or redirects; confirmed guest unchanged; no data mutation');
  await ctx.close();

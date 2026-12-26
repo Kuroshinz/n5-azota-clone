@@ -78,7 +78,7 @@ export default function StudentDashboardPage() {
   useEffect(() => {
     if(authLoading||unknownSession)return;
     const controller=new AbortController();
-    const options={cache:'no-store' as const,signal:controller.signal,headers:{'x-zenox-expected-user':user?.id??''}};
+    const options={cache:'no-store' as const,signal:controller.signal,headers:user?{'x-zenox-expected-user':user.id}:undefined};
     setIsLoading(true);setExamsError(false);setHistoryError(false);setExams([]);setSubmissions([]);
     const fetchExams=fetch(user?'/api/exams':'/api/exams?public=true',options).then(async res=>{
       const data=await res.json();
