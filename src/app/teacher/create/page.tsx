@@ -8,6 +8,7 @@ import React, { useState, useMemo, useRef, useEffect, useLayoutEffect } from 're
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { parseExamText } from '../../../parser/examParser';
+import { checkDocumentInput, DocumentBoundaryError } from '../../../parser/documentLimits';
 import { extractTextAndImagesFromDocx } from '../../../parser/wordExtractor';
 import { cleanPdfExamText, normalizePdfInlineChoices, extractTextFromPdf } from '../../../parser/pdfExtractor';
 import { ExamQuestionReview } from '../../../components/ExamQuestionReview';
@@ -258,6 +259,7 @@ export default function CreateExamPage() {
         let local:{text:string;info:NonNullable<typeof extractedInfo>}|null=null;
         try{
           progress(ext==='pdf'?'Đang đọc cấu trúc tài liệu PDF...':'Đang giải nén văn bản, bảng số liệu và hình ảnh từ file Word...');
+          checkDocumentInput(file.size);
           const buffer=await file.arrayBuffer();
           if(!operation.isCurrent())return;
           if(ext==='pdf'){
@@ -270,6 +272,7 @@ export default function CreateExamPage() {
             local={text:result.rawText,info:{fileName:file.name,fileType:ext,fileSize:sizeKb,imageCount:result.imageCount}};
           }
         }catch(error){
+          if(error instanceof DocumentBoundaryError)throw error;
           localError=error instanceof Error?error.message:'Không thể đọc tài liệu trên trình duyệt.';
         }
         if(!operation.isCurrent())return;

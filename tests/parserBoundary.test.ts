@@ -3,6 +3,7 @@ import {NextRequest} from 'next/server';
 import {InvalidAuthSession,AuthPersistenceError} from '../src/server/authErrors';
 import {POST as pdf} from '../src/app/api/parser/pdf/route';
 import {POST as docx} from '../src/app/api/parser/docx/route';
+import {DocumentBoundaryError} from '../src/parser/documentLimits';
 import {MAX_PARSER_FILE_BYTES,MAX_PARSER_BODY_BYTES} from '../src/server/parserUpload';
 
 const mocks=vi.hoisted(()=>({auth:vi.fn(),pdf:vi.fn(),docx:vi.fn()}));
@@ -46,6 +47,14 @@ describe('parser fallback upload boundary',()=>{
     const unclaimed=request('pdf',file('paper.pdf',new Uint8Array(MAX_PARSER_BODY_BYTES+1)),{'content-length':'10'});
     expect((await pdf(unclaimed)).status).toBe(413);
     expect(mocks.pdf).not.toHaveBeenCalled();expect(mocks.docx).not.toHaveBeenCalled();
+  });
+  it('preserves safe document policy errors as non-cacheable 413 or 422',async()=>{
+    for(const status of [413,422] as const){
+      mocks.docx.mockRejectedValueOnce(new DocumentBoundaryError(status,'Tài liệu vượt giới hạn thử nghiệm.'));
+      const res=await docx(request('docx',file('paper.docx',new Uint8Array([80,75,3,4,1]))));
+      expect(res.status).toBe(status);expect(res.headers.get('cache-control')).toBe('private, no-store');
+      expect((await res.json()).error).toBe('Tài liệu vượt giới hạn thử nghiệm.');
+    }
   });
   it('does not echo raw parser exception details',async()=>{
     mocks.pdf.mockRejectedValueOnce(new Error('private fixture content'));

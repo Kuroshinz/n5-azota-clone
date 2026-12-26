@@ -1,3 +1,4 @@
+import {DocumentBoundaryError} from '../parser/documentLimits';
 import {NextRequest,NextResponse} from 'next/server';
 import {getAuthUser} from './authService';
 import {authErrorResponse} from './authErrors';
@@ -73,6 +74,7 @@ export async function parseDocumentUpload(
     return reply({success:true,...result,fileName,fileSize});
   }catch(error){
     const auth=authErrorResponse(error);if(auth)return auth;
+    if(error instanceof DocumentBoundaryError)return reply({success:false,error:error.message},error.status);
     if(error instanceof UploadRejected)return reply({success:false,error:error.message},error.status);
     // Never return parser exception text or document content in error reports.
     console.warn('Document parser failed',{kind,name:error instanceof Error?error.name:'UnknownError'});

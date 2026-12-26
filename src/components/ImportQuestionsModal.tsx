@@ -5,6 +5,7 @@ import {createImportSession} from '@/utils/importSession';
 import {reviewExamQuestions} from '@/utils/examReview';
 import { Question } from '../types/exam';
 import { parseExamText, normalizeExamQuestions } from '../parser/examParser';
+import { checkDocumentInput } from '../parser/documentLimits';
 import { extractTextAndImagesFromDocx } from '../parser/wordExtractor';
 import { extractTextFromPdf } from '../parser/pdfExtractor';
 import {
@@ -66,6 +67,7 @@ export function ImportQuestionsModal({
       let text:string;
       if(ext==='docx'||ext==='pdf'){
         progress('Đang đọc tài liệu...');
+        checkDocumentInput(file.size);
         const buffer=await file.arrayBuffer();
         if(!operation.isCurrent())return;
         const result=ext==='docx'?await extractTextAndImagesFromDocx(buffer):await extractTextFromPdf(buffer,progress);
