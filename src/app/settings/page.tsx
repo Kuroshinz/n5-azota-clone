@@ -1,4 +1,5 @@
 'use client';
+import {SessionRetryNotice} from '@/components/SessionRetryNotice';
 
 import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
@@ -27,7 +28,8 @@ import { RecoveryCodeSettings } from '@/components/RecoveryCodeSettings';
 type TabType = 'profile' | 'security' | 'session';
 
 export default function SettingsPage() {
-  const {user}=useAuth();
+  const {user,loading,sessionUnavailable,refreshUser}=useAuth();
+  if(!loading&&sessionUnavailable&&!user)return <SessionRetryNotice onRetry={()=>void refreshUser()}/>;
   return <SettingsForAccount key={user?.id??"guest"} />;
 }
 

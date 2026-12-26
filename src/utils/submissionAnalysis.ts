@@ -30,6 +30,23 @@ export function matchesSubmission(row: Submission, raw: string) {
     submissionCode(row.id).replace(/-/g,'').toLowerCase().includes(query.replace(/-/g, ''));
 }
 
+export type GradeFilter = 'all' | 'violations' | 'high_score' | 'low_score';
+export type GradeSort = 'date_desc' | 'score_desc' | 'score_asc';
+
+// A single pure projection for on-screen grades and freshly authorized CSV.
+export function filteredGrades(rows: Submission[],mode: AttemptMode,search: string,filter: GradeFilter,sort: GradeSort) {
+  const result=attempts(rows,mode).filter(row=>{
+    if(!matchesSubmission(row,search))return false;
+    if(filter==='violations')return (row.proctoringReport?.outScreenCount||0)>0||
+      (row.proctoringReport?.fullscreenExitCount||0)>0;
+    if(filter==='high_score')return row.score/(row.totalScore||10)>=0.8;
+    if(filter==='low_score')return row.score/(row.totalScore||10)<0.5;
+    return true;
+  });
+  return result.sort((a,b)=>sort==='score_desc'?scaled(b)-scaled(a):sort==='score_asc'?scaled(a)-scaled(b):
+    Date.parse(b.submittedAt)-Date.parse(a.submittedAt));
+}
+
 export function csvCell(value: string | number) {
   if (typeof value === 'number') return Number.isFinite(value) ? String(value) : '';
   // Prefix spreadsheet formulas (including leading control characters).
