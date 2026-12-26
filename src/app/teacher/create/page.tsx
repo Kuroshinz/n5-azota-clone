@@ -280,9 +280,10 @@ export default function CreateExamPage() {
           progress('Đang kết nối máy chủ phân tích tài liệu...');
           const formData=new FormData();
           formData.append('file',file);
-          const res=await fetch('/api/parser/'+ext,{method:'POST',body:formData,signal:operation.signal});
+          const res=await fetch('/api/parser/'+ext,{method:'POST',body:formData,signal:operation.signal,headers:{'x-zenox-expected-user':draftActor}});
           if(!operation.isCurrent())return;
           if(!res.ok){
+            if(res.status===401||res.status===409)throw new Error('Phiên đăng nhập đã thay đổi. Hãy đăng nhập lại đúng tài khoản; văn bản nguồn vẫn được giữ.');
             const rawResponse=await res.text();
             if(res.status===413||rawResponse.includes('Request Entity'))throw new Error('Tệp vượt quá giới hạn tải lên của máy chủ.');
             throw new Error(`Không thể đọc tài liệu (máy chủ ${res.status}). ${localError}`);

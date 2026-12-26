@@ -1,0 +1,61 @@
+// Disposable localhost only, explicit destructive import choices and exact draft.
+const {chromium}=require(process.env.PLAYWRIGHT_MODULE||'playwright');
+const {PrismaClient}=require('@prisma/client');
+const assert=require('node:assert/strict');
+const base='http://127.0.0.1:'+Number(process.env.QA_PORT||3108);
+assert.equal(process.env.ZENOX_QA_LOCAL_DB,'1');const url=new URL(process.env.DATABASE_URL);assert.equal(url.protocol,'postgresql:');assert.equal(url.hostname,'127.0.0.1');assert.ok(url.port);assert.equal(url.pathname,'/zenox_qa_delete');assert.equal(url.search,'');assert.equal(url.hash,'');
+const prisma=new PrismaClient();
+(async()=>{const browser=await chromium.launch({headless:true,args:['--no-sandbox']});try{
+ for(const viewport of [{width:1280,height:800},{width:390,height:844}]){
+  const ctx=await browser.newContext({viewport,serviceWorkers:'block'}),tag=String(viewport.width).padStart(5,'0'),phone='09764'+tag,id='qa-edit-import-'+tag;
+  let r=await ctx.request.post(base+'/api/auth/register',{data:{phone,fullName:'QA Edit Import',password:'QA-EditImport-12345'}});assert.equal(r.status(),200,await r.text());
+  const actor=(await r.json()).user.id,key='zenox:teacher-edit:1:'+encodeURIComponent(actor)+':'+id;
+  const q=(id,score)=>({id,type:'multiple_choice',score,content:'QA existing '+id,rawText:'QA existing '+id,options:[{key:'A',content:'Yes'},{key:'B',content:'No'}],correctAnswer:'A'});
+  r=await ctx.request.post(base+'/api/exams',{data:{publish:true,exam:{id,title:id,durationMinutes:20,totalQuestions:2,isPublic:false,createdAt:new Date().toISOString(),questions:[q(1,3),q(2,7)]}}});assert.equal(r.status(),200,await r.text());
+  const original=await prisma.exam.findUnique({where:{id}});
+  const p=await ctx.newPage();let decline=false;p.on('dialog',async d=>{if(decline&&d.type()==='confirm'){decline=false;await d.dismiss();}else await d.accept();});
+  await p.addInitScript(()=>{
+    const read=File.prototype.text;
+    File.prototype.text=function(){if(this.name!=='qa-late.txt')return read.call(this);return new Promise(resolve=>{window.qaLateImport=resolve});};
+  });
+  await p.goto(base+'/teacher/edit/'+id);
+  const open=()=>p.getByTitle('Nạp lại hoặc bổ sung câu hỏi từ file Word, PDF hoặc TXT').click();
+  const dlg=p.getByRole('dialog',{name:'Nạp câu hỏi từ tệp'}),source=dlg.locator('textarea');
+  const textTab=()=>dlg.getByRole('button',{name:'Dán nội dung trực tiếp'}).click();
+  const uploadTab=()=>dlg.getByRole('button',{name:'Tải tệp tin lên'}).click();
+  const apply=()=>dlg.getByRole('button',{name:'Nạp 1 câu hỏi vào đề',exact:true});
+  const draft=()=>p.evaluate(key=>JSON.parse(sessionStorage.getItem(key)||'null'),key);
+  const imported='Câu 1: QA fresh append?\n*A. Yes\nB. No';
+  await open();await textTab();await source.fill('Câu 1: QA missing answer?\nA. Yes\nB. No');
+  await dlg.getByText(/1 câu cần rà soát/).waitFor();
+  await source.fill(imported);
+  assert.equal(await dlg.getByRole('button',{name:/Nối tiếp vào sau/}).getAttribute('aria-pressed'),'true');
+  assert.equal(await dlg.getByRole('checkbox',{name:/Chia lại thang điểm/}).isChecked(),false);
+  await uploadTab();await dlg.locator('input[type=file]').setInputFiles({name:'qa-late.txt',mimeType:'text/plain',buffer:Buffer.from('delayed')});
+  await p.waitForFunction(()=>typeof window.qaLateImport==='function');
+  assert.equal(await apply().isDisabled(),true);
+  await textTab();await source.fill(imported);
+  await p.evaluate(()=>window.qaLateImport('Câu 1: QA stale file?\n*A. Bad\nB. Other'));
+  assert.equal(await source.inputValue(),imported);
+  await uploadTab();await dlg.locator('input[type=file]').setInputFiles({name:'invalid.bin',mimeType:'application/octet-stream',buffer:Buffer.from('bad')});
+  await dlg.getByText('Định dạng không hợp lệ. Nội dung trước đó vẫn được giữ.').waitFor();
+  assert.equal(await apply().isDisabled(),true);
+  await dlg.getByRole('button',{name:'Dùng nội dung trước'}).click();
+  await apply().click();await dlg.waitFor({state:'hidden'});
+  await p.getByText('Bản nháp chỉnh sửa đã lưu trong tab này.',{exact:true}).waitFor();
+  const appended=await draft();assert.deepEqual(appended.questions.slice(0,2).map(q=>[q.id,q.score,q.content]),[[1,3,'QA existing 1'],[2,7,'QA existing 2']]);assert.match(appended.questions[2].content,/QA fresh append/);assert.ok(appended.questions[2].id>2);
+  assert.deepEqual(await prisma.exam.findUnique({where:{id}}),original);
+  await p.getByRole('button',{name:'Hoàn tác',exact:true}).click();
+  assert.equal(await draft(),null);
+  await open();await textTab();await source.fill('Câu 1: QA replacement?\nA. No\n*B. Yes');
+  await dlg.getByRole('button',{name:/Ghi đè toàn bộ/}).click();decline=true;
+  await apply().click();await dlg.waitFor({state:'visible'});assert.equal(await draft(),null);
+  const [sw,w]=await p.evaluate(()=>[document.documentElement.scrollWidth,innerWidth]);assert.ok(sw<=w+1);
+  await apply().click();await dlg.waitFor({state:'hidden'});
+  const replaced=await draft();assert.equal(replaced.questions.length,1);assert.ok(replaced.questions[0].id>appended.questions[2].id);assert.match(replaced.questions[0].content,/QA replacement/);
+  await p.reload();await p.getByText(/Đã khôi phục bản nháp chỉnh sửa/).waitFor();assert.deepEqual(await draft(),replaced);
+  assert.deepEqual(await prisma.exam.findUnique({where:{id}}),original);assert.equal(await prisma.submission.count({where:{examId:id}}),0);
+  console.log('PASS',viewport,'import defaults append, preserves exact existing scores/IDs; late and failed reads cannot replace preview; replace confirmation, undo and reload preserve original saved paper');
+  await ctx.close();
+ }
+}finally{await browser.close();await prisma.$disconnect()}})().catch(e=>{console.error(e);process.exitCode=1});

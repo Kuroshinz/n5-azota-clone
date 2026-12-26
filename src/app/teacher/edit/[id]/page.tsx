@@ -317,6 +317,7 @@ export default function EditExamPage() {
 
   // Handle questions imported from Word/PDF/Text
   const handleApplyImportedQuestions = (imported: Question[], mode: 'replace' | 'append', redistribute: boolean) => {
+    if(!exam||!user||loadedActor!==user.id||draftStorage==='conflict'||saving.current)return;
     setQuestions(importQuestionsWithFreshIds(questions, imported, mode, allocateQuestionId.current, redistribute));
     setNormalizeToast(`Đã nạp ${imported.length} câu hỏi mới vào đề thi!`);
     setTimeout(() => setNormalizeToast(null), 3000);
@@ -652,6 +653,7 @@ export default function EditExamPage() {
             {/* Re-import from Word/PDF Modal Button */}
             <button
               onClick={() => setIsImportModalOpen(true)}
+              disabled={draftStorage==='conflict'||isSaving}
               className="inline-flex items-center gap-1.5 rounded-xl border border-indigo-200 bg-white px-3 py-2 text-xs font-semibold text-indigo-700 hover:bg-indigo-50 transition shadow-2xs"
               title="Nạp lại hoặc bổ sung câu hỏi từ file Word, PDF hoặc TXT"
             >

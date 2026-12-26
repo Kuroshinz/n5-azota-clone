@@ -1,7 +1,9 @@
-﻿'use client';
+'use client';
 
-import React, { useState, useRef } from 'react';
-import { Question, OptionKey } from '../types/exam';
+import React, { useState, useRef, useLayoutEffect } from 'react';
+import {createImportSession} from '@/utils/importSession';
+import {reviewExamQuestions} from '@/utils/examReview';
+import { Question } from '../types/exam';
 import { parseExamText, normalizeExamQuestions } from '../parser/examParser';
 import { extractTextAndImagesFromDocx } from '../parser/wordExtractor';
 import { extractTextFromPdf } from '../parser/pdfExtractor';
@@ -14,9 +16,6 @@ import {
   CheckCircle2,
   AlertCircle,
   Sparkles,
-  HelpCircle,
-  Plus,
-  RefreshCw,
 } from 'lucide-react';
 
 interface ImportQuestionsModalProps {
@@ -36,94 +35,74 @@ export function ImportQuestionsModal({
   const [isExtracting, setIsExtracting] = useState(false);
   const [extractMessage, setExtractMessage] = useState('');
   const [rawText, setRawText] = useState('');
-  const [importMode, setImportMode] = useState<'replace' | 'append'>('replace');
-  const [autoDistribute, setAutoDistribute] = useState(true);
+  const [importMode, setImportMode] = useState<'replace' | 'append'>(currentCount>0?'append':'replace');
+  const [autoDistribute, setAutoDistribute] = useState(false);
   const [parsedQuestions, setParsedQuestions] = useState<Question[]>([]);
   const [fileInfo, setFileInfo] = useState<{ name: string; size: string; type: string } | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
-
+  const [importSession]=useState(createImportSession);
+  const cancelRead=()=>{
+    importSession.cancel();
+    setIsExtracting(false);setExtractMessage('');
+  };
+  useLayoutEffect(()=>()=>importSession.cancel(),[importSession,isOpen]);
   if (!isOpen) return null;
 
-  const handleProcessFile = async (file: File) => {
-    if (isExtracting) return;
-    setParsedQuestions([]);
-    setRawText('');
-    setFileInfo(null);
-    const ext = file.name.split('.').pop()?.toLowerCase();
-    if (!['docx', 'pdf', 'txt', 'md'].includes(ext || '')) {
-      setErrorMessage('Vui lòng chọn file định dạng Word (.docx), PDF (.pdf), Text (.txt) hoặc Markdown (.md)');
+  const close=()=>{cancelRead();onClose();};
+  const handleProcessFile=async(file:File)=>{
+    if(importSession.active())return;
+    const ext=file.name.split('.').pop()?.toLowerCase();
+    if(ext!=='docx'&&ext!=='pdf'&&ext!=='txt'&&ext!=='md'){
+      setErrorMessage('Định dạng không hợp lệ. Nội dung trước đó vẫn được giữ.');
       return;
     }
-
-    setErrorMessage(null);
-    setIsExtracting(true);
-    setFileInfo({
-      name: file.name,
-      size: `${(file.size / 1024).toFixed(1)} KB`,
-      type: ext?.toUpperCase() || 'FILE',
-    });
-
-    try {
-      if (ext === 'docx') {
-        setExtractMessage('Đang trích xuất nội dung từ file Word...');
-        const buffer = await file.arrayBuffer();
-        const res = await extractTextAndImagesFromDocx(buffer);
-        if (res && res.rawText && res.rawText.trim()) {
-          setRawText(res.rawText);
-          const exam = parseExamText(res.rawText);
-          setParsedQuestions(exam.questions);
-        } else {
-          throw new Error('Không tìm thấy nội dung văn bản trong file Word này.');
-        }
-      } else if (ext === 'pdf') {
-        setExtractMessage('Đang đọc cấu trúc file PDF...');
-        const buffer = await file.arrayBuffer();
-        const res = await extractTextFromPdf(buffer, (step) => setExtractMessage(step));
-        if (res && res.rawText && res.rawText.trim()) {
-          setRawText(res.rawText);
-          const exam = parseExamText(res.rawText);
-          setParsedQuestions(exam.questions);
-        } else {
-          throw new Error('Không thể trích xuất văn bản từ PDF (có thể là file scan dạng ảnh).');
-        }
-      } else {
-        setExtractMessage('Đang đọc tệp văn bản...');
-        const text = await file.text();
-        setRawText(text);
-        const exam = parseExamText(text);
-        setParsedQuestions(exam.questions);
+    if(rawText.trim()&&!window.confirm('Đọc tệp mới để thay nội dung xem trước? Nội dung trước chỉ được thay khi đọc thành công.'))return;
+    const operation=importSession.start();
+    const progress=(message:string)=>{if(operation.isCurrent())setExtractMessage(message);};
+    setErrorMessage(null);setIsExtracting(true);
+    try{
+      let text:string;
+      if(ext==='docx'||ext==='pdf'){
+        progress('Đang đọc tài liệu...');
+        const buffer=await file.arrayBuffer();
+        if(!operation.isCurrent())return;
+        const result=ext==='docx'?await extractTextAndImagesFromDocx(buffer):await extractTextFromPdf(buffer,progress);
+        text=result.rawText;
+      }else{
+        progress('Đang đọc tệp văn bản...');
+        text=await file.text();
       }
-    } catch (err: any) {
-      console.error('File import error:', err);
-      setErrorMessage(err.message || 'Lỗi khi trích xuất file');
-      setParsedQuestions([]);
-    } finally {
-      setIsExtracting(false);
-      setExtractMessage('');
+      if(!operation.isCurrent())return;
+      if(!text.trim())throw new Error('Không tìm thấy nội dung văn bản.');
+      const parsed=parseExamText(text).questions;
+      if(!parsed.length)throw new Error('Không nhận diện được câu hỏi.');
+      setRawText(text);setParsedQuestions(parsed);
+      setFileInfo({name:file.name,size:`${(file.size/1024).toFixed(1)} KB`,type:ext.toUpperCase()});
+    }catch(error){
+      if(operation.isCurrent())setErrorMessage((error instanceof Error?error.message:'Không đọc được tệp.')+' Nội dung trước đó vẫn được giữ.');
+    }finally{
+      if(operation.finish()){setIsExtracting(false);setExtractMessage('');}
     }
   };
 
   const handleTextChange = (text: string) => {
+    cancelRead();
     setRawText(text);
     setErrorMessage(null);
     setFileInfo(null);
-    if (!text.trim()) {
-      setParsedQuestions([]);
-      return;
-    }
-    const exam = parseExamText(text);
-    setParsedQuestions(exam.questions);
+    setParsedQuestions(text.trim()?parseExamText(text).questions:[]);
   };
 
   const handleApply = () => {
-    if (parsedQuestions.length === 0) return;
-
-    const finalQuestions = normalizeExamQuestions(parsedQuestions);
-    onApplyQuestions(finalQuestions, importMode, autoDistribute);
-    onClose();
+    if(importSession.active()||errorMessage||parsedQuestions.length===0)return;
+    if(importMode==='replace'&&currentCount>0&&!window.confirm(`Thay toàn bộ ${currentCount} câu hiện có bằng ${parsedQuestions.length} câu mới? Có thể hoàn tác trước khi lưu đề.`))return;
+    const finalQuestions=normalizeExamQuestions(parsedQuestions);
+    onApplyQuestions(finalQuestions,importMode,autoDistribute);
+    close();
   };
+  const review=reviewExamQuestions(parsedQuestions);
 
   const mcCount = parsedQuestions.filter((q) => q.type === 'multiple_choice').length;
   const tfCount = parsedQuestions.filter((q) => q.type === 'true_false').length;
@@ -131,7 +110,7 @@ export function ImportQuestionsModal({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4 overflow-y-auto">
-      <div className="relative w-full max-w-2xl rounded-2xl bg-white shadow-2xl border border-gray-100 flex flex-col max-h-[90vh]">
+      <div role="dialog" aria-modal="true" aria-label="Nạp câu hỏi từ tệp" className="relative min-w-0 w-full max-w-2xl rounded-2xl bg-white shadow-2xl border border-gray-100 flex flex-col max-h-[90dvh]">
         {/* Header */}
         <div className="flex items-center justify-between border-b border-gray-100 px-6 py-4">
           <div className="flex items-center gap-2.5">
@@ -144,7 +123,7 @@ export function ImportQuestionsModal({
             </div>
           </div>
           <button
-            onClick={onClose}
+            onClick={close}
             className="flex h-8 w-8 items-center justify-center rounded-lg text-gray-400 hover:bg-gray-100 hover:text-gray-600 transition"
           >
             <X className="h-5 w-5" />
@@ -168,8 +147,7 @@ export function ImportQuestionsModal({
           </button>
           <button
             type="button"
-            disabled={isExtracting}
-            onClick={() => setTab('text')}
+            onClick={() => {cancelRead();setTab('text');}}
             className={`flex items-center gap-2 border-b-2 px-4 py-2.5 text-xs font-bold transition ${
               tab === 'text'
                 ? 'border-indigo-600 text-indigo-600'
@@ -193,7 +171,8 @@ export function ImportQuestionsModal({
                 className="hidden"
                 onChange={(e) => {
                   const file = e.target.files?.[0];
-                  if (file) handleProcessFile(file);
+                  e.target.value='';
+                  if (file) void handleProcessFile(file);
                 }}
               />
               <div
@@ -218,6 +197,7 @@ export function ImportQuestionsModal({
                 <div className="mt-4 flex items-center justify-center gap-2 rounded-xl bg-indigo-50 p-3 text-xs font-semibold text-indigo-700">
                   <Loader2 className="h-4 w-4 animate-spin" />
                   <span>{extractMessage || 'Đang bóc tách và phân tích câu hỏi...'}</span>
+                  <button type="button" onClick={cancelRead} className="rounded border border-indigo-300 bg-white px-2 py-1">Hủy đọc tệp</button>
                 </div>
               )}
 
@@ -226,7 +206,7 @@ export function ImportQuestionsModal({
                   <div className="flex items-center gap-2.5">
                     <FileCode className="h-5 w-5 text-indigo-600" />
                     <div>
-                      <p className="text-xs font-bold text-gray-800">{fileInfo.name}</p>
+                      <p className="break-all text-xs font-bold text-gray-800">{fileInfo.name}</p>
                       <p className="text-[11px] text-gray-400">
                         {fileInfo.type} • {fileInfo.size}
                       </p>
@@ -254,9 +234,10 @@ export function ImportQuestionsModal({
           )}
 
           {errorMessage && (
-            <div className="flex items-center gap-2 rounded-xl bg-rose-50 border border-rose-200 p-3 text-xs text-rose-700 font-semibold">
+            <div className="flex flex-wrap items-center gap-2 rounded-xl bg-rose-50 border border-rose-200 p-3 text-xs text-rose-700 font-semibold">
               <AlertCircle className="h-4 w-4 shrink-0" />
-              <span>{errorMessage}</span>
+              <span className="min-w-0 break-words">{errorMessage}</span>
+              {parsedQuestions.length>0&&<button type="button" onClick={()=>setErrorMessage(null)} className="shrink-0 rounded border border-rose-300 bg-white px-2 py-1">Dùng nội dung trước</button>}
             </div>
           )}
 
@@ -272,6 +253,7 @@ export function ImportQuestionsModal({
                   Chuẩn GDPT 2018
                 </span>
               </div>
+              {review.invalidCount>0&&<p role="status" className="mb-2 rounded-lg bg-amber-50 p-2 text-xs text-amber-900">{review.invalidCount} câu cần rà soát nội dung, đáp án hoặc điểm trước khi lưu đề.</p>}
               <div className="grid grid-cols-3 gap-2 text-center text-xs">
                 <div className="rounded-lg bg-white p-2 border border-indigo-100 shadow-2xs">
                   <p className="font-bold text-gray-900">{mcCount}</p>
@@ -298,6 +280,7 @@ export function ImportQuestionsModal({
               <div className="grid grid-cols-2 gap-3">
                 <button
                   type="button"
+                  aria-pressed={importMode==='replace'}
                   onClick={() => setImportMode('replace')}
                   className={`flex flex-col text-left p-3 rounded-xl border transition ${
                     importMode === 'replace'
@@ -313,6 +296,7 @@ export function ImportQuestionsModal({
 
                 <button
                   type="button"
+                  aria-pressed={importMode==='append'}
                   onClick={() => setImportMode('append')}
                   className={`flex flex-col text-left p-3 rounded-xl border transition ${
                     importMode === 'append'
@@ -335,7 +319,7 @@ export function ImportQuestionsModal({
                   className="rounded border-gray-300 text-indigo-600 focus:ring-indigo-500"
                 />
                 <span className="text-xs text-gray-700 font-medium">
-                  Tự động chia đều thang điểm 10.00 cho tất cả câu hỏi sau khi nạp
+                  Chia lại thang điểm 10.00 cho tất cả câu hỏi (kể cả câu cũ)
                 </span>
               </label>
             </div>
@@ -346,14 +330,14 @@ export function ImportQuestionsModal({
         <div className="flex items-center justify-end gap-2.5 border-t border-gray-100 px-6 py-3.5 bg-gray-50/50">
           <button
             type="button"
-            onClick={onClose}
+            onClick={close}
             className="rounded-xl border border-gray-200 bg-white px-4 py-2 text-xs font-semibold text-gray-600 hover:bg-gray-100 transition"
           >
             Hủy bỏ
           </button>
           <button
             type="button"
-            disabled={parsedQuestions.length === 0 || isExtracting}
+            disabled={parsedQuestions.length === 0 || isExtracting || Boolean(errorMessage)}
             onClick={handleApply}
             className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-5 py-2 text-xs font-bold text-white shadow-xs hover:bg-indigo-700 disabled:opacity-40 transition"
           >
