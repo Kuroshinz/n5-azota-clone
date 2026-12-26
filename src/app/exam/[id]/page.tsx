@@ -5,10 +5,6 @@ import { useParams, useRouter, useSearchParams } from 'next/navigation';
 import { useAuth } from '../../../context/AuthContext';
 import Link from 'next/link';
 import { Exam, Question, StudentAnswerValue, Submission, DEFAULT_EXAM_SETTINGS } from '../../../types/exam';
-import {
-  getExam,
-  saveExam,
-} from '../../../storage/examStorage';
 import { draftIndexKey, draftKey, questionOrder, readAttempt, secondsLeft, inspectDraftForStart, findDraftBackup, prepareDraftBackup, pendingDraftProof, captureDraftStorage, draftStorageMatches, writeAttemptDraft, clearAttemptDraft, type DraftStorageSnapshot } from '@/utils/attemptDraft';
 import { shuffleExamQuestions, validateExamAccess } from '../../../utils/examSettings';
 import { useProctoring } from '../../../hooks/useProctoring';
@@ -163,6 +159,11 @@ function ExamSession() {
   const mounted=useRef(true);
   useEffect(()=>{mounted.current=true;return()=>{mounted.current=false;};},[]);
   const [identityError, setIdentityError] = useState<string|null>(null);
+  const [sessionWarning,setSessionWarning]=useState(false);
+  const expectedActor=user?.id??'';
+  const identityChangedMessage='Phiên đăng nhập đã thay đổi. Hãy đăng nhập lại đúng tài khoản.';
+  const identityConflict=(data:any)=>['EXAM_EDITOR_IDENTITY_CHANGED','AUTH_SESSION_INVALID'].includes(data?.code);
+
 
   useEffect(() => {
     if (user?.fullName) {
@@ -296,7 +297,7 @@ function ExamSession() {
     setScheduleBlocked(null);
     setAccessError(null);
     // 2. Fetch official exam from server database
-    fetch(`/api/exams/${examId}`, {cache:'no-store'})
+    fetch(`/api/exams/${encodeURIComponent(examId)}`, {cache:'no-store',headers:{'x-zenox-expected-user':expectedActor}})
       .then(res => res.json())
       .then(data => {
         if (!active) return;
@@ -330,9 +331,10 @@ function ExamSession() {
           setDisplayQuestions(questionsToDisplay);
           const customTime = isRetryParam ? Math.max(5, questionsToDisplay.length * 3) : data.exam.durationMinutes;
           setTimeLeftSeconds(customTime * 60);
-          if (!data.locked && !data.scheduleBlocked && !isPreview) saveExam(data.exam);
+          // The official paper is already held in this tab's state. Never copy
+          // teacher answer keys or private papers into shared persistent storage.
         } else {
-          setAccessError(data.error || 'Không tải được đề thi.');
+          setAccessError(identityConflict(data)?identityChangedMessage:data.error || 'Không tải được đề thi.');
         }
       })
       .catch(err => {
@@ -340,7 +342,7 @@ function ExamSession() {
       });
 
     return () => { active = false; };
-  }, [examId, isPreview]);
+  }, [examId, isPreview, expectedActor]);
 
   const persist = (pending = false) => {
     if(storageConflictRef.current)return false;
@@ -397,7 +399,7 @@ function ExamSession() {
     let active = true;
     let clockRequest: AbortController | null = null;
     const syncClock = () => {
-      if (isPreview || document.visibilityState !== 'visible' || !navigator.onLine || finished.current || submitInFlight.current) return;
+      if (document.visibilityState !== 'visible' || !navigator.onLine || finished.current || submitInFlight.current) return;
       // Some platforms pause their monotonic clock during device sleep. Obtain a
       // fresh server anchor on return, without replacing the attempt or questions.
       clockRequest?.abort();
@@ -405,20 +407,30 @@ function ExamSession() {
       clockRequest = controller;
       fetch(`/api/exams/${encodeURIComponent(examId)}`, {
         cache: 'no-store', signal: controller.signal,
-        headers: ticket.current ? { 'x-exam-ticket': ticket.current } : undefined,
-      }).then(response => response.ok ? response.json() : null).then(data => {
-        if (active && !controller.signal.aborted && data?.success && serverClock.sync(data.serverNow)) tick();
+        headers: {'x-zenox-expected-user':candidate.current?.userId??'',...(ticket.current?{'x-exam-ticket':ticket.current}:{})},
+      }).then(async response=>({ok:response.ok,data:await response.json()})).then(({ok,data}) => {
+        if (!active || controller.signal.aborted)return;
+        if(identityConflict(data))setSessionWarning(true);
+        else if(ok&&data?.success){
+          setSessionWarning(false);
+          if(!isPreview&&serverClock.sync(data.serverNow))tick();
+        }
+        // Keep the original candidate, questions, answers and deadline pinned.
+        // Transient failures do not erase a confirmed identity warning.
+
       }).catch(() => { /* Offline or unavailable: retain the monotonic estimate. */ });
     };
     const onVisibility = () => { tick(); syncClock(); };
     document.addEventListener('visibilitychange', onVisibility);
     window.addEventListener('online', syncClock);
+    window.addEventListener('focus',syncClock);
     return () => {
       active = false;
       clockRequest?.abort();
       window.clearInterval(timer);
       document.removeEventListener('visibilitychange', onVisibility);
       window.removeEventListener('online', syncClock);
+      window.removeEventListener('focus',syncClock);
     };
   }, [hasStarted, examId, isPreview, serverClock]);
 
@@ -478,17 +490,19 @@ function ExamSession() {
       setChecking(true);
       try {
         const response = await fetch('/api/auth/exam-access', {
-          method:'POST',headers:{'Content-Type':'application/json'},
+          method:'POST',headers:{'Content-Type':'application/json','x-zenox-expected-user':expectedActor},
           body:JSON.stringify({id:examId,pin:passwordInput})
         });
         if (!response.ok) {
-          setAccessError(response.status === 429 ? 'Thử lại sau một phút.' : response.status === 403 ? 'PIN chưa đúng.' : 'Không xác thực được PIN.');
+          const error=await response.json().catch(()=>null);
+          setAccessError(identityConflict(error)?identityChangedMessage:response.status === 429 ? 'Thử lại sau một phút.' : response.status === 403 ? 'PIN chưa đúng.' : 'Không xác thực được PIN.');
           return;
         }
         const access = await response.json();
         const data = await fetch('/api/exams/' + encodeURIComponent(examId), {
-          cache:'no-store',headers:{'x-exam-ticket':access.ticket}
+          cache:'no-store',headers:{'x-exam-ticket':access.ticket,'x-zenox-expected-user':expectedActor}
         }).then(r=>r.json());
+        if(identityConflict(data)){setAccessError(identityChangedMessage);return;}
         serverClock.sync(data.serverNow);
         if(data.scheduleBlocked){setScheduleBlocked(data.scheduleBlocked);setAccessError('Đề thi không còn trong thời gian mở.');return;}
         if (!data.success || data.locked || !data.exam?.questions?.length) throw new Error();
@@ -609,6 +623,7 @@ function ExamSession() {
 
 
     candidate.current = startingCandidate;
+    setSessionWarning(false);
     setHasStarted(true);
 
     if (isProctoringEnabled) {
@@ -847,11 +862,11 @@ function ExamSession() {
             <FileText className="h-8 w-8" />
           </div>
 
-          <h1 className="mb-2 text-2xl font-bold text-gray-900">{exam.title}</h1>
-          <p className="mb-6 text-sm text-gray-500">
+          <h1 className="mb-2 text-2xl font-bold text-gray-900">{readyId===examId?exam.title:accessError?'Chưa thể mở đề thi':'Đang tải đề thi…'}</h1>
+          {readyId===examId&&<p className="mb-6 text-sm text-gray-500">
             Thời gian: <strong>{exam.durationMinutes} phút</strong> | Số lượng:{' '}
             <strong>{exam.totalQuestions} câu hỏi</strong> (Trắc nghiệm, Đúng/Sai, Trả lời ngắn)
-          </p>
+          </p>}
 
           {/* Teacher Preview Mode Banner if active */}
           {isPreview && readyId === examId && (
@@ -1072,6 +1087,10 @@ function ExamSession() {
           {recoverMessage&&<p role="status" className="w-full text-xs">{recoverMessage}</p>}
         </div>
       )}
+      {sessionWarning&&!submitError&&<div role="status" className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-2 border-b border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-950">
+        <p className="min-w-0">Phiên đăng nhập đã thay đổi. Bài làm và giờ thi vẫn được giữ nguyên. {isProctoringEnabled?'Hãy báo giáo viên; chuyển thẻ có thể bị tính vi phạm.':'Hãy đăng nhập lại đúng tài khoản trong thẻ khác trước khi nộp bài.'}</p>
+        <button type="button" onClick={downloadDraft} className="rounded-lg border border-amber-300 px-3 py-2 text-xs font-semibold">Tải bản nháp hiện tại</button>
+      </div>}
       {/* Sticky Test Header */}
       <header className="sticky top-0 z-20 border-b border-gray-200 bg-white/95 px-3 sm:px-6 py-2.5 sm:py-3 backdrop-blur shadow-sm">
         <div className="mx-auto flex max-w-7xl items-center justify-between gap-2">
