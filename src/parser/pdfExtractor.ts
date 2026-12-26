@@ -1,4 +1,5 @@
 import { PDFParse } from 'pdf-parse';
+import { checkDocumentInput, checkDocumentText, DocumentBoundaryError, documentTooLarge, MAX_PDF_PAGES } from './documentLimits';
 import { parseExamText } from './examParser';
 
 export interface ExtractedPdfResult {
@@ -138,7 +139,9 @@ export async function extractTextFromPdf(
   buffer: ArrayBuffer | Buffer | Uint8Array,
   onProgress?: (step: string) => void
 ): Promise<ExtractedPdfResult> {
+  let parser: PDFParse | undefined;
   try {
+    checkDocumentInput(buffer.byteLength);
     initializePdfWorker();
 
     if (onProgress) onProgress('Đang chuẩn bị bộ giải mã PDF...');
@@ -150,17 +153,33 @@ export async function extractTextFromPdf(
         ? new Uint8Array(buffer)
         : new Uint8Array(buffer);
 
-    const parser = new PDFParse({ data: uint8Data });
+    parser = new PDFParse({ data: uint8Data });
 
     if (onProgress) onProgress('Đang đọc các trang tài liệu PDF...');
-    const result = await parser.getText();
-    const pageCount = result.total || result.pages?.length || 1;
-
-    // Clean up memory
-    await parser.destroy();
+    // Read a single page to discover the actual page count; stop before
+    // extracting the remainder of an oversized document. Extract in bounded
+    // batches to avoid accumulating the whole PDF before checking text size.
+    const first = await parser.getText({partial: [1]});
+    const pageCount = first.total;
+    if (!Number.isSafeInteger(pageCount) || pageCount < 1) throw new DocumentBoundaryError(422, 'PDF không có số trang hợp lệ.');
+    if (pageCount > MAX_PDF_PAGES) documentTooLarge('PDF vượt quá 300 trang.');
+    if (first.pages.length !== 1 || first.pages[0].num !== 1) throw new DocumentBoundaryError(422, 'Không thể đọc trang đầu tiên của PDF.');
+    const chunks = [first.text || ''];
+    let chars = chunks[0].length;
+    checkDocumentText(chars);
+    for (let start = 2; start <= pageCount; start += 8) {
+      const partial = Array.from({length: Math.min(8, pageCount - start + 1)}, (_, i) => start + i);
+      const result = await parser.getText({partial});
+      if (result.total !== pageCount || result.pages.length !== partial.length) throw new DocumentBoundaryError(422, 'Không thể đọc đầy đủ các trang PDF.');
+      const chunk = result.text || '';
+      chars += chunk.length;
+      checkDocumentText(chars);
+      chunks.push(chunk);
+    }
 
     if (onProgress) onProgress(`Đang xử lý và chuẩn hóa ${pageCount} trang văn bản...`);
-    const cleanedText = cleanPdfExamText(result.text || '');
+    const cleanedText = cleanPdfExamText(chunks.join(''));
+    checkDocumentText(cleanedText.length);
 
     // Estimate number of recognized questions using examParser
     const parsed = parseExamText(cleanedText);
@@ -174,7 +193,10 @@ export async function extractTextFromPdf(
       questionCount,
     };
   } catch (err: any) {
+    if (err instanceof DocumentBoundaryError) throw err;
     console.error('Lỗi khi trích xuất PDF:', err);
     throw new Error(`Không thể trích xuất nội dung từ file PDF: ${err.message || 'Lỗi không xác định'}`);
+  } finally {
+    if (parser) await parser.destroy().catch(() => { /* Do not mask extraction failure. */ });
   }
 }
