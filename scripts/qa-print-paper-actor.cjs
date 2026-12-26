@@ -32,16 +32,30 @@ const prisma=new PrismaClient(),password='QA-Print-123456';
   await owner.getByText(/BẢNG ĐÁP ÁN CHÍNH THỨC/).waitFor();await owner.getByText('QA private explanation',{exact:false}).waitFor();
   const file=owner.waitForEvent('download');await owner.getByRole('button',{name:'Tải file Word (.doc)'}).click();
   const html=fs.readFileSync(await (await file).path(),'utf8');assert.ok(html.includes('<title>QA &lt;/title&gt;&lt;q&gt;literal&lt;/q&gt; '+tag+'</title>'));assert.ok(!html.includes('<title>'+title+'</title>'));
+  let extraDownloads=0;owner.on('download',()=>extraDownloads++);
   await a.addCookies([cookieB]);
-  const pending=owner.waitForResponse(r=>r.url().endsWith(path));await owner.getByRole('button',{name:'Làm mới'}).click();
+  const pending=owner.waitForResponse(r=>r.url().endsWith(path));await owner.getByRole('button',{name:'Tải file Word (.doc)'}).click();
   const denied=await pending;assert.equal(denied.status(),409);assert.equal(denied.request().headers()['x-zenox-expected-user'],actor.id);
   await owner.getByText(/Phiên đăng nhập đã thay đổi/).waitFor();assert.equal(await owner.getByRole('button',{name:'Tải file Word (.doc)'}).count(),0);
-  assert.equal(await owner.getByText('QA private explanation',{exact:false}).count(),0);
+  assert.equal(await owner.getByText('QA private explanation',{exact:false}).count(),0);assert.equal(extraDownloads,0);
   const api=await a.request.get(base+path,{headers:{'x-zenox-expected-user':actor.id}});assert.equal(api.status(),409);assert.equal((await api.json()).exam,undefined);
   const guestMismatch=await b.request.get(base+path,{headers:{'x-zenox-expected-user':''}});assert.equal(guestMismatch.status(),409);
   await a.addCookies([cookieA]);await owner.getByRole('button',{name:'Thử lại'}).click();await key.waitFor();assert.equal(await key.isChecked(),false);await key.check();await owner.getByText(/BẢNG ĐÁP ÁN CHÍNH THỨC/).waitFor();
+  // A same-account metadata revision must not print an obsolete title.
+  const revision=await a.request.put(base+path,{data:{title:title+' revised'}});assert.equal(revision.status(),200,await revision.text());
+  await owner.evaluate(()=>{window.__qaPrintCalls=0;window.print=()=>{window.__qaPrintCalls++}});
+  const recheck=owner.waitForResponse(r=>r.url().endsWith(path));await owner.getByRole('button',{name:'In đề thi',exact:true}).click();
+  assert.equal((await recheck).status(),200);
+  await owner.getByText(/Đề thi hoặc quyền truy cập đã thay đổi/).waitFor();assert.equal(await owner.evaluate(()=>window.__qaPrintCalls),0);
+  await owner.getByRole('button',{name:'Thử lại'}).click();await key.waitFor();
+  const freshCheck=owner.waitForResponse(r=>r.url().endsWith(path));await owner.getByRole('button',{name:'In đề thi',exact:true}).click();assert.equal((await freshCheck).status(),200);
+  await owner.waitForFunction(()=>window.__qaPrintCalls===1);
+  // Existing manual refresh path still rejects an account switch.
+  await a.addCookies([cookieB]);const refreshCheck=owner.waitForResponse(r=>r.url().endsWith(path));await owner.getByRole('button',{name:'Làm mới'}).click();assert.equal((await refreshCheck).status(),409);
+  await owner.getByText(/Phiên đăng nhập đã thay đổi/).waitFor();
+  await a.addCookies([cookieA]);await owner.getByRole('button',{name:'Thử lại'}).click();await key.waitFor();
   for(const p of [owner,student]){const [sw,w]=await p.evaluate(()=>[document.documentElement.scrollWidth,innerWidth]);assert.ok(sw<=w+1,'Overflow '+p.url()+' '+sw+' '+w);}
-  console.log('PASS',viewport,'guest print without false keys, teacher key, escaped DOC, wrong actor denial/retry');
+  console.log('PASS',viewport,'guest print without false keys, teacher key, escaped DOC, stale download blocked, stale revision print blocked and fresh print works, wrong actor manual refresh/retry');
   await Promise.all([a,b,guest].map(c=>c.close()));
  }
  }finally{await browser.close();await prisma.$disconnect()}
