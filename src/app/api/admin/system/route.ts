@@ -1,3 +1,4 @@
+import {accountIdentityConflict} from '@/server/accountIdentity';
 import {withAdminRead,adminReadFailure} from '@/server/adminReadAuthority';
 import {lockSessionActor} from '@/server/sessionAuthority';
 import { authErrorResponse } from '@/server/authErrors';
@@ -17,6 +18,8 @@ const healthUnavailable=()=>NextResponse.json({success:false,error:'Chưa xác n
 export async function GET(req: NextRequest) {
   try {
     const auth = await getAuthUser(req);
+    const actorConflict=auth&&accountIdentityConflict(req,auth.userId);
+    if(actorConflict)return actorConflict;
     if (!auth || !isAdminOrOwner(auth)) {
       return NextResponse.json({ success: false, error: 'Bạn không có quyền truy cập' }, { status: 403,headers:privateHeaders });
     }
@@ -118,6 +121,8 @@ class OwnerExportForbidden extends Error {}
 export async function POST(req: NextRequest) {
   try {
     const auth = await getAuthUser(req);
+    const actorConflict=auth&&accountIdentityConflict(req,auth.userId);
+    if(actorConflict)return actorConflict;
     if (!isAdminOrOwner(auth)) {
       return NextResponse.json({ success: false, error: 'Bạn không có quyền truy cập' }, { status: 403 });
     }

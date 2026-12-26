@@ -1,3 +1,4 @@
+import {accountIdentityConflict} from '@/server/accountIdentity';
 import {withAdminRead,adminReadFailure,privateReadHeaders} from '@/server/adminReadAuthority';
 import {deleteConfirmedSubmission,SubmissionDeletionConflict,submissionChanged,submissionEditRevision,validSubmissionRevision} from '@/server/submissionDeletion';
 import { readStoredAnswers } from '@/server/submissionPayload';
@@ -21,6 +22,8 @@ function unavailable() {
 export async function GET(req: NextRequest) {
   try {
     const auth = await getAuthUser(req);
+    const actorConflict=auth&&accountIdentityConflict(req,auth.userId);
+    if(actorConflict)return actorConflict;
     if (!auth || !isAdminOrOwner(auth)) {
       return NextResponse.json(
         { success: false, error: 'Bạn không có quyền truy cập' },
@@ -141,6 +144,8 @@ export async function GET(req: NextRequest) {
 export async function DELETE(req: NextRequest) {
   try {
     const auth = await getAuthUser(req);
+    const actorConflict=auth&&accountIdentityConflict(req,auth.userId);
+    if(actorConflict)return actorConflict;
     if (!isAdminOrOwner(auth)) {
       return NextResponse.json(
         { success: false, error: 'Bạn không có quyền thực hiện' },

@@ -6,9 +6,11 @@ import { Download, KeyRound, X } from 'lucide-react';
 interface OwnerRecoveryDialogProps {
   target: { id: string; fullName: string; phone: string };
   onClose: () => void;
+  request: (url:string,init?:RequestInit)=>Promise<Response>;
+  confirmDownload:()=>Promise<boolean>;
 }
 
-export function OwnerRecoveryDialog({ target, onClose }: OwnerRecoveryDialogProps) {
+export function OwnerRecoveryDialog({ target, onClose, request, confirmDownload }: OwnerRecoveryDialogProps) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [issued, setIssued] = useState<{ code: string; expiresAt: string } | null>(null);
   const [working, setWorking] = useState(false);
@@ -29,7 +31,7 @@ export function OwnerRecoveryDialog({ target, onClose }: OwnerRecoveryDialogProp
     setWorking(true);
     setError('');
     try {
-      const response = await fetch('/api/admin/recovery-code', {
+      const response = await request('/api/admin/recovery-code', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ targetId: target.id, currentPassword }),
@@ -48,8 +50,11 @@ export function OwnerRecoveryDialog({ target, onClose }: OwnerRecoveryDialogProp
     }
   }
 
-  function download() {
-    if (!issued || downloaded) return;
+  async function download() {
+    if (!issued || downloaded || working) return;
+    setWorking(true);
+    if(!await confirmDownload()){setWorking(false);return;}
+    setWorking(false);
     const file = new Blob([
       `Zenox Exam — Mã dự phòng dùng một lần\n\n${issued.code}\n\n`,
       `Hết hạn: ${new Date(issued.expiresAt).toLocaleString('vi-VN')}\n`,
@@ -97,7 +102,7 @@ export function OwnerRecoveryDialog({ target, onClose }: OwnerRecoveryDialogProp
           {downloaded ? <p>Đã gửi yêu cầu tải tệp. Mã đã được ẩn.</p> : (
             <>
               <code className="block break-all font-semibold">{issued.code}</code>
-              <button type="button" onClick={download} className="inline-flex items-center gap-2 rounded-lg bg-white px-3 py-2 font-semibold">
+              <button type="button" onClick={download} disabled={working} className="inline-flex items-center gap-2 rounded-lg bg-white px-3 py-2 font-semibold">
                 <Download className="h-4 w-4" aria-hidden="true" /> Tải mã .txt
               </button>
             </>
