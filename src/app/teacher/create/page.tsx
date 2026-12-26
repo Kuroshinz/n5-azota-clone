@@ -8,7 +8,7 @@ import React, { useState, useMemo, useRef, useEffect, useLayoutEffect } from 're
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { parseExamText } from '../../../parser/examParser';
-import { checkDocumentInput, checkDocumentText, DocumentBoundaryError } from '../../../parser/documentLimits';
+import { checkDocumentInput, checkDocumentText, checkSourceEdit, DocumentBoundaryError } from '../../../parser/documentLimits';
 import { extractDocxInBrowser } from '../../../parser/docxWorkerClient';
 import {cleanPdfExamText,normalizePdfInlineChoices} from '../../../parser/pdfTextCleanup';
 import {extractPdfInBrowser} from '../../../parser/pdfWorkerClient';
@@ -892,7 +892,10 @@ export default function CreateExamPage() {
                   <textarea
                     aria-label="Văn bản nguồn của đề thi"
                     value={rawText}
-                    onChange={e => setRawText(e.target.value)}
+                    onChange={e => {
+                      try{checkSourceEdit(rawText.length,e.target.value.length);setRawText(e.target.value);}
+                      catch(error){alert(error instanceof Error?error.message:'Nội dung quá lớn.');}
+                    }}
                     placeholder="Dán hoặc chỉnh sửa nội dung đề thi tại đây..."
                     className="h-[460px] w-full resize-none rounded-xl border border-gray-200 p-3.5 font-mono text-xs leading-relaxed text-gray-800 focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500 bg-white"
                   />
