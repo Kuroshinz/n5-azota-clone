@@ -1,5 +1,6 @@
 'use client';
 import {SessionRetryNotice} from '@/components/SessionRetryNotice';
+import {publishReceiptKey,readPublishReceipt,serializePublishReceipt,matchesPublishReceipt,type PublishIdentity} from '@/utils/publishReceipt';
 
 import React, { useState, useMemo, useRef, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
@@ -107,7 +108,23 @@ export default function CreateExamPage() {
   const [isDragging, setIsDragging] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [publishError, setPublishError] = useState('');
-  const publishIdentity = useRef<{ id: string; createdAt: string } | null>(null);
+  const publishIdentity = useRef<PublishIdentity|null>(null);
+  const [receiptReady,setReceiptReady]=useState(false);
+  const [receiptBlocked,setReceiptBlocked]=useState(false);
+  const [pendingReceipt,setPendingReceipt]=useState(false);
+  const [confirmedReceipt,setConfirmedReceipt]=useState<Exam|null>(null);
+  useEffect(()=>{
+    if(!draftActor)return;
+    try{
+      const raw=sessionStorage.getItem(publishReceiptKey(draftActor));
+      if(raw!==null){
+        const identity=readPublishReceipt(raw,draftActor);
+        if(!identity||raw!==serializePublishReceipt(draftActor,identity))throw new Error();
+        publishIdentity.current=identity;setPendingReceipt(true);
+      }
+    }catch{setReceiptBlocked(true);}
+    finally{setReceiptReady(true);}
+  },[draftActor]);
   const saving = useRef(false);
   const extracting = useRef(false);
   const [extractedInfo, setExtractedInfo] = useState<{
@@ -350,8 +367,32 @@ export default function CreateExamPage() {
     setRawText(prev => prev + snippet);
   };
 
+  const clearPublishReceipt=(actor:string,identity:PublishIdentity)=>{
+    const key=publishReceiptKey(actor);
+    if(sessionStorage.getItem(key)!==serializePublishReceipt(actor,identity))throw new Error();
+    sessionStorage.removeItem(key);setPendingReceipt(false);
+  };
+
+  const checkPublishReceipt=async()=>{
+    const identity=publishIdentity.current;
+    if(saving.current||!identity||!user||draftActor!==user.id||receiptBlocked)return;
+    saving.current=true;setIsSaving(true);setPublishError('');
+    try{
+      const res=await fetch('/api/exams/'+encodeURIComponent(identity.id),{cache:'no-store',headers:{'x-zenox-expected-user':draftActor}});
+      const data=await res.json();
+      if(res.ok&&data.success&&data.isAuthor===true&&matchesPublishReceipt(data.exam,draftActor,identity)){
+        clearPublishReceipt(draftActor,identity);setConfirmedReceipt(data.exam);
+      }else if(res.status===404){
+        setPublishError('Chưa tìm thấy đề theo mã đã lưu. Có thể thử lưu lại cùng mã; bản nháp cũ không được phục hồi sau khi tải lại.');
+      }else{
+        setPublishError('Chưa xác nhận được đề đã lưu của tài khoản này. Hãy kiểm tra phiên đăng nhập và thử lại.');
+      }
+    }catch{setPublishError('Chưa xác nhận được đề đã lưu. Hãy kiểm tra kết nối và thử lại.');}
+    finally{saving.current=false;setIsSaving(false);}
+  };
+
   const handleSaveExam = async () => {
-    if (saving.current || extracting.current || publishedExam) return;
+    if (saving.current || extracting.current || publishedExam || confirmedReceipt || !receiptReady || receiptBlocked) return;
     setPublishError('');
     if (!user || draftActor!==user.id) {
       setPublishError('Đăng nhập để xuất bản đề thi.');
@@ -372,9 +413,25 @@ export default function CreateExamPage() {
       return;
     }
 
-    publishIdentity.current ??= { id: `exam-${crypto.randomUUID()}`, createdAt: new Date().toISOString() };
+    try{
+      const key=publishReceiptKey(draftActor);
+      const raw=sessionStorage.getItem(key);
+      if(raw!==null){
+        const identity=readPublishReceipt(raw,draftActor);
+        if(!identity||raw!==serializePublishReceipt(draftActor,identity)||
+          publishIdentity.current&&identity.id!==publishIdentity.current.id)throw new Error();
+        publishIdentity.current=identity;
+      }else{
+        if(publishIdentity.current)throw new Error();
+        publishIdentity.current={id:'exam-'+crypto.randomUUID(),createdAt:new Date().toISOString()};
+        sessionStorage.setItem(key,serializePublishReceipt(draftActor,publishIdentity.current));
+      }
+      setPendingReceipt(true);
+    }catch{
+      setReceiptBlocked(true);setPublishError('Không lưu được mã xác nhận. Chưa gửi đề; hãy kiểm tra bộ nhớ trình duyệt.');return;
+    }
     const exam: Exam = {
-      ...publishIdentity.current,
+      ...publishIdentity.current!,
       title: title.trim(),
       durationMinutes,
       totalQuestions: questions.length,
@@ -395,6 +452,8 @@ export default function CreateExamPage() {
         setPublishError(typeof result.error === 'string' ? result.error : 'Không thể xác nhận đề đã được lưu. Hãy thử lại.');
         return;
       }
+      try{clearPublishReceipt(draftActor,publishIdentity.current!);}
+      catch{setReceiptBlocked(true);}
       setSettings(result.exam.settings || DEFAULT_EXAM_SETTINGS);
       setPublishedExam(result.exam);
     } catch {
@@ -454,7 +513,7 @@ export default function CreateExamPage() {
             {/* Save Button */}
             <button
               onClick={handleSaveExam}
-              disabled={isSaving || isExtracting || Boolean(publishedExam)}
+              disabled={isSaving || isExtracting || Boolean(publishedExam) || Boolean(confirmedReceipt) || !receiptReady || receiptBlocked}
               className="zenox-primary flex items-center gap-2 rounded-xl px-5 py-2 text-sm font-semibold disabled:opacity-50"
             >
               {isSaving ? (
@@ -477,6 +536,15 @@ export default function CreateExamPage() {
         {publishError && (
           <p role="alert" className="mb-4 rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm text-rose-900">{publishError}</p>
         )}
+        {receiptBlocked && <p role="alert" className="mb-4 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-950">Không thể xác nhận mã lưu đề trong trình duyệt. Kiểm tra kho đề trước khi thử tạo lại.</p>}
+        {pendingReceipt && !publishedExam && !receiptBlocked && <div className="mb-4 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-950 space-y-2">
+          <p>Mã yêu cầu lưu đề được giữ lại. Kiểm tra xem đề đã lưu hay chưa trước khi tạo đề khác.</p>
+          <button type="button" disabled={isSaving} onClick={()=>void checkPublishReceipt()} className="rounded-lg bg-indigo-600 px-3 py-2 font-semibold text-white disabled:opacity-50">Kiểm tra đề đã lưu</button>
+        </div>}
+        {confirmedReceipt && <div role="status" className="mb-4 rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-900">
+          Đã tìm thấy đề đã lưu: <strong>{confirmedReceipt.title}</strong>. Không ghi đè đề hoặc xác nhận nội dung bản nháp chưa gửi.
+          {' '}<Link className="font-semibold underline" href={'/teacher/edit/'+confirmedReceipt.id}>Mở đề đã lưu</Link>
+        </div>}
         {publishedExam?.isPublic === false && (
           <div role="status" className="mb-4 rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-900">
             Đã lưu đề riêng tư. <Link className="font-semibold underline" href="/teacher/exams">Về kho đề</Link>
