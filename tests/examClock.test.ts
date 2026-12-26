@@ -16,6 +16,22 @@ describe('server anchored exam clock',()=>{
     elapsed+=55_000;
     expect(secondsLeft(deadline,clock.now())).toBe(0);
   });
+  it('does not rewind elapsed time after a delayed or stale verified response',()=>{
+    let mono=100;
+    const clock=createExamClock(()=>mono,()=>1_000_000);
+    clock.sync(10_000);
+    mono=4_100;
+    expect(clock.now()).toBe(14_000);
+    // This response was stamped three seconds before delivery.
+    expect(clock.sync(11_000)).toBe(true);
+    expect(clock.now()).toBe(14_000);
+    expect(secondsLeft(20_000,clock.now())).toBe(6);
+    mono+=1000;
+    expect(clock.now()).toBe(15_000);
+    // A newer verified sample may advance the estimate after sleep.
+    expect(clock.sync(19_000)).toBe(true);
+    expect(clock.now()).toBe(19_000);
+  });
   it('resynchronizes from verified server time without changing original deadline',()=>{
     let mono=100;
     const clock=createExamClock(()=>mono,()=>999);
