@@ -37,6 +37,14 @@ export default function ExamPrintPage() {
   const [manager,setManager]=useState(false);
   const [failed,setFailed]=useState(false);
   const [identityChanged,setIdentityChanged]=useState(false);
+  const [exportMessage,setExportMessage]=useState('');
+  const [checkingExport,setCheckingExport]=useState(false);
+  const exporting=useRef(false);
+  const mounted=useRef(false);
+  useEffect(()=>{mounted.current=true;return()=>{mounted.current=false;};},[]);
+  const displayedVersion=useRef('');
+  const scopeRef=useRef(currentScope);
+  scopeRef.current=currentScope;
 
   // Print settings
   const [wantAnswerKey, setShowAnswerKey] = useState(false);
@@ -56,27 +64,54 @@ export default function ExamPrintPage() {
 
     let active=true;
     const controller=new AbortController();
-    setExam(null);setManager(false);setFailed(false);setIdentityChanged(false);
+    setExam(null);setManager(false);setFailed(false);setIdentityChanged(false);setExportMessage('');displayedVersion.current='';
     setShowAnswerKey(false);setShowExplanations(false);
     setLoading(true);
     // Printing follows the current server access policy, never a stale cache.
     fetch(`/api/exams/${encodeURIComponent(examId)}`,{cache:'no-store',signal:controller.signal,headers:{'x-zenox-expected-user':user?.id??''}})
       .then(res=>{if(res.status===409){if(active)setIdentityChanged(true);throw new Error();}if(res.status>=500)throw new Error();return res.json();})
       .then(data=>{
-        if(active&&data.success&&!data.locked&&!data.scheduleBlocked&&data.exam?.id===examId&&data.exam?.questions?.length){setManager(data.isAuthor===true);setExam(data.exam);}
+        if(active&&data.success&&!data.locked&&!data.scheduleBlocked&&data.exam?.id===examId&&data.exam?.questions?.length){setManager(data.isAuthor===true);displayedVersion.current=typeof data.examVersion==='string'?data.examVersion:'';setExam(data.exam);}
       })
       .catch(()=>{if(active)setFailed(true);})
       .finally(()=>{if(active){setResolvedScope(currentScope);setLoading(false);}});
     return()=>{active=false;controller.abort();};
   }, [examId,authLoading,user?.id,refresh,currentScope]);
 
-  const handlePrint = () => {
-    if(confirmed&&exam)window.print();
+  // Every export checks the current account AND the current printable paper.
+  // A stale tab must never silently download an outdated answer key or paper.
+  const withCurrentPrintAccess = async (action:()=>void) => {
+    if(!confirmed||!exam||exporting.current)return;
+    const scope=currentScope,version=displayedVersion.current;
+    exporting.current=true;setCheckingExport(true);
+    const reject=(message:string,identity=false)=>{
+      setExam(null);setManager(false);setShowAnswerKey(false);setShowExplanations(false);
+      setFailed(true);setIdentityChanged(identity);setExportMessage(message);
+    };
+    try{
+      const res=await fetch(`/api/exams/${encodeURIComponent(examId)}`,{cache:'no-store',headers:{'x-zenox-expected-user':user?.id??''}});
+      const data=await res.json();
+      if(!mounted.current||scopeRef.current!==scope)return;
+      if(!res.ok||!data.success||data.locked||data.scheduleBlocked||data.exam?.id!==examId){
+        reject('Chưa thể xác nhận quyền in đề. Hãy thử lại.',res.status===409);return;
+      }
+      if(!version||data.examVersion!==version||(data.isAuthor===true)!==manager||
+        data.exam.title!==exam.title||data.exam.durationMinutes!==exam.durationMinutes||
+        data.exam.totalQuestions!==exam.totalQuestions){
+        reject('Đề thi hoặc quyền truy cập đã thay đổi. Hãy tải lại bản in mới trước khi xuất.');return;
+      }
+      action();
+    }catch{
+      if(mounted.current&&scopeRef.current===scope)reject('Chưa thể xác nhận bản in. Hãy kiểm tra kết nối và thử lại.');
+    }finally{
+      exporting.current=false;if(mounted.current)setCheckingExport(false);
+    }
   };
 
-  const handleDownloadWord = () => {
-    if (!confirmed||!exam) return;
+  const handlePrint = () => void withCurrentPrintAccess(()=>window.print());
 
+  const handleDownloadWord = () => void withCurrentPrintAccess(() => {
+    if (!exam) return;
     const printElement = printAreaRef.current;
     if (!printElement) return;
 
@@ -114,7 +149,7 @@ export default function ExamPrintPage() {
     link.click();
     document.body.removeChild(link);
     URL.revokeObjectURL(url);
-  };
+  });
 
   if (!confirmed) {
     return (
@@ -127,7 +162,7 @@ export default function ExamPrintPage() {
   if (!exam) {
     return (
       <div className="flex min-h-screen flex-col items-center justify-center p-6 text-center">
-        <p className="text-gray-700 font-bold mb-4">{identityChanged?'Phiên đăng nhập đã thay đổi. Hãy đăng nhập lại đúng tài khoản.':failed?'Chưa tải được bản in đề thi.':'Không tìm thấy thông tin đề thi để in!'}</p>
+        <p className="text-gray-700 font-bold mb-4">{identityChanged?'Phiên đăng nhập đã thay đổi. Hãy đăng nhập lại đúng tài khoản.':exportMessage|| (failed?'Chưa tải được bản in đề thi.':'Không tìm thấy thông tin đề thi để in!')}</p>
         {failed&&<button type="button" onClick={()=>setRefresh(v=>v+1)} className="mb-3 rounded-xl border px-4 py-2 text-xs font-bold">Thử lại</button>}
         <Link href="/" className="px-4 py-2 bg-indigo-600 text-white rounded-xl text-xs font-bold">
           Quay về Trang chủ
@@ -202,22 +237,24 @@ export default function ExamPrintPage() {
             <button
               type="button"
               onClick={handleDownloadWord}
+              disabled={checkingExport}
               aria-label="Tải file Word (.doc)"
               className="flex items-center gap-1.5 rounded-xl border border-blue-200 bg-blue-50 px-3.5 py-2 text-xs font-bold text-blue-700 hover:bg-blue-100 transition shadow-xs active:scale-95 cursor-pointer"
               title="Tải file Word (.doc) tương thích Microsoft Word"
             >
               <Download className="h-4 w-4" />
-              <span className="hidden sm:inline">Tải file Word (.doc)</span>
+              <span className="hidden sm:inline">{checkingExport?'Đang xác nhận…':'Tải file Word (.doc)'}</span>
             </button>
 
             <button
               type="button"
               onClick={handlePrint}
+              disabled={checkingExport}
               className="flex items-center gap-1.5 rounded-xl bg-indigo-600 px-4 py-2 text-xs font-bold text-white hover:bg-indigo-700 transition shadow-md shadow-indigo-200 active:scale-95 cursor-pointer"
               title="In trực tiếp ra máy in hoặc lưu PDF"
             >
               <Printer className="h-4 w-4" />
-              <span>In đề thi (Ctrl + P)</span>
+              <span>In đề thi</span>
             </button>
           </div>
         </div>
