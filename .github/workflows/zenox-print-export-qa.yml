@@ -1,7 +1,7 @@
 name: Zenox disposable localhost QA
 on:
   push:
-    branches: [qa/confirmed-exam-receipt-20261226]
+    branches: [qa/print-export-revalidation-20261226]
 permissions:
   contents: read
 jobs:
