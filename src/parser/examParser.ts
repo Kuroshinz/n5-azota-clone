@@ -83,6 +83,9 @@ export function normalizeInlineChoiceLines(text: string): string {
         // (prevents prose ending with "... cây A và B." from being split)
         if (end >= line.length || !/\s/.test(line[end])) continue;
 
+        // More than four valid markers means this line is not a choice run.
+        // Do not allocate one record for every repeated token in huge lines.
+        if(marks.length===4)return line;
         marks.push({
           start: markMatch.index,
           end,
@@ -232,11 +235,12 @@ export function parseExamText(rawText: string, metadata?: Partial<Exam>): Exam {
   // Filter out chapter/lesson headers (e.g. "Bài 1: Khái quát...") when followed immediately by Question 1
   const validBlocks = rawBlocks.filter((block, i) => {
     const next = rawBlocks[i + 1];
+    if (!/^Bài\s*\d+/i.test(block.rawText) || next?.qNum !== 1) return true;
     const hasOptions = /(?:^|\n|\t|\s{2,}|(?<=[.!?,\)\]])\s+|\s+(?=[A-D][.:\)]))(\*?)[A-D][\s.:\)]+/i.test(block.rawText);
     const hasSubItems = /(?:^|\n|\t|\s{2,})[a-d][\s.:\)]+/i.test(block.rawText);
     const hasAnswer = /(?:^|\n)(?:Đáp án|Đáp số|Chọn|Key|Kết quả|ĐA)[\s.:]+/i.test(block.rawText);
 
-    if (/^Bài\s*\d+/i.test(block.rawText) && !hasOptions && !hasSubItems && !hasAnswer && next && next.qNum === 1) {
+    if (!hasOptions && !hasSubItems && !hasAnswer) {
       return false;
     }
     return true;
@@ -245,13 +249,20 @@ export function parseExamText(rawText: string, metadata?: Partial<Exam>): Exam {
   const totalQuestions = validBlocks.length;
   const questionScores = distributeExamScores(totalQuestions, 10);
 
-  // Helper to test if a match is inside a markdown table row
-  const isInsideMarkdownTable = (src: string, index: number) => {
-    const lineStart = src.lastIndexOf('\n', index) + 1;
-    let lineEnd = src.indexOf('\n', index);
-    if (lineEnd === -1) lineEnd = src.length;
-    const line = src.slice(lineStart, lineEnd).trim();
-    return line.startsWith('|') && line.endsWith('|');
+  // Match offsets arrive in ascending order. Cache the enclosing line:
+  // a wide Markdown row with many option-shaped cells must not be scanned
+  // from both ends again for every candidate. Keep the prior newline rule.
+  const markdownRowLookup = (src: string) => {
+    let start=-1,end=-1,isTable=false;
+    return (index:number)=>{
+      if(index>=start&&index<end)return isTable;
+      start=src.lastIndexOf('\n',index)+1;
+      end=src.indexOf('\n',index);
+      if(end===-1)end=src.length;
+      const line=src.slice(start,end).trim();
+      isTable=line.startsWith('|')&&line.endsWith('|');
+      return isTable;
+    };
   };
 
   // Step 5: Parse each question block
@@ -277,8 +288,9 @@ export function parseExamText(rawText: string, metadata?: Partial<Exam>): Exam {
       const found: { index: number; length: number; key: 'a' | 'b' | 'c' | 'd' }[] = [];
       const re = new RegExp(subItemRegex.source, 'g');
       let m: RegExpExecArray | null;
+      const isTable=markdownRowLookup(blockContent);
       while ((m = re.exec(blockContent)) !== null) {
-        if (isInsideMarkdownTable(blockContent, m.index)) continue;
+        if (isTable(m.index)) continue;
         found.push({
           index: m.index,
           length: m[0].length,
@@ -384,8 +396,9 @@ export function parseExamText(rawText: string, metadata?: Partial<Exam>): Exam {
       const optionMatches: { index: number; length: number; isAsterisk: boolean; key: OptionKey }[] = [];
       let optMatch: RegExpExecArray | null;
 
+      const isTable=markdownRowLookup(blockContent);
       while ((optMatch = optionRegex.exec(blockContent)) !== null) {
-        if (isInsideMarkdownTable(blockContent, optMatch.index)) continue;
+        if (isTable(optMatch.index)) continue;
         optionMatches.push({
           index: optMatch.index,
           length: optMatch[0].length,
@@ -399,19 +412,16 @@ export function parseExamText(rawText: string, metadata?: Partial<Exam>): Exam {
       // If there are multiple matches (e.g. data table ion A, B, C before prompt),
       // pick the final cluster starting from the last 'A' match that has subsequent choices.
       if (optionMatches.length > 0) {
-        const lastAIdx = optionMatches.map(m => m.key).lastIndexOf('A');
-        if (lastAIdx !== -1 && lastAIdx < optionMatches.length) {
-          const tailCluster = optionMatches.slice(lastAIdx);
-          if (tailCluster.length >= 2) {
-            optionMatches.length = 0;
-            optionMatches.push(...tailCluster);
-          }
-        }
+        let lastAIdx=optionMatches.length-1;
+        while(lastAIdx>=0&&optionMatches[lastAIdx].key!=='A')lastAIdx--;
+        if(lastAIdx>=0&&optionMatches.length-lastAIdx>=2)optionMatches.splice(0,lastAIdx);
       }
 if (optionMatches.length > 0) {
         questionType = 'multiple_choice';
         questionContent = blockContent.substring(0, optionMatches[0].index).trim();
 
+        const markedCount=optionMatches.filter(m=>m.isAsterisk).length;
+        let markedOption:Option|undefined;
         for (let j = 0; j < optionMatches.length; j++) {
           const currOpt = optionMatches[j];
           const nextOpt = optionMatches[j + 1];
@@ -423,34 +433,29 @@ if (optionMatches.length > 0) {
           optText = optText.replace(new RegExp(`^\\*?${currOpt.key}[.:)\\-]\\s*`), '').trim();
           if (optText.length === 0 && j < optionMatches.length - 1) continue;
 
-          if (currOpt.isAsterisk) {
-            detectedAnswer = currOpt.key;
-          }
-
-          options.push({
-            key: currOpt.key,
-            content: optText,
-          });
+          const option:Option={key:currOpt.key,content:optText};
+          if(currOpt.isAsterisk&&optText.length>0)markedOption=option;
+          options.push(option);
         }
 
         
         const nonEmptyOpts = options.filter(o => o.content.trim().length > 0);
         if (nonEmptyOpts.length >= 2) {
           options.length = 0;
-          options.push(...nonEmptyOpts);
+          for(const opt of nonEmptyOpts)options.push(opt);
         }
-        const stdKeys: OptionKey[] = ['A', 'B', 'C', 'D'];
-        options.forEach((o, idx) => { o.key = stdKeys[idx] || 'D'; });
-if (!detectedAnswer && rawAnswerLine) {
-          const directChoice = rawAnswerLine.match(/^([A-D])\b/i);
-          if (directChoice) {
-            detectedAnswer = directChoice[1].toUpperCase() as OptionKey;
-          }
+        // Keep source labels until normalizeQuestion remaps the options.
+        // Renumbering before resolving an answer could silently move it
+        // to a different option when labels are missing or reordered.
+        const direct=rawAnswerLine.match(/^([A-D])\b/i)?.[1]?.toUpperCase() as OptionKey|undefined;
+        const uniqueKey=(key:OptionKey|undefined)=>key&&options.filter(o=>o.key===key&&o.content.trim()).length===1?key:undefined;
+        if(markedCount===1&&markedOption&&options.includes(markedOption)&&(!direct||direct===markedOption.key)){
+          detectedAnswer=uniqueKey(markedOption.key);
+        }else if(markedCount===0){
+          detectedAnswer=uniqueKey(direct??tableAnswers.get(block.qNum)??tableAnswers.get(index+1));
         }
-
-        if (!detectedAnswer) {
-          detectedAnswer = tableAnswers.get(block.qNum) || tableAnswers.get(index + 1);
-        }
+        // More than one marked answer, contradictory explicit evidence, a
+        // discarded/blank marked option, or a duplicate label requires review.
       } else {
         // Recognized as Short Answer (Part III)
         questionType = 'short_answer';
