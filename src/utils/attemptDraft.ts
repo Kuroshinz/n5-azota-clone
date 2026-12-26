@@ -148,10 +148,16 @@ export function writeAttemptDraft(storage:DraftWriter,key:string,index:string,ex
   let snapshot=expected;
   try{
     if(!draftStorageMatches(storage,key,index,expected))return {kind:'conflict',snapshot} as const;
-    storage.setItem(key,raw);
-    snapshot={...snapshot,raw};
-    storage.setItem(index,key);
-    snapshot={...snapshot,index:key};
+    // React can persist the same sheet after an immediate input-event save.
+    // Do not write identical bytes again; still compare external state above.
+    if(expected.raw!==raw){
+      storage.setItem(key,raw);
+      snapshot={...snapshot,raw};
+    }
+    if(expected.index!==key){
+      storage.setItem(index,key);
+      snapshot={...snapshot,index:key};
+    }
     return {kind:'saved',snapshot} as const;
   }catch{return {kind:'unavailable',snapshot} as const;}
 }

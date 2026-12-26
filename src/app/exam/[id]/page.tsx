@@ -222,6 +222,8 @@ function ExamSession() {
   const autoCollectTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const [answers, setAnswers] = useState<Record<number, StudentAnswerValue>>({});
+  // The accepted input event owns the latest sheet, even before React renders.
+  const latestAnswers=useRef<Record<number, StudentAnswerValue>>({});
   const unfinished = displayQuestions.filter(q => !isComplete(q, answers[q.id]));
   const completedCount = displayQuestions.length - unfinished.length;
   const [flaggedIds, setFlaggedIds] = useState<Set<number>>(new Set());
@@ -260,6 +262,11 @@ function ExamSession() {
   const latestSubmit = useRef(handleTimeout);
   const [restored, setRestored] = useState(false);
   const [saveFailed, setSaveFailed] = useState(false);
+  const saveFailedRef=useRef(false);
+  function reportSaveFailure(failed:boolean){
+    saveFailedRef.current=failed;
+    setSaveFailed(failed);
+  }
   const draftSnapshot=useRef<DraftStorageSnapshot|null>(null);
   const storageConflictRef=useRef(false);
   const [storageConflict,setStorageConflict]=useState(false);
@@ -274,17 +281,19 @@ function ExamSession() {
   // sessionStorage can be blocked, full, or modified by a competing view.
   // Keep the only in-memory copy safe from accidental reload/exit. A durable
   // draft can still be resumed normally and confirmed submissions never warn.
-  const unsafeExit=hasStarted&&!isPreview&&(saveFailed||storageConflict||isSubmitting);
+  const unsafeExit=()=>hasStarted&&!isPreview&&(saveFailedRef.current||storageConflictRef.current||submitInFlight.current);
   useEffect(()=>{
-    if(!unsafeExit)return;
+    // Register for the active official attempt, not only after a failed render:
+    // storage can fail and page exit can follow the very same input event.
+    if(!hasStarted||isPreview)return;
     const warn=(event:BeforeUnloadEvent)=>{
-      if(finished.current)return;
+      if(finished.current||!unsafeExit())return;
       event.preventDefault();
       event.returnValue='';
     };
     window.addEventListener('beforeunload',warn);
     return()=>window.removeEventListener('beforeunload',warn);
-  },[unsafeExit]);
+  },[hasStarted,isPreview]);
 
   function handleTimeout() { void handleSubmitExam(); }
   useEffect(() => { latestSubmit.current = handleTimeout; });
@@ -369,14 +378,14 @@ function ExamSession() {
     try {
       const raw=JSON.stringify({
         attemptId: pendingAttempt.current, examVersion:version.current || undefined, attemptToken:attemptToken.current, deadline: deadline.current,
-        answers, flags: Array.from(flaggedIds), order: questionOrder(displayQuestions),
+        answers:latestAnswers.current, flags: Array.from(flaggedIds), order: questionOrder(displayQuestions),
         current: currentQuestionIndex, mode: viewMode, submitted: pending
       });
       const result=writeAttemptDraft(sessionStorage,storageKey.current,indexKey.current,draftSnapshot.current,raw);
       draftSnapshot.current=result.snapshot;
       if(result.kind==='conflict'){markStorageConflict();return false;}
-      setSaveFailed(result.kind==='unavailable');
-    } catch { setSaveFailed(true); }
+      reportSaveFailure(result.kind==='unavailable');
+    } catch { reportSaveFailure(true); }
     // Unavailable storage is not a known conflicting draft: the learner may
     // still submit the in-memory answers or explicitly export them.
     return true;
@@ -388,7 +397,7 @@ function ExamSession() {
       try{
         if(event.storageArea===sessionStorage&&draftSnapshot.current&&storageKey.current&&indexKey.current&&
           !draftStorageMatches(sessionStorage,storageKey.current,indexKey.current,draftSnapshot.current))markStorageConflict();
-      }catch{setSaveFailed(true);}
+      }catch{reportSaveFailure(true);}
     };
     window.addEventListener('storage',watch);
     return()=>window.removeEventListener('storage',watch);
@@ -455,7 +464,12 @@ function ExamSession() {
 
   const handleSelectOption = (questionId: number, val: StudentAnswerValue) => {
     if (storageConflictRef.current || autoCollect.current || submitInFlight.current || submitError || finished.current || serverTime() >= deadline.current) return;
-    setAnswers(prev => ({ ...prev, [questionId]: val }));
+    const next={...latestAnswers.current,[questionId]:val};
+    latestAnswers.current=next;
+    // Persist before returning from the input handler. A queued pagehide,
+    // reload or timer must not depend on a later passive React effect.
+    persist(false);
+    setAnswers(next);
   };
 
   const handleToggleFlag = (questionId: number) => {
@@ -587,7 +601,7 @@ function ExamSession() {
         storageKey.current = '';
         indexKey.current = '';
         draftSnapshot.current=null;
-        setSaveFailed(true);
+        reportSaveFailure(true);
       }
       finally { setChecking(false); }
     }
@@ -631,7 +645,8 @@ function ExamSession() {
     // Only restore UI answers after a successful lease (or an existing saved
     // lease). A rejected start must not carry one candidate's answers into
     // somebody else's new attempt on the same page.
-    setAnswers(resume?.saved.answers ?? {});
+    latestAnswers.current=resume?.saved.answers ?? {};
+    setAnswers(latestAnswers.current);
     setFlaggedIds(new Set(resume?.saved.flags ?? []));
     setViewMode(resume?.saved.mode ?? 'all');
     setCurrentQuestionIndex(resume?.saved.current ?? 0);
@@ -678,7 +693,7 @@ function ExamSession() {
           expectedUserId: candidate.current?.userId,
           studentName: candidate.current?.name || 'Học sinh',
           studentPhone: candidate.current?.phone ?? null,
-          answers,
+          answers:latestAnswers.current,
           proctoringReport: finalReport,
           isPreview,
         }),
@@ -728,7 +743,7 @@ function ExamSession() {
     setTimeout(()=>URL.revokeObjectURL(url),1000);
   };
   const exportAnswers=(data:object)=>downloadFile(JSON.stringify(data,null,2),'application/json','Zenox-bai-lam-chua-nop.json');
-  const downloadDraft = () => exportAnswers({examId:exam.id,examVersion:version.current,attemptId:pendingAttempt.current,answers});
+  const downloadDraft = () => exportAnswers({examId:exam.id,examVersion:version.current,attemptId:pendingAttempt.current,answers:latestAnswers.current});
   const lookupSavedDraft=async()=>{
     const name=user?.fullName||studentName.trim();
     if(!name)throw new Error('Nhập đúng họ tên đã dùng lúc làm bài để tìm bản nháp.');
@@ -1140,7 +1155,7 @@ function ExamSession() {
                 className="flex items-center justify-center h-8 w-8 sm:w-auto sm:h-auto gap-1 rounded-lg border border-gray-200 bg-gray-50 sm:px-2.5 sm:py-1 text-xs font-semibold text-gray-600 hover:bg-gray-100 hover:text-gray-900 transition shrink-0"
                 title="Quay về Trang chủ"
                 onClick={event=>{
-                  if(unsafeExit&&!finished.current&&!window.confirm('Bài làm có thể chưa được lưu hoặc nộp thành công. Hãy ở lại để tải bản nháp. Bạn vẫn muốn rời phòng thi?'))event.preventDefault();
+                  if(unsafeExit()&&!finished.current&&!window.confirm('Bài làm có thể chưa được lưu hoặc nộp thành công. Hãy ở lại để tải bản nháp. Bạn vẫn muốn rời phòng thi?'))event.preventDefault();
                 }}
               >
                 <Home className="h-3.5 w-3.5" />

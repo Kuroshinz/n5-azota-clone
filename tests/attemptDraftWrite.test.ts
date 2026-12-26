@@ -1,4 +1,4 @@
-import {describe,it,expect} from 'vitest';
+import {describe,it,expect,vi} from 'vitest';
 import {captureDraftStorage,writeAttemptDraft,clearAttemptDraft} from '@/utils/attemptDraft';
 const key='draft',index='index';
 function fixture(){
@@ -32,6 +32,15 @@ describe('compare-and-write public attempt draft',()=>{
   expect(retry).toEqual({kind:'saved',snapshot:{raw:'newer',index:key}});
   expect(clearAttemptDraft(storage,key,index,retry.snapshot)).toBe(true);
   expect(values.size).toBe(0);
+ });
+ it('avoids rewriting identical bytes while still detecting conflicting storage',()=>{
+  const {storage,values}=fixture();const write=vi.spyOn(storage,'setItem');
+  const before=captureDraftStorage(storage,key,index);
+  expect(writeAttemptDraft(storage,key,index,before,'original')).toEqual({kind:'saved',snapshot:before});
+  expect(write).not.toHaveBeenCalled();
+  values.set(index,'changed');
+  expect(writeAttemptDraft(storage,key,index,before,'original').kind).toBe('conflict');
+  expect(write).not.toHaveBeenCalled();
  });
  it('successful grade cannot erase externally changed data after submission began',()=>{
   const {storage,values}=fixture();
