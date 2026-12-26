@@ -1,4 +1,5 @@
 import type { Question, StudentAnswerValue } from '../types/exam';
+import {restoreAudioPlays,type AudioPlays} from './audioPlayback';
 
 const attemptIdPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const draftKeyPattern = /^zenox:attempt:1:[a-f0-9]{64}$/;
@@ -10,6 +11,7 @@ export type AttemptDraft = {
   deadline: number;
   answers: Record<number, StudentAnswerValue>;
   flags: number[];
+  audioPlays?: AudioPlays;
   order: {id: number; options: string[]}[];
   current: number;
   mode: 'all' | 'single';
@@ -71,6 +73,8 @@ export function readAttempt(raw: string | null, questions: Question[], maxSecond
         return option;
       }) };
     });
+    // Optional local playback metadata must not invalidate an existing sheet.
+    if(saved.audioPlays!==undefined)saved.audioPlays=restoreAudioPlays(saved.audioPlays,questions);
     saved.deadline = Math.min(saved.deadline, now + maxSeconds * 1000);
     return { saved, ordered };
   } catch { return null; }

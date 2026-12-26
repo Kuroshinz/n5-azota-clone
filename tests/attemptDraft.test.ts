@@ -33,3 +33,17 @@ it('separates users, practice and revised exams', async () => {
   expect(await draftKey('test','student-one',true,questions)).not.toBe(key);
   expect(await draftKey('test','student-one',false,questions.slice(1))).not.toBe(key);
 });
+
+it('restores listening counts per question without discarding old or damaged answer sheets', () => {
+  const listening = questions.map((q,i)=>({...q,audioUrl:'https://example.invalid/qa.wav',audioPlayLimit:i===0?2:0}));
+  expect(readAttempt(JSON.stringify(saved),listening,60,0)?.saved.audioPlays).toBeUndefined();
+  const valid=readAttempt(JSON.stringify({...saved,audioPlays:{1:1,2:9,3:2}}),listening,60,0);
+  expect(valid?.saved.audioPlays).toEqual({1:1});
+  expect(valid?.saved.answers).toEqual(saved.answers);
+  for(const bad of [null,[],{1:-1},{1:'1'},{1:1.5}]){
+    const recovered=readAttempt(JSON.stringify({...saved,audioPlays:bad}),listening,60,0);
+    expect(recovered?.saved.audioPlays).toEqual({});
+    expect(recovered?.saved.answers).toEqual(saved.answers);
+  }
+  expect(readAttempt(JSON.stringify({...saved,audioPlays:{1:100}}),listening,60,0)?.saved.audioPlays).toEqual({1:2});
+});

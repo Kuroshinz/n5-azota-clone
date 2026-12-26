@@ -5,6 +5,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { useParams, useRouter, useSearchParams } from 'next/navigation';
 import { useAuth } from '../../../context/AuthContext';
 import Link from 'next/link';
+import { audioPlaybackLimit,type AudioPlays } from '../../../utils/audioPlayback';
 import { mergeTrueFalseAnswer } from '../../../utils/trueFalseAnswer';
 import { Exam, Question, StudentAnswerValue, SubQuestionItem, Submission, DEFAULT_EXAM_SETTINGS } from '../../../types/exam';
 import { draftIndexKey, draftKey, questionOrder, readAttempt, secondsLeft, inspectDraftForStart, findDraftBackup, prepareDraftBackup, pendingDraftProof, captureDraftStorage, draftStorageMatches, writeAttemptDraft, clearAttemptDraft, type DraftStorageSnapshot } from '@/utils/attemptDraft';
@@ -232,6 +233,8 @@ function ExamSession() {
   const completedCount = displayQuestions.length - unfinished.length;
   const [flaggedIds, setFlaggedIds] = useState<Set<number>>(new Set());
   const latestFlags=useRef<Set<number>>(new Set());
+  const [audioPlays,setAudioPlays]=useState<AudioPlays>({});
+  const latestAudioPlays=useRef<AudioPlays>({});
   const [timeLeftSeconds, setTimeLeftSeconds] = useState(20 * 60);
   const [showWarningModal, setShowWarningModal] = useState(false);
   const [showConfirmSubmit, setShowConfirmSubmit] = useState(false);
@@ -386,7 +389,7 @@ function ExamSession() {
     try {
       const raw=JSON.stringify({
         attemptId: pendingAttempt.current, examVersion:version.current || undefined, attemptToken:attemptToken.current, deadline: deadline.current,
-        answers:latestAnswers.current, flags: Array.from(latestFlags.current), order: questionOrder(displayQuestions),
+        answers:latestAnswers.current, flags: Array.from(latestFlags.current), audioPlays:latestAudioPlays.current, order: questionOrder(displayQuestions),
         current: latestQuestionIndex.current, mode: latestViewMode.current, submitted: draftPending.current
       });
       const result=writeAttemptDraft(sessionStorage,storageKey.current,indexKey.current,draftSnapshot.current,raw);
@@ -417,7 +420,7 @@ function ExamSession() {
     save();
     window.addEventListener('pagehide', save);
     return () => window.removeEventListener('pagehide', save);
-  }, [hasStarted, answers, flaggedIds, currentQuestionIndex, viewMode, displayQuestions, submitError, isPreview]);
+  }, [hasStarted, answers, flaggedIds, audioPlays, currentQuestionIndex, viewMode, displayQuestions, submitError, isPreview]);
 
   useEffect(() => {
     if (!hasStarted) return;
@@ -499,6 +502,17 @@ function ExamSession() {
     setViewMode(mode);
     persistNavigation();
   };
+  const handleAudioCompleted = (question: Question) => {
+    if(storageConflictRef.current||draftPending.current||autoCollect.current||submitInFlight.current||submitError||finished.current||serverTime()>=deadline.current)return;
+    const limit=audioPlaybackLimit(question);
+    const count=latestAudioPlays.current[question.id]??0;
+    if(!question.audioUrl||limit===null||count>=limit)return;
+    const next={...latestAudioPlays.current,[question.id]:count+1};
+    latestAudioPlays.current=next;
+    setAudioPlays(next);
+    persist(false);
+  };
+
   const handleToggleFlag = (questionId: number) => {
     if(storageConflictRef.current)return;
     const next = new Set(latestFlags.current);
@@ -672,6 +686,8 @@ function ExamSession() {
     latestAnswers.current=resume?.saved.answers ?? {};
     setAnswers(latestAnswers.current);
     latestFlags.current=new Set(resume?.saved.flags ?? []);
+    latestAudioPlays.current=resume?.saved.audioPlays??{};
+    setAudioPlays(latestAudioPlays.current);
     latestViewMode.current=resume?.saved.mode ?? 'all';
     latestQuestionIndex.current=resume?.saved.current ?? 0;
     setFlaggedIds(latestFlags.current);
@@ -1394,6 +1410,8 @@ function ExamSession() {
                   onSelectOption={val => handleSelectOption(q.id, val)}
                   onSelectTrueFalse={(key, value) => handleSelectTrueFalse(q.id, key, value)}
                   onToggleFlag={() => handleToggleFlag(q.id)}
+                  audioPlayCount={audioPlays[q.id]??0}
+                  onAudioCompleted={() => handleAudioCompleted(q)}
                   readOnly={storageConflict}
                   showAnswer={false}
                   fontSize={fontSize}
@@ -1411,6 +1429,8 @@ function ExamSession() {
                     onSelectOption={val => handleSelectOption(displayQuestions[currentQuestionIndex].id, val)}
                     onSelectTrueFalse={(key, value) => handleSelectTrueFalse(displayQuestions[currentQuestionIndex].id, key, value)}
                     onToggleFlag={() => handleToggleFlag(displayQuestions[currentQuestionIndex].id)}
+                    audioPlayCount={audioPlays[displayQuestions[currentQuestionIndex].id]??0}
+                    onAudioCompleted={() => handleAudioCompleted(displayQuestions[currentQuestionIndex])}
                     readOnly={storageConflict}
                     showAnswer={false}
                     fontSize={fontSize}
