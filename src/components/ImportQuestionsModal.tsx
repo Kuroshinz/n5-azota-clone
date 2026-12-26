@@ -7,6 +7,7 @@ import { Question } from '../types/exam';
 import { parseExamText, normalizeExamQuestions } from '../parser/examParser';
 import { checkDocumentInput, checkDocumentText, checkSourceEdit } from '../parser/documentLimits';
 import { extractDocxInBrowser } from '../parser/docxWorkerClient';
+import {parseQuestionsInBrowser} from '../parser/questionWorkerClient';
 import {
   X,
   UploadCloud,
@@ -78,7 +79,9 @@ export function ImportQuestionsModal({
       if(!operation.isCurrent())return;
       if(!text.trim())throw new Error('Không tìm thấy nội dung văn bản.');
       checkDocumentText(text.length);
-      const parsed=parseExamText(text).questions;
+      progress('Đang phân tích câu hỏi...');
+      const parsed=await parseQuestionsInBrowser(text,operation.signal);
+      if(!operation.isCurrent())return;
       if(!parsed.length)throw new Error('Không nhận diện được câu hỏi.');
       setRawText(text);setParsedQuestions(parsed);
       setFileInfo({name:file.name,size:`${(file.size/1024).toFixed(1)} KB`,type:ext.toUpperCase()});
