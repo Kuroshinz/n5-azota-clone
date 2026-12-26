@@ -420,6 +420,8 @@ if (optionMatches.length > 0) {
         questionType = 'multiple_choice';
         questionContent = blockContent.substring(0, optionMatches[0].index).trim();
 
+        const markedCount=optionMatches.filter(m=>m.isAsterisk).length;
+        let markedOption:Option|undefined;
         for (let j = 0; j < optionMatches.length; j++) {
           const currOpt = optionMatches[j];
           const nextOpt = optionMatches[j + 1];
@@ -431,14 +433,9 @@ if (optionMatches.length > 0) {
           optText = optText.replace(new RegExp(`^\\*?${currOpt.key}[.:)\\-]\\s*`), '').trim();
           if (optText.length === 0 && j < optionMatches.length - 1) continue;
 
-          if (currOpt.isAsterisk) {
-            detectedAnswer = currOpt.key;
-          }
-
-          options.push({
-            key: currOpt.key,
-            content: optText,
-          });
+          const option:Option={key:currOpt.key,content:optText};
+          if(currOpt.isAsterisk&&optText.length>0)markedOption=option;
+          options.push(option);
         }
 
         
@@ -447,18 +444,18 @@ if (optionMatches.length > 0) {
           options.length = 0;
           for(const opt of nonEmptyOpts)options.push(opt);
         }
-        const stdKeys: OptionKey[] = ['A', 'B', 'C', 'D'];
-        options.forEach((o, idx) => { o.key = stdKeys[idx] || 'D'; });
-if (!detectedAnswer && rawAnswerLine) {
-          const directChoice = rawAnswerLine.match(/^([A-D])\b/i);
-          if (directChoice) {
-            detectedAnswer = directChoice[1].toUpperCase() as OptionKey;
-          }
+        // Keep source labels until normalizeQuestion remaps the options.
+        // Renumbering before resolving an answer could silently move it
+        // to a different option when labels are missing or reordered.
+        const direct=rawAnswerLine.match(/^([A-D])\b/i)?.[1]?.toUpperCase() as OptionKey|undefined;
+        const uniqueKey=(key:OptionKey|undefined)=>key&&options.filter(o=>o.key===key&&o.content.trim()).length===1?key:undefined;
+        if(markedCount===1&&markedOption&&options.includes(markedOption)&&(!direct||direct===markedOption.key)){
+          detectedAnswer=uniqueKey(markedOption.key);
+        }else if(markedCount===0){
+          detectedAnswer=uniqueKey(direct??tableAnswers.get(block.qNum)??tableAnswers.get(index+1));
         }
-
-        if (!detectedAnswer) {
-          detectedAnswer = tableAnswers.get(block.qNum) || tableAnswers.get(index + 1);
-        }
+        // More than one marked answer, contradictory explicit evidence, a
+        // discarded/blank marked option, or a duplicate label requires review.
       } else {
         // Recognized as Short Answer (Part III)
         questionType = 'short_answer';

@@ -1,7 +1,7 @@
 name: Zenox classroom disposable localhost QA
 on:
   push:
-    branches: [qa/classroom-pdf-linear-20261227]
+    branches: [qa/classroom-parser-answer-20261227]
 permissions:
   contents: read
 jobs:
