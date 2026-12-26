@@ -38,6 +38,8 @@ export default function ClassroomWorkspace(){
   const [actionBusy,setBusy]=useState(false),[refreshing,setRefreshing]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState('');
   const busy=actionBusy||refreshing;
   const [attempt,setAttempt]=useState<Attempt|null>(null),[answers,setAnswers]=useState<Answers>({});
+  const latestAnswers=useRef<Answers>({});
+  function replaceAnswers(next:Answers){latestAnswers.current=next;setAnswers(next);}
   const [duplicateReceipt,setDuplicateReceipt]=useState<{actorId:string;attemptId:string;version:string;answers:Answers}|null>(null);
   const [remaining,setRemaining]=useState(0),[result,setResult]=useState<{score:number|null;totalScore:number|null}|null>(null);
   const [review,setReview]=useState<{actorId:string;paper:Review}|null>(null);
@@ -47,7 +49,7 @@ export default function ClassroomWorkspace(){
   const [draftFailed,setDraftFailed]=useState(false);
   const [protectedDraft,setProtectedDraft]=useState(false);
   const [pendingSubmission,setPendingSubmission]=useState(false);
-  const draft=useRef<{key:string;actor:string;raw:string|null;blocked:boolean;pending:boolean}|null>(null);
+  const draft=useRef<{key:string;actor:string;assignmentId:string;raw:string|null;blocked:boolean;pending:boolean;unsaved:boolean}|null>(null);
   const busyRef=useRef(false),refreshPending=useRef(false),lastActor=useRef<string|null>(null);
   const refreshGeneration=useRef(0),confirmedActor=useRef<string|null>(null);
   const [extensionMinutes,setExtensionMinutes]=useState(15);
@@ -121,6 +123,28 @@ export default function ClassroomWorkspace(){
       }
     };
     window.addEventListener('storage',changedElsewhere);return()=>window.removeEventListener('storage',changedElsewhere);
+  },[]);
+  const hasUnsafeDraft=()=>Boolean(draft.current&&(draft.current.unsaved||
+    (draft.current.blocked&&Object.keys(latestAnswers.current).length>0)));
+  const confirmLeaveDraft=()=>!hasUnsafeDraft()||window.confirm('Bài làm có thể chưa được lưu trên thiết bị. Hãy tải bản nháp trước khi rời lượt thi. Bạn vẫn muốn rời?');
+  useEffect(()=>{
+    const warn=(event:BeforeUnloadEvent)=>{
+      if(!hasUnsafeDraft())return;
+      event.preventDefault();event.returnValue='';
+    };
+    // Next.js sidebar/header links are client navigations and do not trigger
+    // beforeunload. Warn for an explicit same-tab navigation or logout too.
+    const onNavigation=(event:MouseEvent)=>{
+      if(!hasUnsafeDraft()||event.defaultPrevented||event.button!==0||event.ctrlKey||event.metaKey||event.shiftKey||event.altKey)return;
+      const target=event.target instanceof Element?event.target:null;
+      const link=target?.closest('a[href]') as HTMLAnchorElement|null;
+      const logout=target?.closest('button[aria-label="Đăng xuất"]');
+      if(link&&(link.download||link.target&&link.target!=='_self'||link.href===location.href))return;
+      if((link||logout)&&!confirmLeaveDraft()){event.preventDefault();event.stopPropagation();}
+    };
+    window.addEventListener('beforeunload',warn);
+    document.addEventListener('click',onNavigation,true);
+    return()=>{window.removeEventListener('beforeunload',warn);document.removeEventListener('click',onNavigation,true);};
   },[]);
   async function action(payload:object,after?:(body:any)=>void|Promise<void>,rejected?:(body:any)=>void){
     const actor=data?.actorId;
@@ -199,9 +223,9 @@ export default function ClassroomWorkspace(){
       if(result.kind==='conflict'){
         current.blocked=true;setProtectedDraft(true);return false;
       }
-      current.raw=result.raw;setDraftFailed(false);return true;
+      current.raw=result.raw;current.unsaved=false;setDraftFailed(false);return true;
     }catch{
-      setDraftFailed(true);
+      current.unsaved=true;setDraftFailed(true);
       // A full storage quota must not prevent a valid in-memory submission.
       // Still refuse if we cannot establish that the previous draft is intact.
       if(allowUnsaved)try{
@@ -213,28 +237,29 @@ export default function ClassroomWorkspace(){
   }
   function changed(qid:number,value:StudentAnswerValue){
     if(!attempt||!data||busyRef.current||refreshPending.current||draft.current?.blocked||draft.current?.pending||identityChanged||remaining===0||activeCancelled||activeExpired||activeRevoked)return;
-    const next={...answers,[qid]:value};setAnswers(next);
+    const next={...latestAnswers.current,[qid]:value};replaceAnswers(next);
     writeDraft(next);
   }
   function begin(assignmentId:string){
     if(refreshPending.current||busyRef.current||!data)return;
     if(identityChanged){setError('Hãy dùng lại tài khoản của lượt thi cũ trước khi mở bài khác.');return;}
+    if(draft.current&&draft.current.assignmentId!==assignmentId&&!confirmLeaveDraft())return;
     setReview(null);setResult(null);setDuplicateReceipt(null);
     void action({action:'start',assignmentId},body=>{
       const current:Attempt=body.attempt;receivedAt.current=performance.now();setAttempt(current);
       if(attempt?.id===current.id)return; // retain unsaved in-memory answers or blocked draft
       setDraftFailed(false);setProtectedDraft(false);setPendingSubmission(false);
       const actor=data!.actorId,key=draftKey(actor,current.id);
-      const active={actor,key,raw:null as string|null,blocked:false,pending:false};
+      const active={actor,key,assignmentId,raw:null as string|null,blocked:false,pending:false,unsaved:false};
       draft.current=active;
       try{
         active.raw=localStorage.getItem(key);
         const saved=inspectClassroomDraft(active.raw,current.version,current.questions);
-        if(saved.kind==='protected'){active.blocked=true;setProtectedDraft(true);setAnswers({});return;}
-        setAnswers(saved.kind==='resume'?saved.answers:{});
+        if(saved.kind==='protected'){active.blocked=true;setProtectedDraft(true);replaceAnswers({});return;}
+        replaceAnswers(saved.kind==='resume'?saved.answers:{});
         active.pending=saved.kind==='resume'&&saved.pending;
         setPendingSubmission(active.pending);
-      }catch{active.blocked=true;setProtectedDraft(true);setAnswers({});setDraftFailed(true);}
+      }catch{active.blocked=true;setProtectedDraft(true);replaceAnswers({});setDraftFailed(true);}
     });
   }
   function submit(){
@@ -242,14 +267,15 @@ export default function ClassroomWorkspace(){
     if(!attempt||!data||!current||current.blocked||busyRef.current||refreshPending.current||identityChanged||remaining===0||activeCancelled||activeExpired||activeRevoked)return;
     // Persist the pending state before requesting a grade. An unconfirmed
     // response may already have committed; retry the same immutable answers.
-    if(!writeDraft(answers,true,true))return;
+    const sheet=latestAnswers.current;
+    if(!writeDraft(sheet,true,true))return;
     current.pending=true;setPendingSubmission(true);
-    void action({action:'submit',attemptId:attempt.id,answers},async body=>{
+    void action({action:'submit',attemptId:attempt.id,answers:sheet},async body=>{
       setResult(body.result);setAttempt(null);
       if(body.alreadySubmitted===false){
         try{if(!removeClassroomDraft(localStorage,current.key,current.raw))setNotice('Đã nộp bài; bản nháp khác đã được giữ lại.');}catch{}
       }else{
-        setDuplicateReceipt({actorId:current.actor,attemptId:attempt.id,version:attempt.version,answers:{...answers}});
+        setDuplicateReceipt({actorId:current.actor,attemptId:attempt.id,version:attempt.version,answers:{...sheet}});
       }
       draft.current=null;
       await refresh();
@@ -258,7 +284,7 @@ export default function ClassroomWorkspace(){
       // A later approved extension may allow answering again. Unknown failures
       // remain frozen so retry never modifies an already accepted submission.
       if(['ASSIGNMENT_EXPIRED','ASSIGNMENT_CANCELLED','ASSIGNMENT_REVOKED','INVALID_ASSIGNMENT_ANSWERS'].includes(body.code)){
-        current.pending=false;setPendingSubmission(false);writeDraft(answers,false);
+        current.pending=false;setPendingSubmission(false);writeDraft(sheet,false);
       }
     });
   }
@@ -286,7 +312,7 @@ export default function ClassroomWorkspace(){
     });
   }
   function download(){
-    if(attempt&&data&&!identityChanged)exportDraft(attempt.id,attempt.version,answers);
+    if(attempt&&data&&!identityChanged)exportDraft(attempt.id,attempt.version,latestAnswers.current);
   }
   function hasSaved(attemptId:string){
     try{return Boolean(data&&localStorage.getItem(draftKey(data.actorId,attemptId))!==null);}catch{return false;}
@@ -341,7 +367,7 @@ export default function ClassroomWorkspace(){
             {activeAssignment?.status==='in_progress'&&activeAssignment.attempt_deadline!==attempt.deadline&&<button disabled={busy} className="rounded-xl border px-4 py-2 text-sm" onClick={()=>begin(activeAssignment.id)}>Đồng bộ thời gian lượt thi</button>}
             {(!protectedDraft||Object.keys(answers).length>0)&&<button disabled={busy} className="rounded-xl border px-4 py-2 text-sm" onClick={download}>Tải bản nháp</button>}
             {protectedDraft&&<button className="rounded-xl border px-4 py-2 text-sm" onClick={()=>downloadSaved(attempt.id)}>Tải bản nháp gốc đã lưu</button>}
-            <button disabled={busy} className="rounded-xl border px-4 py-2 text-sm" onClick={()=>{setAttempt(null);draft.current=null;}}>Về danh sách</button>
+            <button disabled={busy} className="rounded-xl border px-4 py-2 text-sm" onClick={()=>{if(confirmLeaveDraft()){setAttempt(null);draft.current=null;replaceAnswers({});}}}>Về danh sách</button>
           </div>
         </section>}
         {result&&<p role="status" className="rounded-xl border border-emerald-200 bg-emerald-50 p-3 font-bold">{result.score===null?'Đã nộp bài. Điểm chưa được công bố.':'Đã nộp bài: '+result.score+'/'+result.totalScore+' điểm'}</p>}
