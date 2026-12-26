@@ -288,7 +288,12 @@ export default function CreateExamPage() {
           if(!res.ok){
             if(res.status===401||res.status===409)throw new Error('Phiên đăng nhập đã thay đổi. Hãy đăng nhập lại đúng tài khoản; văn bản nguồn vẫn được giữ.');
             const rawResponse=await res.text();
-            if(res.status===413||rawResponse.includes('Request Entity'))throw new Error('Tệp vượt quá giới hạn tải lên của máy chủ.');
+            if(res.status===413){
+              let message='Tệp hoặc kết quả vượt quá giới hạn của máy chủ.';
+              try{const error=JSON.parse(rawResponse);if(typeof error.error==='string'&&error.error.length<=500)message=error.error;}catch{}
+              throw new Error(message);
+            }
+            if(rawResponse.includes('Request Entity'))throw new Error('Tệp vượt quá giới hạn tải lên của máy chủ.');
             throw new Error(`Không thể đọc tài liệu (máy chủ ${res.status}). ${localError}`);
           }
           const data=await res.json();

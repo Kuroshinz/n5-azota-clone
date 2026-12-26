@@ -6,6 +6,7 @@ import {editorIdentityConflict} from './examEditorIdentity';
 
 export const MAX_PARSER_FILE_BYTES=Math.floor(4.2*1024*1024);
 export const MAX_PARSER_BODY_BYTES=MAX_PARSER_FILE_BYTES+128*1024;
+export const MAX_PARSER_RESPONSE_BYTES=MAX_PARSER_FILE_BYTES;
 
 class UploadRejected extends Error {
   constructor(readonly status:number,message:string){super(message);}
@@ -71,7 +72,10 @@ export async function parseDocumentUpload(
     if(!actor)return reply({success:false,error:'Vui lòng đăng nhập để phân tích tài liệu.'},401);
     const {buffer,fileName,fileSize}=await readFile(request,kind);
     const result=await parse(buffer);
-    return reply({success:true,...result,fileName,fileSize});
+    const serialized=JSON.stringify({success:true,...result,fileName,fileSize});
+    if(Buffer.byteLength(serialized,'utf8')>MAX_PARSER_RESPONSE_BYTES)
+      throw new DocumentBoundaryError(413,'Kết quả phân tích vượt giới hạn trả về của máy chủ (4,2 MiB). Hãy chia tài liệu hoặc đọc trên trình duyệt.');
+    return new NextResponse(serialized,{headers:{'Content-Type':'application/json','Cache-Control':'private, no-store'}});
   }catch(error){
     const auth=authErrorResponse(error);if(auth)return auth;
     if(error instanceof DocumentBoundaryError)return reply({success:false,error:error.message},error.status);

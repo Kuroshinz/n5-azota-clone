@@ -346,7 +346,7 @@ export function preprocessWordXmlOmml(xmlContent: string): string {
 
     return doc.toString();
   } catch (err) {
-    console.warn('Could not preprocess OMML in Word XML:', err);
+    console.warn('Could not preprocess OMML in Word XML.');
     return xmlContent;
   }
 }
