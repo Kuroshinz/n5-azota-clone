@@ -1,4 +1,5 @@
 'use client';
+import {createImportSession} from '@/utils/importSession';
 import {SessionRetryNotice} from '@/components/SessionRetryNotice';
 import {teacherCreateDraftKey,serializeTeacherCreateDraft,readTeacherCreateDraft,hasTeacherCreateDraft,type TeacherCreateDraft} from '@/utils/teacherCreateDraft';
 import {publishReceiptKey,readPublishReceipt,serializePublishReceipt,matchesPublishReceipt,type PublishIdentity} from '@/utils/publishReceipt';
@@ -127,7 +128,18 @@ export default function CreateExamPage() {
     finally{setReceiptReady(true);}
   },[draftActor]);
   const saving = useRef(false);
-  const extracting = useRef(false);
+  const [importSession]=useState(createImportSession);
+  const cancelImport=()=>{
+    importSession.cancel();
+    setIsExtracting(false);
+    setExtractProgressMessage('');
+  };
+  // The originating account and mounted editor own the operation. Invalidate
+  // it before a switched account or remounted editor can accept its result.
+  useLayoutEffect(()=>{
+    setIsExtracting(false);setExtractProgressMessage('');
+    return ()=>importSession.cancel();
+  },[importSession,user?.id,draftActor]);
   const [extractedInfo, setExtractedInfo] = useState<{
     fileName: string;
     fileSize: string;
@@ -202,7 +214,7 @@ export default function CreateExamPage() {
   },[frozenDraft,publishedExam,draftStorage,needsPinReview]);
 
   const discardCreateDraft=()=>{
-    if(!draftActor||user?.id!==draftActor||saving.current||extracting.current)return;
+    if(!draftActor||user?.id!==draftActor||saving.current||importSession.active())return;
     if(!window.confirm('Xóa nội dung bản nháp trong tab này? Đề đã lưu không bị xóa. Mã xác nhận chỉ được dọn nếu đã đối chiếu đề trên máy chủ.'))return;
     try{
       const key=teacherCreateDraftKey(draftActor);
@@ -222,188 +234,80 @@ export default function CreateExamPage() {
   };
 
 
-  // Unified File Processor (Handles PDF, Word DOCX, and TXT)
+  // Preserve the current source until the selected document has been read
+  // successfully. A cancelled operation must never overwrite later typing.
   const handleProcessFile = async (file: File) => {
-    if (extracting.current) return;
-    const ext = file.name.split('.').pop()?.toLowerCase();
-
-    if (ext !== 'pdf' && ext !== 'docx' && ext !== 'txt' && ext !== 'md') {
+    if(importSession.active()||saving.current||!draftActor||user?.id!==draftActor)return;
+    const ext=file.name.split('.').pop()?.toLowerCase();
+    if(ext!=='pdf'&&ext!=='docx'&&ext!=='txt'&&ext!=='md'){
       alert('Vui lòng chọn file định dạng PDF (.pdf), Word (.docx), Văn bản (.txt) hoặc Markdown (.md)!');
       return;
     }
+    if(rawText.trim()&&!window.confirm('Đọc tệp mới để thay thế văn bản nguồn hiện tại? Nội dung cũ chỉ được thay sau khi đọc thành công. Các câu đã chỉnh sửa vẫn được giữ để đối chiếu.'))return;
 
-    extracting.current = true;
-    try {
-      setIsExtracting(true);
-
-      const baseTitle = file.name.replace(/\.[^/.]+$/, '').trim();
-
-      // CASE 1: PDF Document (Direct in-browser extraction using Web Workers & ArrayBuffer)
-      if (ext === 'pdf') {
-        const sizeMb = (file.size / (1024 * 1024)).toFixed(1);
-        setExtractProgressMessage(`Đang đọc file PDF (${sizeMb} MB) vào bộ nhớ...`);
-        let extractedSuccessfully = false;
-        let clientErrorMsg = '';
-
-        // Try direct in-browser extraction first (Supports files of ANY size like 13MB, 50MB with zero network upload limit)
-        try {
-          const buffer = await file.arrayBuffer();
-          const result = await extractTextFromPdf(buffer, (step) => {
-            setExtractProgressMessage(step);
-          });
-
-          if (result.rawText && result.rawText.trim().length > 0) {
-            setRawText(result.rawText);
-            setExtractedInfo({
-              fileName: file.name,
-              fileSize: `${sizeMb} MB`,
-              fileType: 'pdf',
-              pageCount: result.pageCount,
-              detectedQuestions: result.questionCount,
-            });
-            extractedSuccessfully = true;
-          } else {
-            throw new Error('File PDF không chứa lớp văn bản có thể nhận diện (có thể là file scan hình ảnh).');
+    const operation=importSession.start();
+    const progress=(message:string)=>{if(operation.isCurrent())setExtractProgressMessage(message);};
+    setIsExtracting(true);
+    setInputMode('upload');
+    try{
+      let text:string;
+      let info:NonNullable<typeof extractedInfo>;
+      const sizeKb=`${(file.size/1024).toFixed(1)} KB`;
+      if(ext==='pdf'||ext==='docx'){
+        let localError='';
+        let local:{text:string;info:NonNullable<typeof extractedInfo>}|null=null;
+        try{
+          progress(ext==='pdf'?'Đang đọc cấu trúc tài liệu PDF...':'Đang giải nén văn bản, bảng số liệu và hình ảnh từ file Word...');
+          const buffer=await file.arrayBuffer();
+          if(!operation.isCurrent())return;
+          if(ext==='pdf'){
+            const result=await extractTextFromPdf(buffer,progress);
+            if(!result.rawText?.trim())throw new Error('PDF không có lớp chữ. Hãy dùng bản Word hoặc PDF có thể chọn chữ.');
+            local={text:result.rawText,info:{fileName:file.name,fileType:ext,fileSize:`${(file.size/(1024*1024)).toFixed(1)} MB`,pageCount:result.pageCount,detectedQuestions:result.questionCount}};
+          }else{
+            const result=await extractTextAndImagesFromDocx(buffer);
+            if(!result.rawText?.trim())throw new Error('Không tìm thấy nội dung trong file Word.');
+            local={text:result.rawText,info:{fileName:file.name,fileType:ext,fileSize:sizeKb,imageCount:result.imageCount}};
           }
-        } catch (clientErr: any) {
-          console.warn('In-browser PDF parsing encountered an error, attempting server fallback if eligible...', clientErr);
-          clientErrorMsg = clientErr?.message || 'Lỗi bóc tách PDF trên trình duyệt';
+        }catch(error){
+          localError=error instanceof Error?error.message:'Không thể đọc tài liệu trên trình duyệt.';
         }
-
-        // If client-side couldn't extract or failed, attempt server route if file size is permitted
-        if (!extractedSuccessfully) {
-          if (file.size > 4.2 * 1024 * 1024) {
-            throw new Error(
-              `Không thể trích xuất văn bản từ file PDF (${sizeMb} MB): ${clientErrorMsg}. ` +
-              `Vui lòng kiểm tra lại xem file PDF có thể bôi đen chữ được không, hoặc chuyển sang định dạng Word (.docx).`
-            );
+        if(!operation.isCurrent())return;
+        if(local){
+          text=local.text;info=local.info;
+        }else{
+          if(file.size>4.2*1024*1024)throw new Error(`Không thể trích xuất tài liệu trên trình duyệt: ${localError}. Tệp quá lớn để gửi máy chủ; hãy nén hoặc chuyển sang Word có lớp chữ.`);
+          progress('Đang kết nối máy chủ phân tích tài liệu...');
+          const formData=new FormData();
+          formData.append('file',file);
+          const res=await fetch('/api/parser/'+ext,{method:'POST',body:formData,signal:operation.signal});
+          if(!operation.isCurrent())return;
+          if(!res.ok){
+            const rawResponse=await res.text();
+            if(res.status===413||rawResponse.includes('Request Entity'))throw new Error('Tệp vượt quá giới hạn tải lên của máy chủ.');
+            throw new Error(`Không thể đọc tài liệu (máy chủ ${res.status}). ${localError}`);
           }
-
-          setExtractProgressMessage('Đang kết nối máy chủ phân tích tài liệu...');
-          const formData = new FormData();
-          formData.append('file', file);
-
-          const res = await fetch('/api/parser/pdf', {
-            method: 'POST',
-            body: formData,
-          });
-
-          if (!res.ok) {
-            const rawResponse = await res.text();
-            if (res.status === 413 || rawResponse.includes('Request Entity')) {
-              throw new Error('Dung lượng file PDF vượt quá giới hạn tải lên của máy chủ (tối đa 4.5MB). Vui lòng nén nhỏ file hoặc dùng file Word.');
-            }
-            throw new Error(`Máy chủ thông báo lỗi (${res.status}): ${rawResponse.slice(0, 120)}`);
-          }
-
-          const data = await res.json();
-          if (!data.success) {
-            throw new Error(data.error || 'Không thể trích xuất file PDF');
-          }
-          if (typeof data.text !== 'string' || !data.text.trim()) {
-            throw new Error('PDF không có lớp chữ. Hãy dùng bản Word hoặc PDF có thể chọn chữ.');
-          }
-
-          setRawText(data.text);
-          setExtractedInfo({
-            fileName: file.name,
-            fileSize: data.fileSize || `${(file.size / 1024).toFixed(1)} KB`,
-            fileType: 'pdf',
-            pageCount: data.pageCount,
-            detectedQuestions: data.questionCount,
-          });
+          const data=await res.json();
+          if(!data.success||typeof data.text!=='string'||!data.text.trim())throw new Error(data.error||'Tài liệu không có nội dung văn bản có thể đọc.');
+          text=data.text;
+          info={fileName:file.name,fileType:ext,fileSize:data.fileSize||sizeKb,pageCount:data.pageCount,detectedQuestions:data.questionCount,imageCount:data.imageCount};
         }
+      }else{
+        progress('Đang đọc văn bản...');
+        text=await file.text();
+        if(!text.trim())throw new Error('Tệp văn bản trống.');
+        info={fileName:file.name,fileType:ext,fileSize:sizeKb};
       }
-      // CASE 2: Word DOCX Document (Dual-layer: In-browser + Server fallback)
-      else if (ext === 'docx') {
-        setExtractProgressMessage('Đang giải nén văn bản, bảng số liệu và hình ảnh từ file Word...');
-        let docxExtracted = false;
-        let clientDocxError = '';
-
-        try {
-          const buffer = await file.arrayBuffer();
-          const result = await extractTextAndImagesFromDocx(buffer);
-
-          if (result && result.rawText && result.rawText.trim().length > 0) {
-            setRawText(result.rawText);
-            setExtractedInfo({
-              fileName: file.name,
-              fileSize: `${(file.size / 1024).toFixed(1)} KB`,
-              fileType: 'docx',
-              imageCount: result.imageCount,
-            });
-            docxExtracted = true;
-          }
-        } catch (clientErr: any) {
-          console.warn('In-browser DOCX parsing encountered an issue, falling back to server route...', clientErr);
-          clientDocxError = clientErr?.message || 'Lỗi bóc tách Word trên trình duyệt';
-        }
-
-        // Automatic fallback to server-side parser route
-        if (!docxExtracted) {
-          setExtractProgressMessage('Đang kết nối máy chủ phân tích tài liệu Word...');
-          const formData = new FormData();
-          formData.append('file', file);
-
-          const res = await fetch('/api/parser/docx', {
-            method: 'POST',
-            body: formData,
-          });
-
-          if (!res.ok) {
-            const rawResponse = await res.text();
-            throw new Error(`Không thể giải nén file Word (.docx): ${clientDocxError || rawResponse.slice(0, 120)}`);
-          }
-
-          const data = await res.json();
-          if (!data.success) {
-            throw new Error(data.error || 'Không thể trích xuất file Word');
-          }
-
-          setRawText(data.text);
-          setExtractedInfo({
-            fileName: file.name,
-            fileSize: data.fileSize || `${(file.size / 1024).toFixed(1)} KB`,
-            fileType: 'docx',
-            imageCount: data.imageCount,
-          });
-        }
-      }
-      // CASE 3: Plain Text File
-      else if (ext === 'txt') {
-        setExtractProgressMessage('Đang đọc văn bản...');
-        const textContent = await file.text();
-        if (!textContent.trim()) throw new Error('Tệp văn bản trống.');
-        setRawText(textContent);
-        setExtractedInfo({
-          fileName: file.name,
-          fileSize: `${(file.size / 1024).toFixed(1)} KB`,
-          fileType: 'txt',
-        });
-      }
-      // CASE 4: Markdown File (.md)
-      else if (ext === 'md') {
-        setExtractProgressMessage('Đang nạp và phân tích file Markdown (.md)...');
-        const textContent = await file.text();
-        if (!textContent.trim()) throw new Error('Tệp Markdown trống.');
-        setRawText(textContent);
-        setExtractedInfo({
-          fileName: file.name,
-          fileSize: `${(file.size / 1024).toFixed(1)} KB`,
-          fileType: 'md',
-        });
-      }
-
-      // Automatically switch to editable text mode for immediate inspection & refinement
-      setTitle((current) => current.trim() ? current : baseTitle);
+      if(!operation.isCurrent())return;
+      setRawText(text);setExtractedInfo(info);
+      setTitle(current=>current.trim()?current:file.name.replace(/\.[^/.]+$/,'').trim());
       setInputMode('text');
-    } catch (err: any) {
-      console.error('Lỗi khi xử lý file:', err);
-      alert('Lỗi xử lý file: ' + (err.message || 'Không thể đọc nội dung file'));
-    } finally {
-      extracting.current = false;
-      setIsExtracting(false);
-      setExtractProgressMessage('');
+    }catch(error){
+      if(operation.isCurrent())alert('Lỗi xử lý file: '+(error instanceof Error?error.message:'Không thể đọc nội dung file'));
+    }finally{
+      if(operation.finish()){
+        setIsExtracting(false);setExtractProgressMessage('');
+      }
     }
   };
 
@@ -487,7 +391,7 @@ export default function CreateExamPage() {
   };
 
   const handleSaveExam = async () => {
-    if (saving.current || extracting.current || publishedExam || confirmedReceipt || !receiptReady || receiptBlocked) return;
+    if (saving.current || importSession.active() || publishedExam || confirmedReceipt || !receiptReady || receiptBlocked) return;
     setPublishError('');
     if (!user || draftActor!==user.id) {
       setPublishError('Đăng nhập để xuất bản đề thi.');
@@ -758,7 +662,7 @@ export default function CreateExamPage() {
                 </button>
                 <button
                   type="button"
-                  onClick={() => setInputMode('text')}
+                  onClick={() => {cancelImport();setInputMode('text');}}
                   className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition cursor-pointer ${
                     inputMode === 'text'
                       ? 'bg-white text-indigo-700 shadow-xs border border-gray-200'
@@ -802,6 +706,18 @@ export default function CreateExamPage() {
               )}
             </div>
 
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept=".pdf,.docx,.txt,.md,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,text/plain,text/markdown"
+              disabled={isExtracting||isSaving}
+              onChange={e=>{
+                const file=e.target.files?.[0];
+                e.target.value='';
+                if(file)void handleProcessFile(file);
+              }}
+              className="hidden"
+            />
             {/* Input Body */}
             <div className="flex-1 p-4 flex flex-col">
               {inputMode === 'upload' ? (
@@ -818,17 +734,7 @@ export default function CreateExamPage() {
                       : 'border-gray-300 bg-slate-50/50 hover:border-indigo-400'
                   }`}
                 >
-                  <input
-                    ref={fileInputRef}
-                    type="file"
-                    accept=".pdf,.docx,.txt,.md,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,text/plain,text/markdown"
-                    onChange={e => {
-                      if (e.target.files && e.target.files.length > 0) {
-                        handleProcessFile(e.target.files[0]);
-                      }
-                    }}
-                    className="hidden"
-                  />
+
 
                   {isExtracting ? (
                     <div className="flex flex-col items-center gap-3">
@@ -841,6 +747,7 @@ export default function CreateExamPage() {
                       <p className="text-xs text-indigo-600 font-medium max-w-sm animate-pulse">
                         {extractProgressMessage || 'Hệ thống đang trích xuất văn bản, bảng đáp án và công thức toán học...'}
                       </p>
+                      <button type="button" onClick={()=>{cancelImport();setInputMode('text');}} className="rounded-lg border border-gray-300 bg-white px-4 py-2 text-sm font-semibold">Hủy đọc tệp · Giữ bản nháp</button>
                     </div>
                   ) : (
                     <>
