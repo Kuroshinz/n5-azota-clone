@@ -99,8 +99,14 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const logout = async () => {
     try {
-      const res=await fetch('/api/auth/logout',{method:'POST',cache:'no-store'});
+      const actor=user?.id;
+      const res=await fetch('/api/auth/logout',{method:'POST',cache:'no-store',
+        headers:actor?{'x-zenox-expected-user':actor}:undefined});
       const data=await res.json();
+      if(res.status===409&&data.code==='ACCOUNT_IDENTITY_CHANGED'){
+        window.alert('Phiên đăng nhập đã thay đổi. Hãy tải lại trang trước khi đăng xuất.');
+        return false;
+      }
       if(!res.ok||!data.success)throw new Error();
       generation.current++;purgeLegacyCredential();setUser(null);setLoading(false);
       window.location.href='/login';

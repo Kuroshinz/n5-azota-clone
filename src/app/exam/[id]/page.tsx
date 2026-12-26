@@ -268,6 +268,21 @@ function ExamSession() {
     setIsAutoSubmitting(false);
   }
   const [offline, setOffline] = useState(false);
+  // sessionStorage can be blocked, full, or modified by a competing view.
+  // Keep the only in-memory copy safe from accidental reload/exit. A durable
+  // draft can still be resumed normally and confirmed submissions never warn.
+  const unsafeExit=hasStarted&&!isPreview&&(saveFailed||storageConflict||isSubmitting);
+  useEffect(()=>{
+    if(!unsafeExit)return;
+    const warn=(event:BeforeUnloadEvent)=>{
+      if(finished.current)return;
+      event.preventDefault();
+      event.returnValue='';
+    };
+    window.addEventListener('beforeunload',warn);
+    return()=>window.removeEventListener('beforeunload',warn);
+  },[unsafeExit]);
+
   function handleTimeout() { void handleSubmitExam(); }
   useEffect(() => { latestSubmit.current = handleTimeout; });
   useEffect(() => () => {
@@ -1100,6 +1115,9 @@ function ExamSession() {
                 href="/"
                 className="flex items-center justify-center h-8 w-8 sm:w-auto sm:h-auto gap-1 rounded-lg border border-gray-200 bg-gray-50 sm:px-2.5 sm:py-1 text-xs font-semibold text-gray-600 hover:bg-gray-100 hover:text-gray-900 transition shrink-0"
                 title="Quay về Trang chủ"
+                onClick={event=>{
+                  if(unsafeExit&&!finished.current&&!window.confirm('Bài làm có thể chưa được lưu hoặc nộp thành công. Hãy ở lại để tải bản nháp. Bạn vẫn muốn rời phòng thi?'))event.preventDefault();
+                }}
               >
                 <Home className="h-3.5 w-3.5" />
                 <span className="hidden sm:inline">Trang chủ</span>
