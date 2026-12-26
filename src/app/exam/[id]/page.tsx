@@ -215,6 +215,7 @@ function ExamSession() {
     }
   };
   const [duplicateReceipt,setDuplicateReceipt]=useState<string|null>(null);
+  const [confirmedReceipt,setConfirmedReceipt]=useState<{id:string;recovered:boolean}|null>(null);
   const [previewResult, setPreviewResult] = useState<Submission | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState(false);
@@ -312,6 +313,7 @@ function ExamSession() {
     setReadyId('');
     setHasStarted(false);
     setDuplicateReceipt(null);
+    setConfirmedReceipt(null);
     setPasswordInput('');
     ticket.current = '';
     version.current = '';
@@ -688,7 +690,7 @@ function ExamSession() {
       });
       const data = await response.json();
       const submission: Submission | undefined = data.submission;
-      if (!response.ok || !data.success || !submission?.id) {
+      if (!response.ok || !data.success || typeof submission?.id!=='string' || !submission.id) {
         if(['ATTEMPT_IDENTITY_CHANGED','AUTH_SESSION_INVALID'].includes(data.code))setIdentityError(data.error||'Phiên đăng nhập đã thay đổi. Hãy dùng lại đúng tài khoản ban đầu.');
         if(['INVALID_SUBMISSION_PAYLOAD','INVALID_EXAM_SCORE'].includes(data.code))setPayloadError(data.error||'Dữ liệu bài nộp không hợp lệ. Hãy tải bản nháp.');
         if (data.code === 'EXAM_VERSION_CHANGED') { setVersionConflict(true); timeoutSent.current = true; }
@@ -710,7 +712,11 @@ function ExamSession() {
         setPreviewResult(submission);
         return;
       }
-      router.push(`/exam/${exam.id}/result/${submission.id}`);
+      // The server has confirmed the official grade. Stop the exam screen
+      // immediately, even if the result route is slow or temporarily offline.
+      setConfirmedReceipt({id:submission.id,recovered:false});
+      setHasStarted(false);
+      router.push(`/exam/${encodeURIComponent(examId)}/result/${encodeURIComponent(submission.id)}`);
     } catch {
       setSubmitError(true);
     } finally {
@@ -767,6 +773,9 @@ function ExamSession() {
       // A stored official submission has been verified. Leave the draft intact
       // so a failed navigation cannot remove the only local recovery proof.
       finished.current=true;
+      if(autoCollectTimer.current!==null){clearTimeout(autoCollectTimer.current);autoCollectTimer.current=null;}
+      setConfirmedReceipt({id:data.submissionId,recovered:true});
+      setHasStarted(false);
       router.push(`/exam/${encodeURIComponent(examId)}/result/${encodeURIComponent(data.submissionId)}`);
     }catch(error){if(mounted.current)setRecoverMessage(error instanceof Error&&error.message.startsWith('Nhập đúng')?error.message:'Chưa thể kiểm tra bài nộp. Hãy giữ bản nháp và thử lại.');}
     finally{recovering.current=false;if(mounted.current)setIsRecovering(false);}
@@ -783,6 +792,19 @@ function ExamSession() {
         Đang tải đề thi...
       </div>
     );
+  }
+
+  if(confirmedReceipt){
+    const resultUrl=`/exam/${encodeURIComponent(examId)}/result/${encodeURIComponent(confirmedReceipt.id)}`;
+    return <main className="mx-auto flex min-h-screen max-w-lg flex-col justify-center p-4 sm:p-6">
+      <section className="space-y-4 rounded-2xl border border-emerald-200 bg-white p-6 text-center shadow-sm">
+        <CheckCircle2 className="mx-auto h-12 w-12 text-emerald-600"/>
+        <h1 className="text-xl font-bold text-gray-900">Bài thi đã được nộp</h1>
+        <p role="status" className="text-sm text-gray-600">Máy chủ đã xác nhận bài nộp chính thức. Không cần nộp lại. Nếu trang kết quả chưa mở, hãy dùng liên kết bên dưới.</p>
+        {confirmedReceipt.recovered&&<p className="text-xs text-amber-900">Bản nháp đã lưu được giữ nguyên để đối chiếu nếu cần.</p>}
+        <a href={resultUrl} className="zenox-primary block rounded-xl px-4 py-3 text-sm font-semibold">Mở kết quả</a>
+      </section>
+    </main>;
   }
 
   if(duplicateReceipt){
