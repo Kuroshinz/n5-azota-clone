@@ -268,7 +268,11 @@ export default function ClassroomWorkspace(){
   }
   function submit(){
     const current=draft.current;
-    if(!attempt||!data||!current||current.blocked||busyRef.current||refreshPending.current||identityChanged||remaining===0||activeCancelled||activeExpired||activeRevoked)return;
+    if(!attempt||!data||!current||current.blocked||busyRef.current||refreshPending.current||identityChanged)return;
+    // A previously sent sheet may already have an official grade. Even after
+    // expiry/cancellation, retry ONLY that frozen pending sheet. The server
+    // returns an existing receipt before checking eligibility for a new grade.
+    if(!current.pending&&(remaining===0||attempt.submitted||activeCancelled||activeExpired||activeRevoked))return;
     // Persist the pending state before requesting a grade. An unconfirmed
     // response may already have committed; retry the same immutable answers.
     const sheet=latestAnswers.current;
@@ -353,7 +357,7 @@ export default function ClassroomWorkspace(){
           {activeExpired&&<p role="status" className="text-sm text-rose-800">Lượt thi đã hết hạn. Bạn vẫn có thể tải bản nháp.</p>}
           {protectedDraft&&<p role="alert" className="text-sm text-amber-900">Bản nháp đã lưu bị lỗi, khác phiên bản hoặc đã thay đổi ở thẻ khác. Không ghi đè hoặc nộp bài từ thẻ này; hãy tải bản nháp.</p>}
           {identityChanged&&<p role="alert" className="text-sm text-rose-800">Phiên đăng nhập đã thay đổi. Hãy dùng lại đúng tài khoản để tiếp tục.</p>}
-          {pendingSubmission&&<p role="status" className="text-sm text-amber-900">Chưa xác nhận kết quả nộp bài; câu trả lời được giữ nguyên để thử lại.</p>}
+          {pendingSubmission&&<p role="status" className="text-sm text-amber-900">Chưa xác nhận kết quả nộp bài; câu trả lời được giữ nguyên để thử lại, kể cả khi đã hết giờ. Máy chủ sẽ xác nhận kết quả chính thức nếu bài đã được lưu.</p>}
           {draftFailed&&<p role="alert" className="text-sm text-amber-800">Không lưu được bản nháp trên thiết bị. Hãy tải bản nháp.</p>}
           {attempt.questions.map((q,index)=><fieldset disabled={protectedDraft||identityChanged||pendingSubmission||busy||remaining===0||activeCancelled||activeExpired||activeRevoked} key={q.id} className="min-w-0 rounded-xl border p-3 space-y-2">
             <legend className="font-semibold text-sm px-1">Câu {index+1} ({q.score} điểm)</legend>
@@ -367,7 +371,7 @@ export default function ClassroomWorkspace(){
              q.options.map(opt=><label key={opt.key} className="flex min-w-0 gap-2 items-start rounded-xl border p-2 cursor-pointer"><input type="radio" name={'q'+q.id} checked={answers[q.id]===opt.key} onChange={()=>changed(q.id,opt.key)}/><div className="break-words min-w-0">{opt.key}. <MathView content={opt.content}/></div></label>)}
           </fieldset>)}
           <div className="flex flex-wrap gap-2">
-            <button disabled={busy||protectedDraft||identityChanged||remaining===0||attempt.submitted||activeCancelled||activeExpired||activeRevoked} className={button} onClick={submit}>{pendingSubmission?'Thử nộp lại bài giao':'Nộp bài giao'}</button>
+            <button disabled={busy||protectedDraft||identityChanged||(!pendingSubmission&&(remaining===0||attempt.submitted||activeCancelled||activeExpired||activeRevoked))} className={button} onClick={submit}>{pendingSubmission?'Thử nộp lại bài giao':'Nộp bài giao'}</button>
             {activeAssignment?.status==='in_progress'&&activeAssignment.attempt_deadline!==attempt.deadline&&<button disabled={busy} className="rounded-xl border px-4 py-2 text-sm" onClick={()=>begin(activeAssignment.id)}>Đồng bộ thời gian lượt thi</button>}
             {(!protectedDraft||Object.keys(answers).length>0)&&<button disabled={busy} className="rounded-xl border px-4 py-2 text-sm" onClick={download}>Tải bản nháp</button>}
             {protectedDraft&&<button className="rounded-xl border px-4 py-2 text-sm" onClick={()=>downloadSaved(attempt.id)}>Tải bản nháp gốc đã lưu</button>}

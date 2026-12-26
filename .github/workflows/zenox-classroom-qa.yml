@@ -1,7 +1,7 @@
 name: Zenox classroom disposable localhost QA
 on:
   push:
-    branches: [qa/classroom-true-false-immediate-20261226]
+    branches: [qa/classroom-pending-receipt-20261226]
 permissions:
   contents: read
 jobs:
@@ -85,6 +85,7 @@ jobs:
             sleep 1
           done
           curl -fsS --noproxy '*' "http://127.0.0.1:$QA_PORT/login" >/dev/null
+          timeout 120s node scripts/qa-classroom-pending-receipt.cjs
           timeout 120s node scripts/qa-classroom-draft-exit.cjs
           timeout 120s node scripts/qa-classroom-credential.cjs
           timeout 120s node scripts/qa-classroom-ui.cjs
