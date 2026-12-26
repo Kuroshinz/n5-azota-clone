@@ -1,0 +1,5 @@
+# P0 — existing exam editor, actor and revision-bound local draft
+
+Restore exact current questions/IDs/order, metadata, visibility and settings only after a current authorized server read and only for the same edit revision. If revision changed or local snapshot is malformed, show authoritative paper; lock saving and preserve old raw snapshot for explicit download/compare/discard, never automatically rebase. PIN values/digests are not persisted; restored PIN intent requires new configuration or explicit preserve-current-PIN decision. Same-tab sessionStorage only, not encrypted/cross-device; no undo/redo history persisted.
+
+After a confirmed PUT, clear only the matching snapshot. Later in-flight edits retain their content and are associated with the revision of the earlier confirmed PUT, with no automatic redirect. Preserve current same-actor workspace across equivalent profile refresh; real actor/role/route change invalidates asynchronous work. No production DB/config/schema/secret changes. Entire disposable static, PG and localhost browser suite required before production.
