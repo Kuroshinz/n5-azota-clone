@@ -128,8 +128,10 @@ function ExamSession() {
   const [isRetryMode, setIsRetryMode] = useState(false);
   const isPreview = searchParams?.get('preview') === 'true';
   const [viewMode, setViewMode] = useState<'all' | 'single'>('all');
+  const latestViewMode=useRef<'all'|'single'>('all');
   const [fontSize, setFontSize] = useState<'normal' | 'large' | 'xlarge'>('normal');
   const [currentQuestionIndex, setCurrentQuestionIndex] = useState(0);
+  const latestQuestionIndex=useRef(0);
 
 
 
@@ -188,9 +190,9 @@ function ExamSession() {
       if (activeTag === 'input' || activeTag === 'textarea') return;
 
       if (e.key === 'ArrowLeft') {
-        setCurrentQuestionIndex(prev => Math.max(0, prev - 1));
+        navigateTo(prev => Math.max(0, prev - 1));
       } else if (e.key === 'ArrowRight') {
-        setCurrentQuestionIndex(prev => Math.min(displayQuestions.length - 1, prev + 1));
+        navigateTo(prev => Math.min(displayQuestions.length - 1, prev + 1));
       }
     };
 
@@ -201,7 +203,7 @@ function ExamSession() {
   const handleJumpToQuestion = (questionId: number) => {
     const idx = displayQuestions.findIndex(q => q.id === questionId);
     if (idx !== -1) {
-      setCurrentQuestionIndex(idx);
+      navigateTo(idx);
     }
     if (viewMode === 'all') {
       setTimeout(() => {
@@ -217,6 +219,7 @@ function ExamSession() {
   const [submitError, setSubmitError] = useState(false);
   const [payloadError,setPayloadError]=useState<string|null>(null);
   const pendingAttempt = useRef<string | null>(null);
+  const draftPending=useRef(false);
   const submitInFlight = useRef(false);
   const [isAutoSubmitting, setIsAutoSubmitting] = useState(false);
   const autoCollect = useRef(false);
@@ -228,6 +231,7 @@ function ExamSession() {
   const unfinished = displayQuestions.filter(q => !isComplete(q, answers[q.id]));
   const completedCount = displayQuestions.length - unfinished.length;
   const [flaggedIds, setFlaggedIds] = useState<Set<number>>(new Set());
+  const latestFlags=useRef<Set<number>>(new Set());
   const [timeLeftSeconds, setTimeLeftSeconds] = useState(20 * 60);
   const [showWarningModal, setShowWarningModal] = useState(false);
   const [showConfirmSubmit, setShowConfirmSubmit] = useState(false);
@@ -376,11 +380,14 @@ function ExamSession() {
   const persist = (pending = false) => {
     if(storageConflictRef.current)return false;
     if (!storageKey.current || !indexKey.current || !draftSnapshot.current || finished.current || !hasStarted || isPreview) return true;
+    // Once a submission may have reached the server, never downgrade its
+    // recovery marker just because a stale navigation/pagehide event runs.
+    draftPending.current ||= pending;
     try {
       const raw=JSON.stringify({
         attemptId: pendingAttempt.current, examVersion:version.current || undefined, attemptToken:attemptToken.current, deadline: deadline.current,
-        answers:latestAnswers.current, flags: Array.from(flaggedIds), order: questionOrder(displayQuestions),
-        current: currentQuestionIndex, mode: viewMode, submitted: pending
+        answers:latestAnswers.current, flags: Array.from(latestFlags.current), order: questionOrder(displayQuestions),
+        current: latestQuestionIndex.current, mode: latestViewMode.current, submitted: draftPending.current
       });
       const result=writeAttemptDraft(sessionStorage,storageKey.current,indexKey.current,draftSnapshot.current,raw);
       draftSnapshot.current=result.snapshot;
@@ -464,7 +471,7 @@ function ExamSession() {
   }, [hasStarted, examId, isPreview, serverClock]);
 
   const handleSelectOption = (questionId: number, val: StudentAnswerValue) => {
-    if (storageConflictRef.current || autoCollect.current || submitInFlight.current || submitError || finished.current || serverTime() >= deadline.current) return;
+    if (storageConflictRef.current || draftPending.current || autoCollect.current || submitInFlight.current || submitError || finished.current || serverTime() >= deadline.current) return;
     const next={...latestAnswers.current,[questionId]:val};
     latestAnswers.current=next;
     // Persist before returning from the input handler. A queued pagehide,
@@ -477,17 +484,29 @@ function ExamSession() {
     handleSelectOption(questionId, mergeTrueFalseAnswer(latestAnswers.current[questionId], key, value));
   };
 
+  const persistNavigation = () => persist(draftPending.current || autoCollect.current || submitInFlight.current || submitError);
+  const navigateTo = (index: number | ((previous: number) => number)) => {
+    if (storageConflictRef.current) return;
+    const next = typeof index === 'function' ? index(latestQuestionIndex.current) : index;
+    if (next===latestQuestionIndex.current) return;
+    latestQuestionIndex.current=next;
+    setCurrentQuestionIndex(next);
+    persistNavigation();
+  };
+  const changeViewMode = (mode: 'all'|'single') => {
+    if (storageConflictRef.current || mode===latestViewMode.current) return;
+    latestViewMode.current=mode;
+    setViewMode(mode);
+    persistNavigation();
+  };
   const handleToggleFlag = (questionId: number) => {
     if(storageConflictRef.current)return;
-    setFlaggedIds(prev => {
-      const next = new Set(prev);
-      if (next.has(questionId)) {
-        next.delete(questionId);
-      } else {
-        next.add(questionId);
-      }
-      return next;
-    });
+    const next = new Set(latestFlags.current);
+    if (next.has(questionId)) next.delete(questionId);
+    else next.add(questionId);
+    latestFlags.current=next;
+    setFlaggedIds(next);
+    persistNavigation();
   };
 
   const handleStartExam = async () => {
@@ -652,12 +671,16 @@ function ExamSession() {
     // somebody else's new attempt on the same page.
     latestAnswers.current=resume?.saved.answers ?? {};
     setAnswers(latestAnswers.current);
-    setFlaggedIds(new Set(resume?.saved.flags ?? []));
-    setViewMode(resume?.saved.mode ?? 'all');
-    setCurrentQuestionIndex(resume?.saved.current ?? 0);
+    latestFlags.current=new Set(resume?.saved.flags ?? []);
+    latestViewMode.current=resume?.saved.mode ?? 'all';
+    latestQuestionIndex.current=resume?.saved.current ?? 0;
+    setFlaggedIds(latestFlags.current);
+    setViewMode(latestViewMode.current);
+    setCurrentQuestionIndex(latestQuestionIndex.current);
     setRestored(Boolean(resume));
     setVersionConflict(resumedDifferentVersion);
     timeoutSent.current = resumedDifferentVersion || Boolean(resume?.saved.submitted);
+    draftPending.current=timeoutSent.current;
     setSubmitError(timeoutSent.current);
 
 
@@ -1297,7 +1320,7 @@ function ExamSession() {
               <button
                 type="button"
                 aria-label="Xem tất cả"
-                onClick={() => setViewMode('all')}
+                onClick={() => changeViewMode('all')}
                 className={`flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-bold transition cursor-pointer ${
                   viewMode === 'all'
                     ? 'bg-white text-indigo-700 shadow-xs'
@@ -1310,7 +1333,7 @@ function ExamSession() {
               <button
                 type="button"
                 aria-label="Tập trung từng câu"
-                onClick={() => setViewMode('single')}
+                onClick={() => changeViewMode('single')}
                 className={`flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-bold transition cursor-pointer ${
                   viewMode === 'single'
                     ? 'bg-white text-indigo-700 shadow-xs'
@@ -1398,7 +1421,7 @@ function ExamSession() {
                     <button
                       type="button"
                       disabled={currentQuestionIndex === 0}
-                      onClick={() => setCurrentQuestionIndex(prev => Math.max(0, prev - 1))}
+                      onClick={() => navigateTo(prev => Math.max(0, prev - 1))}
                       className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-slate-50 border border-slate-200 text-slate-700 font-bold text-xs hover:bg-slate-100 disabled:opacity-40 transition cursor-pointer"
                     >
                       <ChevronLeft className="w-4 h-4" />
@@ -1417,7 +1440,7 @@ function ExamSession() {
                     <button
                       type="button"
                       disabled={currentQuestionIndex >= displayQuestions.length - 1}
-                      onClick={() => setCurrentQuestionIndex(prev => Math.min(displayQuestions.length - 1, prev + 1))}
+                      onClick={() => navigateTo(prev => Math.min(displayQuestions.length - 1, prev + 1))}
                       className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-indigo-600 text-white font-bold text-xs hover:bg-indigo-700 disabled:opacity-40 transition shadow-xs cursor-pointer"
                     >
                       <span>Câu tiếp theo</span>
