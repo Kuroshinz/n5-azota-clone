@@ -181,13 +181,15 @@ export function convertDocxHtmlToExamText(html: string): { text: string; imageCo
  * so that Mammoth produces clean mathematical formulas ($...$).
  */
 async function preprocessDocxMath(
-  buffer: ArrayBuffer | Buffer | Uint8Array, zip: JSZip
+  buffer: ArrayBuffer | Buffer | Uint8Array, zip: JSZip, signal?: AbortSignal
 ): Promise<ArrayBuffer | Buffer | Uint8Array> {
   try {
+    signal?.throwIfAborted();
     const docXmlFile = zip.file('word/document.xml');
 
     if (docXmlFile) {
       const docXmlContent = await docXmlFile.async('string');
+      signal?.throwIfAborted();
       if (docXmlContent.includes('oMath')) {
         const modifiedXml = preprocessWordXmlOmml(docXmlContent);
         if (new TextEncoder().encode(modifiedXml).byteLength > DOCX_LIMITS.xml) documentTooLarge('Công thức Word sau chuyển đổi quá lớn.');
@@ -202,6 +204,7 @@ async function preprocessDocxMath(
       }
     }
   } catch (err) {
+    signal?.throwIfAborted();
     if (err instanceof DocumentBoundaryError) throw err;
     console.warn('OMML preprocessing skipped due to error:', err);
   }
@@ -215,14 +218,15 @@ async function preprocessDocxMath(
  * Works seamlessly across both Node.js and Browser environments.
  */
 export async function extractTextAndImagesFromDocx(
-  buffer: ArrayBuffer | Buffer | Uint8Array
+  buffer: ArrayBuffer | Buffer | Uint8Array, signal?: AbortSignal
 ): Promise<ExtractedDocxResult> {
   let imageCount = 0;
 
   try {
     // Step 1: Preprocess OMML equations to LaTeX text
-    const zip = await validateDocxArchive(buffer);
-    const processed = await preprocessDocxMath(buffer, zip);
+    const zip = await validateDocxArchive(buffer, DOCX_LIMITS, signal);
+    const processed = await preprocessDocxMath(buffer, zip, signal);
+    signal?.throwIfAborted();
 
     // Step 2: Extract reliable ArrayBuffer and Node Buffer representations
     let arrayBufferData: ArrayBuffer;
@@ -260,6 +264,7 @@ export async function extractTextAndImagesFromDocx(
       return {src};
     };
     const imageHandler = async (element: any) => {
+      signal?.throwIfAborted();
       if (imageLimit) throw imageLimit;
       imageCount++;
       if (imageCount > 256) {
@@ -277,9 +282,11 @@ export async function extractTextAndImagesFromDocx(
       if (isWmf) {
         try {
           const bufferData = await element.read();
+          signal?.throwIfAborted();
           const wmfResult = convertWmfToSvg(bufferData);
           return accountImage(wmfResult.dataUrl);
         } catch (wmfErr) {
+          signal?.throwIfAborted();
           if (wmfErr instanceof DocumentBoundaryError) throw wmfErr;
           console.warn('WMF to SVG conversion failed, falling back to base64 data URL', wmfErr);
         }
@@ -303,6 +310,7 @@ export async function extractTextAndImagesFromDocx(
         }
       }
 
+      signal?.throwIfAborted();
       const mimeType = contentType || 'image/png';
       return accountImage(`data:${mimeType};base64,${base64}`);
     };
@@ -330,6 +338,7 @@ export async function extractTextAndImagesFromDocx(
     };
 
     const result = await mammoth.convertToHtml(inputData, mammothOptions);
+    signal?.throwIfAborted();
     if (imageLimit) throw imageLimit; // Mammoth may report image failures as warnings.
     checkDocumentText(result.value.length);
     const converted = convertDocxHtmlToExamText(result.value);
@@ -340,6 +349,7 @@ export async function extractTextAndImagesFromDocx(
       imageCount: Math.max(imageCount, converted.imageCount),
     };
   } catch (error: any) {
+    signal?.throwIfAborted();
     if (error instanceof DocumentBoundaryError) throw error;
     console.error('Word extraction error:', error);
     throw new Error(`Không thể giải nén file Word (.docx): ${error?.message || 'Lỗi không xác định'}`);

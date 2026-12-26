@@ -137,10 +137,12 @@ export function cleanPdfExamText(rawText: string): string {
  */
 export async function extractTextFromPdf(
   buffer: ArrayBuffer | Buffer | Uint8Array,
-  onProgress?: (step: string) => void
+  onProgress?: (step: string) => void,
+  signal?: AbortSignal
 ): Promise<ExtractedPdfResult> {
   let parser: PDFParse | undefined;
   try {
+    signal?.throwIfAborted();
     checkDocumentInput(buffer.byteLength);
     initializePdfWorker();
 
@@ -159,7 +161,9 @@ export async function extractTextFromPdf(
     // Read a single page to discover the actual page count; stop before
     // extracting the remainder of an oversized document. Extract in bounded
     // batches to avoid accumulating the whole PDF before checking text size.
+    signal?.throwIfAborted();
     const first = await parser.getText({partial: [1]});
+    signal?.throwIfAborted();
     const pageCount = first.total;
     if (!Number.isSafeInteger(pageCount) || pageCount < 1) throw new DocumentBoundaryError(422, 'PDF không có số trang hợp lệ.');
     if (pageCount > MAX_PDF_PAGES) documentTooLarge('PDF vượt quá 300 trang.');
@@ -169,7 +173,9 @@ export async function extractTextFromPdf(
     checkDocumentText(chars);
     for (let start = 2; start <= pageCount; start += 8) {
       const partial = Array.from({length: Math.min(8, pageCount - start + 1)}, (_, i) => start + i);
+      signal?.throwIfAborted();
       const result = await parser.getText({partial});
+      signal?.throwIfAborted();
       if (result.total !== pageCount || result.pages.length !== partial.length) throw new DocumentBoundaryError(422, 'Không thể đọc đầy đủ các trang PDF.');
       const chunk = result.text || '';
       chars += chunk.length;
@@ -178,6 +184,7 @@ export async function extractTextFromPdf(
     }
 
     if (onProgress) onProgress(`Đang xử lý và chuẩn hóa ${pageCount} trang văn bản...`);
+    signal?.throwIfAborted();
     const cleanedText = cleanPdfExamText(chunks.join(''));
     checkDocumentText(cleanedText.length);
 
@@ -193,6 +200,7 @@ export async function extractTextFromPdf(
       questionCount,
     };
   } catch (err: any) {
+    signal?.throwIfAborted();
     if (err instanceof DocumentBoundaryError) throw err;
     console.error('Lỗi khi trích xuất PDF:', err);
     throw new Error(`Không thể trích xuất nội dung từ file PDF: ${err.message || 'Lỗi không xác định'}`);

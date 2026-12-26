@@ -70,14 +70,17 @@ export function inspectDocx(buffer: ArrayBuffer | Uint8Array, limits = DOCX_LIMI
  * incrementally and stop if the actual bytes exceed the policy. Never collect
  * the inflated archive in memory merely to validate it.
  */
-export async function validateDocxArchive(buffer: ArrayBuffer | Uint8Array, limits = DOCX_LIMITS): Promise<JSZip> {
+export async function validateDocxArchive(buffer: ArrayBuffer | Uint8Array, limits = DOCX_LIMITS, signal?: AbortSignal): Promise<JSZip> {
+  signal?.throwIfAborted();
   const declared = inspectDocx(buffer, limits);
   try {
     const zip = await JSZip.loadAsync(buffer, { createFolders: false, checkCRC32: false });
+    signal?.throwIfAborted();
     const entries = Object.values(zip.files);
     if (entries.length !== declared.count) return invalid();
     let total = 0;
     for (const entry of entries) {
+      signal?.throwIfAborted();
       if (entry.name.startsWith('/') || entry.name.includes('\\') ||
           entry.name.split('/').some(p => p === '..' || p === '.')) return invalid();
       const max = /\.(?:xml|rels)$/i.test(entry.name) ? limits.xml : limits.entry;
@@ -85,22 +88,33 @@ export async function validateDocxArchive(buffer: ArrayBuffer | Uint8Array, limi
       const stream = (entry as unknown as {internalStream(type: 'uint8array'): JSZip.JSZipStreamHelper<Uint8Array>}).internalStream('uint8array');
       let actual = 0, stopped = false;
       await new Promise<void>((resolve, reject) => {
+        const cleanup = () => signal?.removeEventListener('abort', abort);
+        const fail = (error: unknown) => {
+          if (stopped) return;
+          stopped = true;
+          cleanup();
+          stream.pause();
+          reject(error);
+        };
+        const abort = () => fail(signal?.reason);
+        signal?.addEventListener('abort', abort, {once:true});
+        if (signal?.aborted) { abort(); return; }
         stream.on('data', chunk => {
           if (stopped) return;
           actual += chunk.byteLength;
           total += chunk.byteLength;
           if (actual > max || total > limits.expanded) {
-            stopped = true;
-            stream.pause();
-            reject(new DocumentBoundaryError(413, 'Dung lượng giải nén thực tế của tệp Word vượt giới hạn. Hãy chia tài liệu thành các tệp nhỏ hơn.'));
+            fail(new DocumentBoundaryError(413, 'Dung lượng giải nén thực tế của tệp Word vượt giới hạn. Hãy chia tài liệu thành các tệp nhỏ hơn.'));
           }
-        }).on('error', reject).on('end', resolve).resume();
+        }).on('error', fail).on('end', () => {cleanup();if(!stopped)resolve();}).resume();
       });
+      signal?.throwIfAborted();
       if (entry.dir && actual !== 0) return invalid();
     }
     if (total !== declared.total || !zip.file('word/document.xml') || !zip.file('[Content_Types].xml')) return invalid();
     return zip;
   } catch (error) {
+    signal?.throwIfAborted();
     if (error instanceof DocumentBoundaryError) throw error;
     return invalid();
   }

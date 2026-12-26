@@ -1,7 +1,7 @@
 name: Zenox disposable localhost QA
 on:
   push:
-    branches: [qa/document-limits-20261227]
+    branches: [qa/document-cancel-20261227]
 permissions:
   contents: read
 jobs:

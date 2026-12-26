@@ -74,7 +74,7 @@ async function declaredOversize(){
   await fileInput.setInputFiles(valid);await source.waitFor();
   assert.ok((await source.inputValue()).includes('QA parser DOCX fallback'));
   const retained=await source.inputValue();
-  for(const [kind,file,message] of invalid){
+  for(const [kind,file,message] of [...invalid,['txt',{name:'too-large.txt',mimeType:'text/plain',buffer:Buffer.alloc(8*1024*1024+1,65)},'8 triệu ký tự']]){
     await p.getByRole('button',{name:'Kéo thả file (PDF / Word)'}).click();
     const before=alerts.length;await fileInput.setInputFiles(file);
     await p.waitForFunction(()=>!document.querySelector('input[type=file]')?.disabled);
@@ -87,7 +87,7 @@ async function declaredOversize(){
   await p.reload();await source.waitFor();assert.equal(await source.inputValue(),retained);
   const [sw,w]=await p.evaluate(()=>[document.documentElement.scrollWidth,innerWidth]);assert.ok(sw<=w+1);
   assert.equal(await prisma.exam.count({where:{authorId:actor}}),0);
-  console.log('PASS',viewport,'DOCX declared expansion and PDF page limits, real local Word, no fallback, preserved source and no exam writes');
+  console.log('PASS',viewport,'DOCX declared expansion, PDF page and TXT text limits, real local Word, no fallback, preserved source and no exam writes');
   await teacher.close();
  }
 }finally{await browser.close();await prisma.$disconnect()}})().catch(e=>{console.error(e);process.exitCode=1});
