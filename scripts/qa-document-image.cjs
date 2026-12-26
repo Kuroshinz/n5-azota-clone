@@ -40,6 +40,7 @@ async function word(image){
   await p.goto(base+'/teacher/create');
   await p.locator('input[type=file]').setInputFiles(docx);
   const source=p.getByLabel('Văn bản nguồn của đề thi');await source.waitFor();assert.ok((await source.inputValue()).includes(dataUrl));
+  await p.getByRole('button',{name:'Xem trước bài thi',exact:true}).click();
   await p.waitForFunction(url=>[...document.querySelectorAll('img')].some(img=>img.getAttribute('src')===url&&img.naturalWidth===1),dataUrl);
   await p.reload();await source.waitFor();assert.ok((await source.inputValue()).includes(dataUrl));
   assert.equal(await prisma.exam.count({where:{authorId:actor}}),0);
