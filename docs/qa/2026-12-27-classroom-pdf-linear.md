@@ -1,0 +1,2 @@
+# Classroom QA follow-up: local PDF.js engine and parser scan bounds
+Prior classroom candidate 3f137e03: classroom-specific 36 opt-in tests and 8 desktop/mobile browser cases passed; full core 561+81 and 156 browser cases passed. Main 77f035b0 Vercel successful. Keep failed outer PDF worker excluded. Sync local PDF engine and parser linear candidates ecd9abc5 and 75fee6bc, test both workflows. Classroom remains isolated and must not be deployed or migrate production schema.
