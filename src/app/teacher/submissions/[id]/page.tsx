@@ -1,4 +1,5 @@
 'use client';
+import {SessionRetryNotice} from '@/components/SessionRetryNotice';
 import { examCode, examSharePath, examEntryPath, normalizeExamCode } from '@/utils/examCode';
 import { submissionCode } from '@/utils/submissionCode';
 
@@ -55,7 +56,7 @@ export default function TeacherSubmissionsPage() {
   const params = useParams();
   const router = useRouter();
   const examId = (params?.id as string) || '';
-  const { user, loading: authLoading } = useAuth();
+  const { user, loading: authLoading, sessionUnavailable, refreshUser } = useAuth();
 
   const [exam, setExam] = useState<Exam | null>(null);
   const [submissions, setSubmissions] = useState<Submission[]>([]);
@@ -212,6 +213,7 @@ export default function TeacherSubmissionsPage() {
     );
   }
 
+  if(sessionUnavailable&&!user)return <SessionRetryNotice onRetry={()=>void refreshUser()}/>;
   // Access Denied Shield for non-authors
   if (user && !isUnauthorized && failed) return (
     <div className="p-10 text-center">{identityChanged?'Phiên đăng nhập đã thay đổi. Hãy đăng nhập lại đúng tài khoản.':'Không tải được bảng điểm.'} <button className="font-bold text-emerald-800" onClick={() => setRefresh(v => v + 1)}>Thử lại</button></div>

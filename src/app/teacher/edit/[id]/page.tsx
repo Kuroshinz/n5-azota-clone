@@ -1,4 +1,5 @@
 'use client';
+import {SessionRetryNotice} from '@/components/SessionRetryNotice';
 import { examCode, examSharePath, examEntryPath, normalizeExamCode } from '@/utils/examCode';
 
 import React, { useState, useEffect } from 'react';
@@ -62,7 +63,7 @@ export default function EditExamPage() {
   const params = useParams();
   const router = useRouter();
   const examId = (params?.id as string) || '';
-  const { user, loading: authLoading } = useAuth();
+  const { user, loading: authLoading, sessionUnavailable, refreshUser } = useAuth();
 
   const [exam, setExam] = useState<Exam | null>(null);
   const [loadedActor,setLoadedActor]=useState<string|null>(null);
@@ -94,7 +95,7 @@ export default function EditExamPage() {
 
   // Always load the authoritative version; never edit stale or sanitized cached questions.
   useEffect(() => {
-    if (!examId || authLoading) return;
+    if (!examId || authLoading || (sessionUnavailable&&!user)) return;
     let cancelled = false;
     const loadData = async () => {
       setIsLoading(true);
@@ -132,7 +133,7 @@ export default function EditExamPage() {
     };
     loadData();
     return () => { cancelled = true; };
-  }, [examId, authLoading, user, reload]);
+  }, [examId, authLoading, sessionUnavailable, user, reload]);
 
   // Question editing handlers
   const handleQuestionChange = (index: number, updated: Question) => {
@@ -388,6 +389,7 @@ export default function EditExamPage() {
       return haystack.includes(normalizedSearchQuery);
     });
 
+  if(!authLoading&&sessionUnavailable&&!user)return <SessionRetryNotice onRetry={()=>void refreshUser()}/>;
   if (isLoading || authLoading) {
     return (
       <div className="flex h-screen items-center justify-center bg-slate-100">

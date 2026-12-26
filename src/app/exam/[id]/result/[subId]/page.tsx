@@ -1,11 +1,12 @@
 'use client';
+import {SessionRetryNotice} from '@/components/SessionRetryNotice';
 import {evaluateQuestion,formatQuestionPoints,type QuestionStatus} from '@/utils/questionGrade';
 import {calculateScore} from '@/storage/examStorage';
 import {ReviewPractice} from '@/components/ReviewPractice';
 import {useAuth} from '@/context/AuthContext';
 import { submissionCode } from '@/utils/submissionCode';
 
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { useParams } from 'next/navigation';
 import Link from 'next/link';
 import { Exam, Question, Submission, StudentAnswerValue, DEFAULT_EXAM_SETTINGS } from '../../../../../types/exam';
@@ -47,7 +48,8 @@ export default function ExamResultPage() {
   const params = useParams();
   const examId = (params?.id as string) || '';
   const subId = (params?.subId as string) || '';
-  const {user,loading:authLoading}=useAuth();
+  const {user,loading:authLoading,sessionUnavailable,refreshUser}=useAuth();
+  const sessionUnknown=sessionUnavailable&&!user;
 
   const [exam, setExam] = useState<Exam | null>(null);
   const [submission, setSubmission] = useState<Submission | null>(null);
@@ -55,28 +57,63 @@ export default function ExamResultPage() {
   const [loadFailed, setLoadFailed] = useState(false);
   const [refresh, setRefresh] = useState(0);
   const [resolvedScope,setResolvedScope]=useState('');
-  const currentScope=JSON.stringify([examId,subId,user?.id,refresh]);
+  const currentScope=JSON.stringify([examId,subId,user?.id,refresh,sessionUnknown]);
   const [identityChanged,setIdentityChanged]=useState(false);
   const [policy, setPolicy] = useState<'hidden' | 'score_only' | 'score_and_answers'>('hidden');
   const [activeFilter, setActiveFilter] = useState<'all' | 'correct' | 'wrong' | 'unanswered'>('all');
   const [showCertModal, setShowCertModal] = useState(false);
 
   const [practicing,setPracticing]=useState(false);
+  const [checkingAction,setCheckingAction]=useState(false);
+  const [actionMessage,setActionMessage]=useState('');
+  const actionPending=useRef(false),mounted=useRef(false),scopeRef=useRef(currentScope);
+  scopeRef.current=currentScope;
+  useEffect(()=>{mounted.current=true;return()=>{mounted.current=false;};},[]);
+  // Revalidate the currently displayed identity and result before printing,
+  // opening a certificate, or starting a new answer-key practice view.
+  const withCurrentResult=async(action:()=>void)=>{
+    if(authLoading||sessionUnknown||loading||resolvedScope!==currentScope||!exam||!submission||actionPending.current)return;
+    const scope=currentScope;
+    actionPending.current=true;setCheckingAction(true);setActionMessage('');
+    const reject=(identity=false)=>{
+      setExam(null);setSubmission(null);setPolicy('hidden');setShowCertModal(false);setPracticing(false);
+      setLoadFailed(true);setIdentityChanged(identity);
+    };
+    try{
+      const res=await fetch(`/api/submissions/${encodeURIComponent(subId)}`,{cache:'no-store',headers:{'x-zenox-expected-user':user?.id??''}});
+      const data=await res.json();
+      if(!mounted.current||scopeRef.current!==scope)return;
+      if(!res.ok||!data.success||data.submission?.id!==subId||data.submission?.examId!==examId||data.exam?.id!==examId){reject(res.status===409);return;}
+      const nextPolicy=data.showPolicy==='score_and_answers'||data.showPolicy==='score_only'?data.showPolicy:'hidden';
+      const view=(paper:Exam)=>[paper.id,paper.title,paper.durationMinutes,paper.totalQuestions,paper.questions];
+      if(nextPolicy!==policy||JSON.stringify(view(data.exam))!==JSON.stringify(view(exam))||
+        JSON.stringify(data.submission)!==JSON.stringify(submission)){
+        setPolicy(nextPolicy);setExam(data.exam);setSubmission(data.submission);
+        setShowCertModal(false);setPracticing(false);setActiveFilter('all');
+        setActionMessage('Kết quả hoặc quyền xem đã thay đổi. Hãy kiểm tra thông tin mới trước khi thực hiện lại.');
+        return;
+      }
+      action();
+    }catch{if(mounted.current&&scopeRef.current===scope)reject();}
+    finally{actionPending.current=false;if(mounted.current)setCheckingAction(false);}
+  };
+  const printResult=()=>void withCurrentResult(()=>window.print());
+  const openCertificate=()=>void withCurrentResult(()=>setShowCertModal(true));
   const handleStartRetryWrong = () => {
     if(policy==='score_and_answers'&&evaluatedQuestions.some(q=>q.status!=='correct')){
-      setPracticing(true);window.scrollTo({top:0});
+      void withCurrentResult(()=>{setPracticing(true);window.scrollTo({top:0});});
     }
   };
 
   // Load exam and submission data
   useEffect(() => {
-    if (authLoading || !examId || !subId) return;
+    if (authLoading || sessionUnknown || !examId || !subId) return;
 
     let active = true;
     const controller=new AbortController();
     setLoading(true);
     setLoadFailed(false);
-    setIdentityChanged(false);
+    setIdentityChanged(false);setActionMessage('');
     setShowCertModal(false);
     setActiveFilter('all');
     setSubmission(null);
@@ -90,7 +127,7 @@ export default function ExamResultPage() {
         return res.json();
       })
       .then(data => {
-        if (active && data.success && data.submission?.examId === examId && data.exam?.id === examId) {
+        if (active && data.success && data.submission?.id === subId && data.submission?.examId === examId && data.exam?.id === examId) {
           setPolicy(data.showPolicy === 'score_and_answers' || data.showPolicy === 'score_only' ? data.showPolicy : 'hidden');
           setSubmission(data.submission);
           setExam(data.exam);
@@ -125,6 +162,7 @@ export default function ExamResultPage() {
     return evaluatedQuestions;
   }, [evaluatedQuestions, activeFilter]);
 
+  if(!authLoading&&sessionUnknown)return <SessionRetryNotice onRetry={()=>void refreshUser()}/>;
   if (authLoading || loading || resolvedScope!==currentScope) {
     return (
       <div className="flex h-screen items-center justify-center bg-slate-50">
@@ -184,6 +222,7 @@ export default function ExamResultPage() {
 
   return (
     <div className="min-h-screen bg-slate-100 pb-20">
+      {actionMessage&&<p role="status" className="mx-auto max-w-6xl break-words bg-amber-50 px-4 py-3 text-sm font-medium text-amber-900">{actionMessage}</p>}
       {/* Top Header */}
       <header className="sticky top-0 z-20 border-b border-gray-200 bg-white/95 px-4 sm:px-6 py-3.5 backdrop-blur shadow-sm">
         <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-2">
@@ -209,7 +248,8 @@ export default function ExamResultPage() {
           <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
-              onClick={() => window.print()}
+              onClick={printResult}
+              disabled={checkingAction}
               className="hidden sm:inline-flex items-center gap-1.5 rounded-xl border border-gray-200 bg-white px-3 py-1.5 text-xs font-semibold text-gray-700 hover:bg-gray-50 transition shadow-sm"
             >
               <Printer className="h-3.5 w-3.5" />
@@ -218,7 +258,8 @@ export default function ExamResultPage() {
             {/* Certificate Button */}
             {policy !== 'hidden' && <button
               type="button"
-              onClick={() => setShowCertModal(true)}
+              onClick={openCertificate}
+              disabled={checkingAction}
               className="inline-flex items-center gap-1.5 rounded-xl bg-amber-500 hover:bg-amber-600 px-3.5 py-1.5 text-xs font-bold text-white shadow-md shadow-amber-200 active:scale-95 transition"
             >
               <Award className="h-3.5 w-3.5" />
@@ -230,6 +271,7 @@ export default function ExamResultPage() {
               <button
                 type="button"
                 onClick={handleStartRetryWrong}
+                disabled={checkingAction}
                 className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-rose-500 to-amber-500 hover:from-rose-600 hover:to-amber-600 px-3.5 py-1.5 text-xs font-bold text-white shadow-md shadow-rose-200 active:scale-95 transition"
                 title="Làm lại riêng các câu bị sai để cải thiện kiến thức"
               >
@@ -380,7 +422,8 @@ export default function ExamResultPage() {
               <div className="pt-2 flex flex-wrap items-center gap-2 border-t border-gray-100">
                 {policy !== 'hidden' && <button
                   type="button"
-                  onClick={() => setShowCertModal(true)}
+                  onClick={openCertificate}
+              disabled={checkingAction}
                   className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-amber-50 border border-amber-300 text-amber-900 text-xs font-bold hover:bg-amber-100 transition shadow-xs"
                 >
                   <Award className="h-4 w-4 text-amber-600" />
@@ -391,6 +434,7 @@ export default function ExamResultPage() {
                   <button
                     type="button"
                     onClick={handleStartRetryWrong}
+                disabled={checkingAction}
                     className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-rose-50 border border-rose-300 text-rose-900 text-xs font-bold hover:bg-rose-100 transition shadow-xs"
                   >
                     <RotateCcw className="h-4 w-4 text-rose-600" />
@@ -862,7 +906,8 @@ export default function ExamResultPage() {
             <div className="mt-6 flex items-center justify-center gap-3 print:hidden">
               <button
                 type="button"
-                onClick={() => window.print()}
+                onClick={printResult}
+              disabled={checkingAction}
                 className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs shadow-md shadow-indigo-200 transition cursor-pointer"
               >
                 <Printer className="w-4 h-4" />

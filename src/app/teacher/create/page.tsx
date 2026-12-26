@@ -1,4 +1,5 @@
 'use client';
+import {SessionRetryNotice} from '@/components/SessionRetryNotice';
 
 import React, { useState, useMemo, useRef, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
@@ -84,7 +85,7 @@ Câu 5: Tính diện tích hình chữ nhật có chiều dài bằng 12.5 cm v�
 
 export default function CreateExamPage() {
   const router = useRouter();
-  const {user,loading:authLoading}=useAuth();
+  const {user,loading:authLoading,sessionUnavailable,refreshUser}=useAuth();
   const [draftActor,setDraftActor]=useState<string|null>(null);
   useEffect(()=>{if(user)setDraftActor(current=>current??user.id);},[user?.id]);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -405,6 +406,7 @@ export default function CreateExamPage() {
   };
 
   if(authLoading||user&&draftActor===null)return <><Navbar/><p role="status" className="p-6">Đang xác nhận tài khoản…</p></>;
+  if(sessionUnavailable&&!user)return <SessionRetryNotice onRetry={()=>void refreshUser()}/>;
   if(!user||draftActor!==user.id)return <><Navbar/><p role="alert" className="p-6">Phiên đăng nhập đã thay đổi. Hãy đăng nhập lại đúng tài khoản để tiếp tục bản nháp. <Link href="/login" className="font-bold underline" target="_blank" rel="noopener">Đăng nhập</Link></p></>;
   return (
     <div className="zenox-workspace min-w-0 min-h-screen pb-28">

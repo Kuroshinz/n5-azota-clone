@@ -131,7 +131,15 @@ export default function ClassroomWorkspace(){
       }
       if(confirmedActor.current!==actor)throw new Error('Phiên đăng nhập đã thay đổi; hãy tải lại để xác nhận thao tác.');
       await after?.(body);
-    }catch(e){setError(e instanceof Error?e.message:'Không kết nối được máy chủ.');}
+    }catch(e){
+      // Do not leave an old answer key or gradebook open after a failed
+      // authoritative read. This never discards attempts, local drafts or receipts.
+      if('action' in payload){
+        if(payload.action==='review')setReview(null);
+        if(payload.action==='gradebook')setGradebook(null);
+      }
+      setError(e instanceof Error?e.message:'Không kết nối được máy chủ.');
+    }
     finally{busyRef.current=false;setBusy(false);}
   }
   function assignPaper(){

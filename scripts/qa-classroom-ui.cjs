@@ -240,6 +240,18 @@ assert.equal(dbUrl.search,'');assert.equal(dbUrl.hash,'');
    await s.getByText('Điểm câu: 10.00 / 10.00 · Đúng',{exact:true}).waitFor();
    assert.equal((await outsider.request.post(base+route,{data:{action:'review',assignmentId}})).status(),403);
    const [reviewWidth,viewportWidth]=await s.evaluate(()=>[document.documentElement.scrollWidth,innerWidth]);assert.ok(reviewWidth<=viewportWidth+1);
+   const reviewOutage=async intercepted=>{
+    if(intercepted.request().method()==='POST'&&intercepted.request().postDataJSON().action==='review')
+      return intercepted.fulfill({status:503,contentType:'application/json',body:JSON.stringify({success:false,error:'QA đáp án tạm thời không khả dụng'})});
+    return intercepted.continue();
+   };
+   await s.route('**/api/qa/classroom',reviewOutage);
+   await s.getByRole('button',{name:'Xem đáp án bài giao'}).click();
+   await s.getByText('QA đáp án tạm thời không khả dụng',{exact:true}).waitFor();
+   assert.equal(await s.getByRole('heading',{name:'Đáp án bài giao đã nộp'}).count(),0);
+   await s.unroute('**/api/qa/classroom',reviewOutage);
+   await s.getByRole('button',{name:'Xem đáp án bài giao'}).click();
+   await s.getByRole('heading',{name:'Đáp án bài giao đã nộp'}).waitFor();
    await s.getByRole('button',{name:'Đóng đáp án'}).click();
 
    await t.reload();await t.getByText('1/1 đã nộp',{exact:false}).waitFor();
@@ -406,7 +418,11 @@ assert.equal(dbUrl.search,'');assert.equal(dbUrl.hash,'');
    await t.route('**/api/qa/classroom',outage);
    await teacherRevoke.getByRole('button',{name:'Xuất sổ điểm (CSV)'}).click();
    await t.getByText('QA sổ điểm tạm thời không khả dụng',{exact:true}).waitFor();assert.equal(downloads,0);
+   assert.equal(await teacherRevoke.getByText('Sổ điểm bài giao',{exact:true}).count(),0);
+   assert.equal(await teacherRevoke.getByRole('button',{name:'Xuất sổ điểm (CSV)'}).count(),0);
    await t.unroute('**/api/qa/classroom',outage);
+   await teacherRevoke.getByRole('button',{name:'Xem sổ điểm'}).click();
+   await teacherRevoke.getByText('10/10 điểm',{exact:true}).waitFor();
    const gradesDownload=t.waitForEvent('download');pending=wait(t,'gradebook');
    await teacherRevoke.getByRole('button',{name:'Xuất sổ điểm (CSV)'}).click();r=await pending;assert.equal(r.status(),200,await r.text());
    const gradeRows=(await r.json()).rows;assert.equal(gradeRows.length,2);assert.deepEqual(new Set(gradeRows.map(row=>row.status)),new Set(['revoked','submitted']));
@@ -418,7 +434,7 @@ assert.equal(dbUrl.search,'');assert.equal(dbUrl.hash,'');
    for(const page of [t,s,o]){
     const dims=await page.evaluate(()=>[document.documentElement.scrollWidth,innerWidth]);assert.ok(dims[0]<=dims[1]+1,'Class page overflow '+dims);
    }
-   console.log('PASS',viewport,'stale source and roster refused before sealing; assignment acknowledgement lost, same ID and one sealed roster after reload; duplicate hidden receipt retains divergent answer downloads after reload, rotatable invitation/disable/reopen, stale teacher removal refused after learner rejoin, old attempt retained, teacher class enrollment/assignment, outsider denied, durable attempt/draft reload, frozen roster and key, score retained, hidden result policy, owner-only gradebook, cancellation, expired status, draft retention and individual extension, one makeup window and selective revocation preserving draft and sibling grade, verified CSV export');
+   console.log('PASS',viewport,'stale source and roster refused before sealing; assignment acknowledgement lost, same ID and one sealed roster after reload; duplicate hidden receipt retains divergent answer downloads after reload, rotatable invitation/disable/reopen, stale teacher removal refused after learner rejoin, old attempt retained, teacher class enrollment/assignment, outsider denied, durable attempt/draft reload, frozen roster and key, score retained, hidden result policy, owner-only gradebook, cancellation, expired status, draft retention and individual extension, one makeup window and selective revocation preserving draft and sibling grade, verified CSV export, hides stale review and gradebook after 503 with recovery');
    await Promise.all(contexts.map(c=>c.close()));
   }
  }finally{await browser.close();}
