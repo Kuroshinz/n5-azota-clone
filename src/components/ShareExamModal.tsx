@@ -14,7 +14,6 @@ import {
   Share2,
   Clock,
   HelpCircle,
-  Sparkles,
 } from 'lucide-react';
 
 export interface ShareExamModalProps {
@@ -97,15 +96,16 @@ export const ShareExamModal: React.FC<ShareExamModalProps> = ({
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
               <h2 className="text-lg font-bold text-gray-900">Chia sẻ đề thi</h2>
-              <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-bold text-emerald-800">
-                <Sparkles className="h-3 w-3" />
-                Đã xuất bản
+              <span className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-bold ${examIsPublic===false?'bg-amber-100 text-amber-900':'bg-emerald-100 text-emerald-800'}`}>
+                {examIsPublic===false?'Riêng tư':'Công khai'}
               </span>
             </div>
             <p className="text-xs text-gray-500 break-words line-clamp-1">{examTitle}</p>
           </div>
         </div>
 
+        {examIsPublic===false&&<p role="status" className="mb-4 rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">Đề đang riêng tư. Học sinh chưa thể vào thi bằng mã, link hoặc QR này. Bạn có thể chuẩn bị chia sẻ trước khi công khai đề.</p>}
+        {copying&&<p role="status" className="mb-3 text-xs text-slate-600">Đang xác nhận phiên bản đề để sao chép…</p>}
         {/* Exam Badges */}
         <div className="mb-5 flex flex-wrap items-center gap-3 rounded-xl bg-slate-50 p-3 text-xs text-slate-600 border border-slate-100">
           <div className="flex items-center gap-1">

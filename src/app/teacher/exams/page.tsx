@@ -347,6 +347,7 @@ function TeacherExamWorkspace({actorId}:{actorId:string}) {
           </div>
         )}
 
+        {checkingShare&&<p role="status" className="mb-3 text-sm text-slate-600">Đang xác nhận phiên bản đề để chia sẻ…</p>}
         {/* Exams Grid */}
         <div className="grid grid-cols-1 gap-6 md:grid-cols-2 2xl:grid-cols-3">
           {filteredExams.map(exam => {
@@ -475,6 +476,7 @@ function TeacherExamWorkspace({actorId}:{actorId:string}) {
                     </button>
                   </div>
 
+                  {!isPublic&&<p className="text-xs text-amber-800">Đề riêng tư; học sinh chưa thể vào thi qua mã, link hay QR.</p>}
                   <button type="button" disabled={checkingShare} onClick={() => copy(exam, 'invite')}
                     className="flex w-full items-center justify-center gap-2 rounded-xl bg-indigo-50 py-2.5 text-xs font-bold text-indigo-700 hover:bg-indigo-100">
                     <Copy className="h-4 w-4" />
