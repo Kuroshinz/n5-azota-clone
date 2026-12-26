@@ -1,7 +1,7 @@
 name: Zenox disposable localhost QA
 on:
   push:
-    branches: [qa/exam-auth-retry-fix-20261226]
+    branches: [qa/exam-exit-auth-fixtures-20261226]
 permissions:
   contents: read
 jobs:

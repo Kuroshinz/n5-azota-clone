@@ -10,7 +10,7 @@ const prisma=new PrismaClient();
 try{for(const viewport of [{width:1280,height:800},{width:390,height:844}]){
   const a=await browser.newContext({viewport,serviceWorkers:'block'}),b=await browser.newContext({viewport,serviceWorkers:'block'}),guest=await browser.newContext({viewport,serviceWorkers:'block'}),tag=String(viewport.width).padStart(5,'0');
   async function register(ctx,phone,fullName){const r=await ctx.request.post(base+'/api/auth/register',{data:{phone,fullName,password:'QA-AuthRetry-12345'}});assert.equal(r.status(),200,await r.text());return (await r.json()).user;}
-  const A=await register(a,'09813'+tag,'QA Retry Account');await register(b,'09814'+tag,'QA Retry Teacher');
+  const A=await register(a,'09733'+tag,'QA Retry Account');await register(b,'09734'+tag,'QA Retry Teacher');
   const id='qa-auth-retry-'+tag;
   const exam={id,title:id,durationMinutes:20,totalQuestions:1,isPublic:true,createdAt:new Date().toISOString(),questions:[{id:1,type:'multiple_choice',content:'QA Retry?',rawText:'QA',score:10,options:[{key:'A',content:'Retry A'},{key:'B',content:'Retry B'}],correctAnswer:'B'}]};
   const r=await b.request.post(base+'/api/exams',{data:{publish:true,exam}});assert.equal(r.status(),200,await r.text());

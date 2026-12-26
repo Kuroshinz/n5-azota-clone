@@ -8,3 +8,5 @@ Base: f4a44f7. Không thay đổi DB/schema, bí mật hoặc dữ liệu sản 
 - Gate: TypeScript, Vitest toàn bộ, build production và regression desktop/mobile localhost trên PostgreSQL giả lập; chờ CI trước khi tích hợp.
 
 Gate 51879461966: TypeScript/Vitest/build và PostgreSQL opt-in đạt; browser dừng ở locator thông báo lưu nháp (vùng status có thêm nút xuất). Chuyển sang locator theo role + nội dung; chạy lại đầy đủ. Không tích hợp khi browser chưa đạt.
+
+Gate 51880111720: 480 + 81 Vitest, build, cả hai kích thước browser ca mới đạt. Hồi quy admin actor dừng do số điện thoại giả của ca mới trùng fixture cũ (09811 + viewport tag); 409 đúng, nhưng bản ghi giả đã có từ test trước. Dành prefix 09731–09734 chưa được dùng cho cả hai ca mới. Chạy lại tất cả trên bản sạch.

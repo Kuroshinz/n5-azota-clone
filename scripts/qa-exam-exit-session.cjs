@@ -12,7 +12,7 @@ const prisma=new PrismaClient();
 try{for(const viewport of [{width:1280,height:800},{width:390,height:844}]){
   const a=await browser.newContext({viewport,serviceWorkers:'block'}),b=await browser.newContext({viewport,serviceWorkers:'block'}),tag=String(viewport.width).padStart(5,'0');
   async function register(ctx,phone,fullName){const r=await ctx.request.post(base+'/api/auth/register',{data:{phone,fullName,password:'QA-Exit-12345'}});assert.equal(r.status(),200,await r.text());return {user:(await r.json()).user,cookie:(await ctx.cookies(base)).find(c=>c.name==='azota_token')};}
-  const A=await register(a,'09811'+tag,'QA Exit A'),B=await register(b,'09812'+tag,'QA Exit B');
+  const A=await register(a,'09731'+tag,'QA Exit A'),B=await register(b,'09732'+tag,'QA Exit B');
   const paper='qa-exit-preserve-'+tag;
   const r=await b.request.post(base+'/api/exams',{data:{publish:true,exam:{id:paper,title:paper,durationMinutes:20,totalQuestions:1,isPublic:true,createdAt:new Date().toISOString(),questions:[{id:1,type:'multiple_choice',rawText:'QA',content:'QA Exit?',score:10,options:[{key:'A',content:'Exit A'},{key:'B',content:'Exit B'}],correctAnswer:'B'}]}}});assert.equal(r.status(),200,await r.text());
   const settings=await a.newPage(),p=await a.newPage();

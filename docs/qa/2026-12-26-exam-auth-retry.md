@@ -6,3 +6,5 @@
 - Gate toàn bộ: chờ nhánh QA; chỉ tích hợp nếu cả hai đợt qua.
 
 Gate 51879783024: TypeScript, 480 Vitest thường + 81 PostgreSQL, build đạt; cả desktop/mobile auth retry + PWA cache đạt. Dừng trước hồi quy còn lại vì locator thông báo bản nháp ở đợt trước. Chạy lại gate đầy đủ với locator đã sửa; chưa deploy.
+
+Tiếp tục trên qa/exam-exit-auth-fixtures-20261226: tách namespace fixture mới khỏi admin actor; chưa được tích hợp. Gate cần đạt toàn bộ trước khi cập nhật main. Classroom sync đã chuẩn bị local, hoãn push đến khi core xanh.
