@@ -1,2 +1,4 @@
 # P0 — isolate large pasted source in edit import
 For direct source >=64 Ki UTF-16 chars, debounce and parse in the question worker. No stale preview can be applied: invalidate immediately, gate append/replace for pending, cancelled or failed source, preserve exact raw text, allow retry or editing. Existing file import remains transactional and small pasted source remains immediate. Real desktop/mobile tests hold/cancel worker, use smaller text, fail and retry large source, then append only current successful questions without saving the examination.
+
+Run 52026539218 hit a test-selector timeout while the source was pending: the existing apply button intentionally changes its label to "Nạp vào đề" when zero questions are available. Updated locator covers both zero and nonzero labels; still asserts disabled explicitly. Full combined QA required.
