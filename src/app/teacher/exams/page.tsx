@@ -3,6 +3,7 @@ import {SessionRetryNotice} from '@/components/SessionRetryNotice';
 import { confirmCurrentShare } from '@/utils/currentExamShare';
 import { examInvite } from '@/utils/examInvite';
 import { examCode, examSharePath } from '@/utils/examCode';
+import { cloneIntentKey,readCloneIntent,type CloneIntent } from '@/utils/cloneIntent';
 
 import React, { useState, useEffect, useMemo } from 'react';
 import Link from 'next/link';
@@ -74,41 +75,82 @@ function TeacherExamWorkspace({actorId}:{actorId:string}) {
   const [cloningId, setCloningId] = useState<string | null>(null);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
-  const handleDuplicateExam = async (examToClone: Exam) => {
-    if (cloningId) return;
-    if(!examToClone.editRevision){alert('Chưa xác nhận phiên bản đề. Hãy tải lại danh sách.');return;}
-    setCloningId(examToClone.id);
-    try {
-      const res = await fetch(`/api/exams/${examToClone.id}`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', ...actorHeaders,'x-exam-edit-revision':examToClone.editRevision },
-        body: JSON.stringify({ action: 'clone' }),
+  const cloneBusy=React.useRef(false);
+  const [pendingClone,setPendingClone]=useState<CloneIntent|null>(null);
+  const [cloneStorageBlocked,setCloneStorageBlocked]=useState(false);
+  const [cloneError,setCloneError]=useState('');
+  const intentKey=cloneIntentKey(actorId);
+  useEffect(()=>{
+    try{
+      const raw=sessionStorage.getItem(intentKey);
+      if(raw!==null){
+        const intent=readCloneIntent(raw,actorId);
+        if(!intent)throw new Error();
+        setPendingClone(intent);
+      }
+    }catch{setCloneStorageBlocked(true);}
+  },[intentKey,actorId]);
+
+  const submitCloneIntent=async(intent:CloneIntent)=>{
+    if(cloneBusy.current)return;
+    cloneBusy.current=true;
+    setCloningId(intent.sourceId);setCloneError('');
+    const raw=JSON.stringify(intent);
+    const clearIntent=()=>{
+      if(sessionStorage.getItem(intentKey)!==raw)throw new Error();
+      sessionStorage.removeItem(intentKey);setPendingClone(null);
+    };
+    try{
+      if(sessionStorage.getItem(intentKey)!==raw){setCloneStorageBlocked(true);return;}
+      const res=await fetch('/api/exams/'+encodeURIComponent(intent.sourceId),{
+        method:'POST',headers:{'Content-Type':'application/json',...actorHeaders,'x-exam-edit-revision':intent.revision},
+        body:JSON.stringify({action:'clone',requestId:intent.requestId}),
       });
-      const data = await res.json();
-      if (res.ok && data.success && data.exam) {
-        setToastMessage(`Đã tạo bản sao riêng tư: "${data.exam.title}". Hãy đặt lịch và công khai khi sẵn sàng.`);
+      const data=await res.json();
+      if(res.ok&&data.success&&typeof data.exam?.id==='string'&&typeof data.exam.title==='string'){
+        clearIntent();
+        setToastMessage(data.alreadyCloned?'Đã xác nhận bản sao: "'+data.exam.title+'".':'Đã tạo bản sao riêng tư: "'+data.exam.title+'". Hãy đặt lịch và công khai khi sẵn sàng.');
         setPeriod('all');setStatusFilter('all');setSearchQuery(data.exam.title);
-        // A confirmed copy must remain visible even if the list refresh fails.
         setExams(list=>[data.exam,...list.filter(e=>e.id!==data.exam.id)]);
-        setTimeout(() => setToastMessage(null), 7000);
+        setTimeout(()=>setToastMessage(null),7000);
         try{
           const request=++listRequest.current;
-          const freshRes = await fetch('/api/exams',{cache:'no-store',headers:actorHeaders});
-          const freshData = await freshRes.json();
+          const freshRes=await fetch('/api/exams',{cache:'no-store',headers:actorHeaders});
+          const freshData=await freshRes.json();
           if(request!==listRequest.current)return;
-          if (freshRes.ok && freshData.success && Array.isArray(freshData.exams)) setExams(freshData.exams);
+          if(freshRes.ok&&freshData.success&&Array.isArray(freshData.exams))setExams(freshData.exams);
           else if(freshRes.status===401||freshData.code==='EXAM_EDITOR_IDENTITY_CHANGED'){
             setExams([]);setFailed(true);setToastMessage(null);
           }
         }catch{}
-      } else {
-        alert(data.error || 'Không thể nhân bản đề thi');
+      }else if(res.status>=400&&res.status<500&&res.status!==408&&res.status!==429){
+        clearIntent();
+        setCloneError((data.error||'Không thể xác nhận bản sao.')+' Kiểm tra danh sách trước khi tạo bản sao khác.');
+      }else{
+        setCloneError('Chưa xác nhận được bản sao. Thử xác nhận lại cùng yêu cầu.');
       }
-    } catch (err: any) {
-      alert('Chưa xác nhận được bản sao. Hãy tải lại danh sách đề trước khi thử lại.');
-    } finally {
-      setCloningId(null);
-    }
+    }catch{
+      setCloneError('Chưa xác nhận được bản sao. Thử xác nhận lại cùng yêu cầu.');
+    }finally{cloneBusy.current=false;setCloningId(null);}
+  };
+
+  const handleDuplicateExam=async(exam:Exam)=>{
+    if(cloneBusy.current||pendingClone||cloneStorageBlocked)return;
+    if(!exam.editRevision){setCloneError('Chưa xác nhận phiên bản đề. Hãy tải lại danh sách.');return;}
+    try{
+      const raw=sessionStorage.getItem(intentKey);
+      if(raw!==null){
+        const existing=readCloneIntent(raw,actorId);
+        if(!existing)throw new Error();
+        setPendingClone(existing);return;
+      }
+      const intent={actorId,sourceId:exam.id,revision:exam.editRevision,requestId:crypto.randomUUID()};
+      const serialized=JSON.stringify(intent);
+      if(!readCloneIntent(serialized,actorId))throw new Error();
+      sessionStorage.setItem(intentKey,serialized);
+      setPendingClone(intent);
+      await submitCloneIntent(intent);
+    }catch{setCloneStorageBlocked(true);}
   };
 
   // Sync with Server Database
@@ -280,6 +322,13 @@ function TeacherExamWorkspace({actorId}:{actorId:string}) {
         </div>
 
         {toastMessage && <p role="status" className="rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-sm font-medium text-emerald-900">{toastMessage}</p>}
+        {cloneError && <p role="alert" className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-950">{cloneError}</p>}
+        {cloneStorageBlocked ? <p role="alert" className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-950">Không thể xác nhận yêu cầu nhân bản đã lưu. Kiểm tra danh sách và tải lại trang trước khi nhân bản.</p> :
+          pendingClone && <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-950 space-y-2">
+            <p>{cloningId?'Đang xác nhận bản sao…':'Chưa xác nhận được bản sao. Yêu cầu cũ được giữ để tránh tạo trùng.'}</p>
+            <button type="button" disabled={cloningId!==null} onClick={()=>void submitCloneIntent(pendingClone)} className="rounded-lg bg-indigo-600 px-3 py-2 font-semibold text-white disabled:opacity-50">Thử xác nhận bản sao</button>
+          </div>}
+
         <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
           {(Object.keys(periods) as Period[]).map(key => (
             <button key={key} aria-pressed={key === period} onClick={() => setPeriod(key)}
@@ -467,7 +516,7 @@ function TeacherExamWorkspace({actorId}:{actorId:string}) {
                     <button
                       type="button"
                       onClick={() => handleDuplicateExam(exam)}
-                      disabled={cloningId === exam.id}
+                      disabled={cloningId!==null||pendingClone!==null||cloneStorageBlocked}
                       className="min-w-0 flex-1 flex items-center justify-center gap-1.5 rounded-xl border border-purple-200 bg-purple-50/80 py-1.5 text-xs font-semibold text-purple-800 hover:bg-purple-100 transition shadow-2xs cursor-pointer disabled:opacity-50"
                       title="Tạo bản sao riêng tư, không kế thừa lịch thi cũ"
                     >

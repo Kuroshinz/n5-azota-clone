@@ -1,0 +1,5 @@
+# P0 creation receipt after network interruption
+
+Teacher create previously held only a volatile UUID and a lost acknowledgement could leave the teacher uncertain whether the paper existed. This batch records minimal metadata (actor, UUID, creation timestamp; never question answers, source text, settings or PIN) before POST. A same-tab reload offers read-only confirmation against the expected current account, exact owned paper ID, createdAt and edit revision. Confirmed existing paper is linked, not overwritten or incorrectly described as the current draft. A missing paper can be retried with the same ID: existing server create-only guard prevents overwriting even if the first request commits late.
+
+Limitations: not a full editor draft recovery, tab close/storage clearing loses receipt, no tombstone after deletion. Unavailable/corrupt local storage blocks a new publication rather than risk losing its ID. No production schema/config/secrets changes. Test typecheck, full regular and disposable PG Vitest, prod build, localhost desktop/mobile lost response/read-only recovery and existing regression. Keep QA only unless exact gate succeeds.

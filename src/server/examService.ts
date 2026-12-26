@@ -55,9 +55,10 @@ export class ExamService {
     return parsed;
   }
 
-  public async saveExam(exam: Exam, { durable = false, source = '', sourceRevision, expected, createOnly = false, authority }: {
-    durable?: boolean; source?: string; sourceRevision?: string; expected?: Exam; createOnly?: boolean; authority?:ExamMutationAuthority;
+  public async saveExam(exam: Exam, { durable = false, source = '', sourceRevision, expected, createOnly = false, authority, recoverExistingClone = false }: {
+    durable?: boolean; source?: string; sourceRevision?: string; expected?: Exam; createOnly?: boolean; authority?:ExamMutationAuthority; recoverExistingClone?:boolean;
   } = {}): Promise<Exam> {
+    if(recoverExistingClone&&(!source||!sourceRevision||!createOnly||!authority||exam.authorId!==authority.actorId))throw new ExamEditConflict();
     if (!exam.settings) exam.settings = { ...DEFAULT_EXAM_SETTINGS };
     if (durable && !isDatabaseConfigured && process.env.NODE_ENV === 'production') {
       throw new Error('PostgreSQL is required to publish an exam');
@@ -79,6 +80,10 @@ export class ExamService {
       const privateSettings=await protect(exam.id,exam.settings,source,false);
       if(source)checkSource(getLocalExam(source)?.editRevision);
       const current = getLocalExam(exam.id) ?? null;
+      if(recoverExistingClone&&current){
+        if(current.authorId!==exam.authorId)throw new ExamEditConflict();
+        return current;
+      }
       checkExisting(current);
       if (current && examVersion(current) !== examVersion(exam) && getLocalSubmissions(exam.id).length) {
         throw new ExamEditConflict(examEditBlocked);
@@ -102,7 +107,7 @@ export class ExamService {
       questionsJson: JSON.stringify(exam.questions || []),
       isPublic: exam.isPublic !== undefined ? exam.isPublic : true,
     };
-    const {saved,privateSettings}=await prisma.$transaction(async tx => {
+    const result=await prisma.$transaction(async tx => {
       // Serialize all question writes with grading and deletion. A separate
       // count after taking the row lock sees committed concurrent submissions.
       let sourceAuthorId:string|null|undefined,sourceSettings:string|null|undefined;
@@ -118,6 +123,14 @@ export class ExamService {
         ...(source?[sourceAuthorId]:[]),row?row.authorId:safeAuthorId,safeAuthorId
       ]);
       const current = row ? {id:row.id,questions:JSON.parse(row.questionsJson),authorId:row.authorId,editRevision:rowEditRevision(row)} : null;
+      // Same source lock, current authorization and exact destination owner
+      // are required before returning an earlier clone. Never overwrite it.
+      if(recoverExistingClone&&row){
+        if(row.authorId!==safeAuthorId)throw new ExamEditConflict();
+        const existing=await this.getExam(row.id,tx);
+        if(!existing)throw new ExamEditConflict();
+        return {kind:'existing' as const,existing};
+      }
       checkExisting(current);
       if (current && examVersion(current) !== examVersion(exam) && await tx.submission.count({where:{examId:exam.id}})) {
         throw new ExamEditConflict(examEditBlocked);
@@ -125,11 +138,13 @@ export class ExamService {
       const privateSettings=await protectStored(exam.settings!,source?sourceSettings:row?.settingsJson);
       const write={...data,settingsJson:JSON.stringify(privateSettings)};
       if(row){
-        return {saved:await tx.exam.update({where:{id:exam.id},data:{...write,authorId:safeAuthorId??undefined}}),privateSettings};
+        return {kind:'saved' as const,saved:await tx.exam.update({where:{id:exam.id},data:{...write,authorId:safeAuthorId??undefined}}),privateSettings};
       }
       // An insert racing on a new ID must not silently overwrite its winner.
-      return {saved:await tx.exam.create({data:{id:exam.id,...write,authorId:safeAuthorId,createdAt:exam.createdAt?new Date(exam.createdAt):new Date()}}),privateSettings};
+      return {kind:'saved' as const,saved:await tx.exam.create({data:{id:exam.id,...write,authorId:safeAuthorId,createdAt:exam.createdAt?new Date(exam.createdAt):new Date()}}),privateSettings};
     },{isolationLevel:Prisma.TransactionIsolationLevel.ReadCommitted});
+    if(result.kind==='existing')return result.existing;
+    const {saved,privateSettings}=result;
     exam.settings=visibleSettings(privateSettings) as ExamSettings;
     exam.editRevision=rowEditRevision(saved);
     saveLocalExam(exam);
