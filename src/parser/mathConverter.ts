@@ -100,10 +100,42 @@ function isChemicalFormula(formula: string): boolean {
   return elementCount >= 2 || SINGLE_ELEMENT_MOLECULES.test(normalized);
 }
 
-/** Returns true when the position sits inside a LaTeX command argument, e.g. \mathrm{... or \frac{... */
-function isInsideLatexCommand(text: string, index: number): boolean {
-  const before = text.slice(0, index);
-  return /\\[A-Za-z]+\*?\s*(?:\[[^\]]*\])?\s*\{[^{}]*$/.test(before);
+/** Walk the original source once across ascending regex match offsets.
+ * Re-scanning every prefix for dollars and a trailing LaTeX command made
+ * long imports with many ordinary chemistry tokens quadratic.
+ */
+function formulaContext(text: string) {
+  const openings = new Set<number>();
+  const command=/\\[A-Za-z]+\*?\s*/y, whitespace=/\s*/y;
+  let slash=-1,lastBracketClose=-1,afterBracket=-1;
+  while((slash=text.indexOf('\\',slash+1))!==-1){
+    command.lastIndex=slash;
+    if(!command.test(text))continue;
+    let end=command.lastIndex;
+    if(text[end]==='['){
+      // Several nested/overlapping command candidates may share the same
+      // optional argument terminator. Cache it so malformed text is bounded.
+      if(end>=lastBracketClose){
+        const close=text.indexOf(']',end+1);
+        lastBracketClose=close===-1?Infinity:close;
+        whitespace.lastIndex=close+1;
+        afterBracket=close===-1?-1:(whitespace.test(text),whitespace.lastIndex);
+      }
+      if(afterBracket<0)continue;
+      end=afterBracket;
+    }
+    if(text[end]==='{')openings.add(end);
+  }
+  let cursor=0,oddDollar=false,insideCommand=false;
+  return (offset:number)=>{
+    for (;cursor<offset;cursor++) {
+      const char=text[cursor];
+      if(char==='$')oddDollar=!oddDollar;
+      if(char==='{')insideCommand=openings.has(cursor);
+      else if(char==='}')insideCommand=false;
+    }
+    return {oddDollar,insideCommand};
+  };
 }
 
 /**
@@ -111,13 +143,11 @@ function isInsideLatexCommand(text: string, index: number): boolean {
  * e.g. "CO_{2}" -> "$\mathrm{CO_2}$", "H_{2}SO_{4}" -> "$\mathrm{H_2SO_4}$"
  */
 function convertChemistryOutsideMath(text: string): string {
-  return text.replace(CHEMICAL_FORMULA_TOKEN, (match, _group, offset: number, source: string) => {
-    const before = source.slice(0, offset);
-    const dollarCount = (before.match(/\$/g) || []).length;
-    // Inside $...$ or $$...$$ -> left to sanitizeLatexFormula
-    if (dollarCount % 2 === 1) return match;
-    // Already part of another LaTeX command argument
-    if (isInsideLatexCommand(source, offset)) return match;
+  const context=formulaContext(text);
+  return text.replace(CHEMICAL_FORMULA_TOKEN, (match, _group, offset: number) => {
+    const {oddDollar,insideCommand}=context(offset);
+    // Preserve the existing dollar parity and command-argument semantics.
+    if (oddDollar||insideCommand) return match;
     if (!isChemicalFormula(match)) return match;
     return `$${formatChemicalFormula(stripSubscriptMarkup(match))}$`;
   });
@@ -144,8 +174,9 @@ export function sanitizeLatexFormula(formula: string): string {
   f = f.replace(/\\text\{([A-Za-z0-9_\^\(\)]*[_^][A-Za-z0-9_\^\(\)]*)\}/g, '\\mathrm{$1}');
 
   // Bare chemical formulas inside math mode (e.g. $CO_{2}$, $H_2SO_4$) -> \mathrm{...}
-  f = f.replace(CHEMICAL_FORMULA_TOKEN, (match, _group, offset: number, source: string) => {
-    if (isInsideLatexCommand(source, offset)) return match;
+  const context=formulaContext(f);
+  f = f.replace(CHEMICAL_FORMULA_TOKEN, (match, _group, offset: number) => {
+    if (context(offset).insideCommand) return match;
     if (!isChemicalFormula(match)) return match;
     return formatChemicalFormula(stripSubscriptMarkup(match));
   });

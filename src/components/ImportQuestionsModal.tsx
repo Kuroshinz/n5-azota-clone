@@ -5,8 +5,8 @@ import {createImportSession} from '@/utils/importSession';
 import {reviewExamQuestions} from '@/utils/examReview';
 import { Question } from '../types/exam';
 import { parseExamText, normalizeExamQuestions } from '../parser/examParser';
-import { checkDocumentInput, checkDocumentText } from '../parser/documentLimits';
-import { extractTextAndImagesFromDocx } from '../parser/wordExtractor';
+import { checkDocumentInput, checkDocumentText, checkSourceEdit } from '../parser/documentLimits';
+import { extractDocxInBrowser } from '../parser/docxWorkerClient';
 import { extractTextFromPdf } from '../parser/pdfExtractor';
 import {
   X,
@@ -70,7 +70,7 @@ export function ImportQuestionsModal({
         progress('Đang đọc tài liệu...');
         const buffer=await file.arrayBuffer();
         if(!operation.isCurrent())return;
-        const result=ext==='docx'?await extractTextAndImagesFromDocx(buffer,operation.signal):await extractTextFromPdf(buffer,progress,operation.signal);
+        const result=ext==='docx'?await extractDocxInBrowser(buffer,operation.signal):await extractTextFromPdf(buffer,progress,operation.signal);
         text=result.rawText;
       }else{
         progress('Đang đọc tệp văn bản...');
@@ -92,6 +92,8 @@ export function ImportQuestionsModal({
 
   const handleTextChange = (text: string) => {
     cancelRead();
+    try{checkSourceEdit(rawText.length,text.length);}
+    catch(error){setErrorMessage((error instanceof Error?error.message:'Nội dung quá lớn.')+' Nội dung trước đó vẫn được giữ.');return;}
     setRawText(text);
     setErrorMessage(null);
     setFileInfo(null);

@@ -8,8 +8,8 @@ import React, { useState, useMemo, useRef, useEffect, useLayoutEffect } from 're
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { parseExamText } from '../../../parser/examParser';
-import { checkDocumentInput, checkDocumentText, DocumentBoundaryError } from '../../../parser/documentLimits';
-import { extractTextAndImagesFromDocx } from '../../../parser/wordExtractor';
+import { checkDocumentInput, checkDocumentText, checkSourceEdit, DocumentBoundaryError } from '../../../parser/documentLimits';
+import { extractDocxInBrowser } from '../../../parser/docxWorkerClient';
 import { cleanPdfExamText, normalizePdfInlineChoices, extractTextFromPdf } from '../../../parser/pdfExtractor';
 import { ExamQuestionReview } from '../../../components/ExamQuestionReview';
 import { startQuestionHistory, recordQuestionEdit, undoQuestionEdit, redoQuestionEdit, type QuestionHistory } from '../../../utils/questionHistory';
@@ -267,7 +267,7 @@ export default function CreateExamPage() {
             if(!result.rawText?.trim())throw new Error('PDF không có lớp chữ. Hãy dùng bản Word hoặc PDF có thể chọn chữ.');
             local={text:result.rawText,info:{fileName:file.name,fileType:ext,fileSize:`${(file.size/(1024*1024)).toFixed(1)} MB`,pageCount:result.pageCount,detectedQuestions:result.questionCount}};
           }else{
-            const result=await extractTextAndImagesFromDocx(buffer,operation.signal);
+            const result=await extractDocxInBrowser(buffer,operation.signal);
             if(!result.rawText?.trim())throw new Error('Không tìm thấy nội dung trong file Word.');
             local={text:result.rawText,info:{fileName:file.name,fileType:ext,fileSize:sizeKb,imageCount:result.imageCount}};
           }
@@ -891,7 +891,10 @@ export default function CreateExamPage() {
                   <textarea
                     aria-label="Văn bản nguồn của đề thi"
                     value={rawText}
-                    onChange={e => setRawText(e.target.value)}
+                    onChange={e => {
+                      try{checkSourceEdit(rawText.length,e.target.value.length);setRawText(e.target.value);}
+                      catch(error){alert(error instanceof Error?error.message:'Nội dung quá lớn.');}
+                    }}
                     placeholder="Dán hoặc chỉnh sửa nội dung đề thi tại đây..."
                     className="h-[460px] w-full resize-none rounded-xl border border-gray-200 p-3.5 font-mono text-xs leading-relaxed text-gray-800 focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500 bg-white"
                   />
