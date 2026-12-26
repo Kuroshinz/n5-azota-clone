@@ -1,7 +1,7 @@
 name: Zenox classroom disposable localhost QA
 on:
   push:
-    branches: [qa/classroom-sync-import-safety-20261226]
+    branches: [qa/classroom-document-bounds-20261227]
 permissions:
   contents: read
 jobs:

@@ -1,3 +1,4 @@
+import {splitMarkdownImages} from './markdownImages';
 import { Question } from '../types/exam';
 
 /**
@@ -157,6 +158,11 @@ export function sanitizeLatexFormula(formula: string): string {
  */
 export function normalizeMathFormulas(rawText: string): string {
   if (!rawText) return '';
+  return splitMarkdownImages(rawText).map(part=>part.kind==='image'?part.value:normalizeMathText(part.value)).join('');
+}
+
+function normalizeMathText(rawText: string): string {
+  if (!rawText) return '';
 
   let text = rawText;
 
@@ -289,6 +295,10 @@ export function normalizeMathFormulas(rawText: string): string {
  * (e.g. invalid KaTeX \text{..._...}, unwrapped \text{, raw unicode subscripts, etc.)
  */
 export function hasFormulaOrCharacterIssue(text: string): boolean {
+  return !!text && splitMarkdownImages(text).some(part=>part.kind==='text'&&hasTextFormulaIssue(part.value));
+}
+
+function hasTextFormulaIssue(text: string): boolean {
   if (!text) return false;
   // Has corrupt artifacts \u2B0D (⬍), \u2195 (↕), \u21C5 (⇅), \u21D5 (⇕), zero-width
   if (/[\u2B0D\u2195\u21C5\u21D5\u200B-\u200D\uFEFF]/.test(text)) return true;

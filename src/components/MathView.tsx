@@ -4,6 +4,7 @@ import React from 'react';
 import katex from 'katex';
 import { convertWmfToSvg } from '../parser/wmfConverter';
 import { sanitizeLatexFormula, normalizeMathFormulas } from '../parser/mathConverter';
+import { splitMarkdownImages } from '../parser/markdownImages';
 
 interface MathViewProps {
   content: string;
@@ -95,16 +96,14 @@ const MathViewContent: React.FC<{ content: string }> = ({ content }) => {
   }, [content]);
 
   // Split by markdown images: ![alt](src)
-  const imageRegex = /(!\[.*?\]\(.*?\))/g;
-  const imageParts = processedContent.split(imageRegex);
+  const imageParts = splitMarkdownImages(processedContent);
 
   return (
     <>
       {imageParts.map((imgPart, imgIndex) => {
-        const imgMatch = imgPart.match(/^!\[(.*?)\]\((.*?)\)$/);
-        if (imgMatch) {
-          const alt = imgMatch[1] || 'Hình vẽ';
-          let src = imgMatch[2];
+        if (imgPart.kind==='image') {
+          const alt = imgPart.alt || 'Hình vẽ';
+          let src = imgPart.src;
 
           // Auto-convert legacy WMF/EMF images to native browser SVG on the fly
           if (
@@ -140,7 +139,7 @@ const MathViewContent: React.FC<{ content: string }> = ({ content }) => {
 
         // Split by $$...$$ (display) and $...$ (inline)
         const regex = /(\$\$[\s\S]*?\$\$|\$[^\$\n]+?\$)/g;
-        const parts = imgPart.split(regex);
+        const parts = imgPart.value.split(regex);
 
         return (
           <React.Fragment key={imgIndex}>

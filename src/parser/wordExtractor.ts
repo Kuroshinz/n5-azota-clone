@@ -1,5 +1,7 @@
 import * as mammoth from 'mammoth';
 import JSZip from 'jszip';
+import { validateDocxArchive, DOCX_LIMITS } from './docxLimits';
+import { checkDocumentText, DocumentBoundaryError, documentTooLarge } from './documentLimits';
 import { preprocessWordXmlOmml } from './ommlConverter';
 import { convertWmfToSvg } from './wmfConverter';
 import { normalizeMathFormulas } from './mathConverter';
@@ -78,6 +80,7 @@ export function convertHtmlTablesToMarkdown(html: string): string {
     const maxCols = Math.max(...rows.map((r) => r.length));
     if (maxCols === 0) return '';
 
+    if (rows.length * maxCols > 100000) documentTooLarge('Bảng Word sau chuyển đổi quá lớn.');
     const paddedRows = rows.map((r) => {
       const row = [...r];
       while (row.length < maxCols) row.push('');
@@ -106,6 +109,7 @@ export function convertHtmlTablesToMarkdown(html: string): string {
 export function convertDocxHtmlToExamText(html: string): { text: string; imageCount: number } {
   let imageCount = 0;
   const imagePlaceholders: string[] = [];
+  if (/__IMG_(?:BLOCK|INLINE)_\d+__/.test(html)) throw new DocumentBoundaryError(422, 'Tài liệu chứa ký hiệu nội bộ không thể chuyển đổi an toàn.');
 
   // 1. Convert Word subscripts and superscripts into math exponents
   let converted = html
@@ -141,14 +145,7 @@ export function convertDocxHtmlToExamText(html: string): { text: string; imageCo
   // 6. Strip remaining HTML tags safely without affecting image URLs
   let plainText = converted.replace(/<[^>]+>/g, '');
 
-  // 7. Restore image placeholders
-  imagePlaceholders.forEach((imgMarkdown, idx) => {
-    plainText = plainText
-      .replace(new RegExp(`__IMG_BLOCK_${idx}__`, 'g'), imgMarkdown)
-      .replace(new RegExp(`__IMG_INLINE_${idx}__`, 'g'), imgMarkdown);
-  });
-
-  // 8. Decode common HTML entities
+  // 7. Decode common HTML entities
   plainText = plainText
     .replace(/&nbsp;/g, ' ')
     .replace(/&amp;/g, '&')
@@ -157,11 +154,21 @@ export function convertDocxHtmlToExamText(html: string): { text: string; imageCo
     .replace(/&quot;/g, '"')
     .replace(/&#39;/g, "'");
 
-  // 9. Normalize inline choices split by tabs or spaces
+  // 8. Normalize inline choices split by tabs or spaces
   plainText = normalizeInlineChoices(plainText);
 
-  // 10. Run universal math and science formula normalizer
+  // 9. Run universal math and science formula normalizer
   plainText = normalizeMathFormulas(plainText);
+
+  // 10. Restore image placeholders
+  const restored = new Set<number>();
+  plainText = plainText.replace(/__IMG_(?:BLOCK|INLINE)_(\d+)__/g, (token, index) => {
+    const idx = Number(index);
+    if (idx >= imagePlaceholders.length || restored.has(idx)) return token;
+    restored.add(idx);
+    return imagePlaceholders[idx];
+  });
+  checkDocumentText(plainText.length);
 
   return {
     text: plainText,
@@ -174,16 +181,18 @@ export function convertDocxHtmlToExamText(html: string): { text: string; imageCo
  * so that Mammoth produces clean mathematical formulas ($...$).
  */
 async function preprocessDocxMath(
-  buffer: ArrayBuffer | Buffer | Uint8Array
+  buffer: ArrayBuffer | Buffer | Uint8Array, zip: JSZip, signal?: AbortSignal
 ): Promise<ArrayBuffer | Buffer | Uint8Array> {
   try {
-    const zip = await JSZip.loadAsync(buffer);
+    signal?.throwIfAborted();
     const docXmlFile = zip.file('word/document.xml');
 
     if (docXmlFile) {
       const docXmlContent = await docXmlFile.async('string');
+      signal?.throwIfAborted();
       if (docXmlContent.includes('oMath')) {
         const modifiedXml = preprocessWordXmlOmml(docXmlContent);
+        if (new TextEncoder().encode(modifiedXml).byteLength > DOCX_LIMITS.xml) documentTooLarge('Công thức Word sau chuyển đổi quá lớn.');
         zip.file('word/document.xml', modifiedXml);
 
         // Re-generate updated docx
@@ -195,7 +204,9 @@ async function preprocessDocxMath(
       }
     }
   } catch (err) {
-    console.warn('OMML preprocessing skipped due to error:', err);
+    signal?.throwIfAborted();
+    if (err instanceof DocumentBoundaryError) throw err;
+    console.warn('OMML preprocessing skipped.');
   }
 
   return buffer;
@@ -207,13 +218,15 @@ async function preprocessDocxMath(
  * Works seamlessly across both Node.js and Browser environments.
  */
 export async function extractTextAndImagesFromDocx(
-  buffer: ArrayBuffer | Buffer | Uint8Array
+  buffer: ArrayBuffer | Buffer | Uint8Array, signal?: AbortSignal
 ): Promise<ExtractedDocxResult> {
   let imageCount = 0;
 
   try {
     // Step 1: Preprocess OMML equations to LaTeX text
-    const processed = await preprocessDocxMath(buffer);
+    const zip = await validateDocxArchive(buffer, DOCX_LIMITS, signal);
+    const processed = await preprocessDocxMath(buffer, zip, signal);
+    signal?.throwIfAborted();
 
     // Step 2: Extract reliable ArrayBuffer and Node Buffer representations
     let arrayBufferData: ArrayBuffer;
@@ -240,8 +253,24 @@ export async function extractTextAndImagesFromDocx(
     }
 
     // Step 3: Configure Mammoth image conversion with WMF/EMF -> SVG support
+    let imageChars = 0;
+    let imageLimit: DocumentBoundaryError | null = null;
+    const accountImage = (src: string) => {
+      imageChars += src.length;
+      if (imageChars > 6 * 1024 * 1024) {
+        imageLimit = new DocumentBoundaryError(413, 'Hình ảnh Word sau chuyển đổi quá lớn. Hãy chia tài liệu hoặc giảm kích thước ảnh.');
+        throw imageLimit;
+      }
+      return {src};
+    };
     const imageHandler = async (element: any) => {
+      signal?.throwIfAborted();
+      if (imageLimit) throw imageLimit;
       imageCount++;
+      if (imageCount > 256) {
+        imageLimit = new DocumentBoundaryError(413, 'Tệp Word có quá nhiều hình ảnh (tối đa 256). Hãy chia tài liệu.');
+        throw imageLimit;
+      }
       const contentType = (element.contentType || '').toLowerCase();
 
       // Check if the image is a Windows Metafile (MathType equation or vector diagram)
@@ -253,12 +282,13 @@ export async function extractTextAndImagesFromDocx(
       if (isWmf) {
         try {
           const bufferData = await element.read();
+          signal?.throwIfAborted();
           const wmfResult = convertWmfToSvg(bufferData);
-          return {
-            src: wmfResult.dataUrl,
-          };
+          return accountImage(wmfResult.dataUrl);
         } catch (wmfErr) {
-          console.warn('WMF to SVG conversion failed, falling back to base64 data URL', wmfErr);
+          signal?.throwIfAborted();
+          if (wmfErr instanceof DocumentBoundaryError) throw wmfErr;
+          console.warn('WMF conversion failed; using embedded image data.');
         }
       }
 
@@ -280,10 +310,9 @@ export async function extractTextAndImagesFromDocx(
         }
       }
 
+      signal?.throwIfAborted();
       const mimeType = contentType || 'image/png';
-      return {
-        src: `data:${mimeType};base64,${base64}`,
-      };
+      return accountImage(`data:${mimeType};base64,${base64}`);
     };
 
     const mammothImages = mammoth.images as any;
@@ -309,14 +338,20 @@ export async function extractTextAndImagesFromDocx(
     };
 
     const result = await mammoth.convertToHtml(inputData, mammothOptions);
+    signal?.throwIfAborted();
+    if (imageLimit) throw imageLimit; // Mammoth may report image failures as warnings.
+    checkDocumentText(result.value.length);
     const converted = convertDocxHtmlToExamText(result.value);
+    checkDocumentText(converted.text.length);
 
     return {
       rawText: converted.text,
       imageCount: Math.max(imageCount, converted.imageCount),
     };
   } catch (error: any) {
-    console.error('Word extraction error:', error);
+    signal?.throwIfAborted();
+    if (error instanceof DocumentBoundaryError) throw error;
+    console.error('Word extraction failed.');
     throw new Error(`Không thể giải nén file Word (.docx): ${error?.message || 'Lỗi không xác định'}`);
   }
 }

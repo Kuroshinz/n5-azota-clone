@@ -8,6 +8,7 @@ import React, { useState, useMemo, useRef, useEffect, useLayoutEffect } from 're
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { parseExamText } from '../../../parser/examParser';
+import { checkDocumentInput, checkDocumentText, DocumentBoundaryError } from '../../../parser/documentLimits';
 import { extractTextAndImagesFromDocx } from '../../../parser/wordExtractor';
 import { cleanPdfExamText, normalizePdfInlineChoices, extractTextFromPdf } from '../../../parser/pdfExtractor';
 import { ExamQuestionReview } from '../../../components/ExamQuestionReview';
@@ -250,6 +251,7 @@ export default function CreateExamPage() {
     setIsExtracting(true);
     setInputMode('upload');
     try{
+      checkDocumentInput(file.size);
       let text:string;
       let info:NonNullable<typeof extractedInfo>;
       const sizeKb=`${(file.size/1024).toFixed(1)} KB`;
@@ -261,15 +263,16 @@ export default function CreateExamPage() {
           const buffer=await file.arrayBuffer();
           if(!operation.isCurrent())return;
           if(ext==='pdf'){
-            const result=await extractTextFromPdf(buffer,progress);
+            const result=await extractTextFromPdf(buffer,progress,operation.signal);
             if(!result.rawText?.trim())throw new Error('PDF không có lớp chữ. Hãy dùng bản Word hoặc PDF có thể chọn chữ.');
             local={text:result.rawText,info:{fileName:file.name,fileType:ext,fileSize:`${(file.size/(1024*1024)).toFixed(1)} MB`,pageCount:result.pageCount,detectedQuestions:result.questionCount}};
           }else{
-            const result=await extractTextAndImagesFromDocx(buffer);
+            const result=await extractTextAndImagesFromDocx(buffer,operation.signal);
             if(!result.rawText?.trim())throw new Error('Không tìm thấy nội dung trong file Word.');
             local={text:result.rawText,info:{fileName:file.name,fileType:ext,fileSize:sizeKb,imageCount:result.imageCount}};
           }
         }catch(error){
+          if(error instanceof DocumentBoundaryError)throw error;
           localError=error instanceof Error?error.message:'Không thể đọc tài liệu trên trình duyệt.';
         }
         if(!operation.isCurrent())return;
@@ -285,7 +288,12 @@ export default function CreateExamPage() {
           if(!res.ok){
             if(res.status===401||res.status===409)throw new Error('Phiên đăng nhập đã thay đổi. Hãy đăng nhập lại đúng tài khoản; văn bản nguồn vẫn được giữ.');
             const rawResponse=await res.text();
-            if(res.status===413||rawResponse.includes('Request Entity'))throw new Error('Tệp vượt quá giới hạn tải lên của máy chủ.');
+            if(res.status===413){
+              let message='Tệp hoặc kết quả vượt quá giới hạn của máy chủ.';
+              try{const error=JSON.parse(rawResponse);if(typeof error.error==='string'&&error.error.length<=500)message=error.error;}catch{}
+              throw new Error(message);
+            }
+            if(rawResponse.includes('Request Entity'))throw new Error('Tệp vượt quá giới hạn tải lên của máy chủ.');
             throw new Error(`Không thể đọc tài liệu (máy chủ ${res.status}). ${localError}`);
           }
           const data=await res.json();
@@ -300,6 +308,7 @@ export default function CreateExamPage() {
         info={fileName:file.name,fileType:ext,fileSize:sizeKb};
       }
       if(!operation.isCurrent())return;
+      checkDocumentText(text.length);
       setRawText(text);setExtractedInfo(info);
       setTitle(current=>current.trim()?current:file.name.replace(/\.[^/.]+$/,'').trim());
       setInputMode('text');

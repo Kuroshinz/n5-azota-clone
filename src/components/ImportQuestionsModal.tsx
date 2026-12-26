@@ -5,6 +5,7 @@ import {createImportSession} from '@/utils/importSession';
 import {reviewExamQuestions} from '@/utils/examReview';
 import { Question } from '../types/exam';
 import { parseExamText, normalizeExamQuestions } from '../parser/examParser';
+import { checkDocumentInput, checkDocumentText } from '../parser/documentLimits';
 import { extractTextAndImagesFromDocx } from '../parser/wordExtractor';
 import { extractTextFromPdf } from '../parser/pdfExtractor';
 import {
@@ -63,12 +64,13 @@ export function ImportQuestionsModal({
     const progress=(message:string)=>{if(operation.isCurrent())setExtractMessage(message);};
     setErrorMessage(null);setIsExtracting(true);
     try{
+      checkDocumentInput(file.size);
       let text:string;
       if(ext==='docx'||ext==='pdf'){
         progress('Đang đọc tài liệu...');
         const buffer=await file.arrayBuffer();
         if(!operation.isCurrent())return;
-        const result=ext==='docx'?await extractTextAndImagesFromDocx(buffer):await extractTextFromPdf(buffer,progress);
+        const result=ext==='docx'?await extractTextAndImagesFromDocx(buffer,operation.signal):await extractTextFromPdf(buffer,progress,operation.signal);
         text=result.rawText;
       }else{
         progress('Đang đọc tệp văn bản...');
@@ -76,6 +78,7 @@ export function ImportQuestionsModal({
       }
       if(!operation.isCurrent())return;
       if(!text.trim())throw new Error('Không tìm thấy nội dung văn bản.');
+      checkDocumentText(text.length);
       const parsed=parseExamText(text).questions;
       if(!parsed.length)throw new Error('Không nhận diện được câu hỏi.');
       setRawText(text);setParsedQuestions(parsed);

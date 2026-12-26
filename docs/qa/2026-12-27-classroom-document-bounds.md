@@ -1,0 +1,2 @@
+# Classroom QA synchronization — bounded imports and exact images
+Base classroom QA b1ee8428656a46e8cc5012cd328f015908356c28; class run 51978466683 and core 51978466679 succeeded. Synchronize three main-line QA candidates (5842dcc, 27554f0, 9fb6556) for document expansion limits, cancellation, exact embedded image rendering and bounded parser responses. Re-run disposable class and core gates, including new browser tests. This is not authorization to merge classroom schema into main or use production database, secrets or configuration.
