@@ -1,4 +1,5 @@
 'use client';
+import {SessionRetryNotice} from '@/components/SessionRetryNotice';
 import {adminExamCsv,adminUserCsv,adminSubmissionCsv} from '@/utils/adminCsv';
 import { examCode, examSharePath, examEntryPath, normalizeExamCode } from '@/utils/examCode';
 import { submissionCode } from '@/utils/submissionCode';
@@ -52,7 +53,8 @@ import {
 type TabType = 'overview' | 'users' | 'exams' | 'submissions' | 'system';
 
 export default function AdminDashboardPage() {
-  const {user}=useAuth();
+  const {user,loading,sessionUnavailable,refreshUser}=useAuth();
+  if(!loading&&sessionUnavailable&&!user)return <SessionRetryNotice onRetry={()=>void refreshUser()}/>;
   return <AdminForAccount key={user?.id??'guest'} />;
 }
 

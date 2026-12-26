@@ -1,4 +1,5 @@
 'use client';
+import {SessionRetryNotice} from '@/components/SessionRetryNotice';
 import { examCode, examSharePath, examEntryPath, normalizeExamCode } from '@/utils/examCode';
 import { submissionCode } from '@/utils/submissionCode';
 
@@ -50,7 +51,7 @@ function weekReport(rows: HistorySubmission[], now: number) {
 
 export default function StudentDashboardPage() {
   const router = useRouter();
-  const { user, loading: authLoading } = useAuth();
+  const { user, loading: authLoading, sessionUnavailable, refreshUser } = useAuth();
 
   const [loadedExams, setExams] = useState<Exam[]>([]);
   const [loadedSubmissions, setSubmissions] = useState<HistorySubmission[]>([]);
@@ -60,7 +61,8 @@ export default function StudentDashboardPage() {
   const [loadingData, setIsLoading] = useState(true);
   const [confirmedScope, setConfirmedScope] = useState('');
   const currentScope=JSON.stringify([user?.id,refresh]);
-  const confirmed=!authLoading && confirmedScope===currentScope;
+  const unknownSession=sessionUnavailable&&!user;
+  const confirmed=!authLoading && !unknownSession && confirmedScope===currentScope;
   const isLoading=loadingData||!confirmed;
   const exams=confirmed?loadedExams:[];
   const submissions=confirmed?loadedSubmissions:[];
@@ -74,9 +76,9 @@ export default function StudentDashboardPage() {
 
   // Separate failures from verified empty results and discard responses from an old account.
   useEffect(() => {
-    if(authLoading)return;
+    if(authLoading||unknownSession)return;
     const controller=new AbortController();
-    const options={cache:'no-store' as const,signal:controller.signal,headers:user?{'x-zenox-expected-user':user.id}:undefined};
+    const options={cache:'no-store' as const,signal:controller.signal,headers:{'x-zenox-expected-user':user?.id??''}};
     setIsLoading(true);setExamsError(false);setHistoryError(false);setExams([]);setSubmissions([]);
     const fetchExams=fetch(user?'/api/exams':'/api/exams?public=true',options).then(async res=>{
       const data=await res.json();
@@ -90,7 +92,7 @@ export default function StudentDashboardPage() {
     }).catch(()=>{if(!controller.signal.aborted)setHistoryError(true);}):Promise.resolve();
     Promise.all([fetchExams,fetchHistory]).finally(()=>{if(!controller.signal.aborted){setConfirmedScope(currentScope);setIsLoading(false);}});
     return ()=>controller.abort();
-  },[authLoading,user?.id,refresh,currentScope]);
+  },[authLoading,unknownSession,user?.id,refresh,currentScope]);
 
   // Filtered and searched exams
   const filteredExams = useMemo(() => {
@@ -152,6 +154,7 @@ export default function StudentDashboardPage() {
     window.dispatchEvent(new Event('hashchange'));
     document.getElementById('my-work')?.scrollIntoView({block:'start'});
   };
+  if(!authLoading&&unknownSession)return <SessionRetryNotice onRetry={()=>void refreshUser()}/>;
   return (
     <>
       <div className="zd-top">

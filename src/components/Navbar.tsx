@@ -19,7 +19,7 @@ function section(path: string) {
 export function Workspace({children}: {children: React.ReactNode}) {
   const path = usePathname() || '/';
   const router = useRouter();
-  const { user, logout, loading } = useAuth();
+  const { user, logout, loading,sessionUnavailable } = useAuth();
   const [compact, setCompact] = useState(false);
   const [history, setHistory] = useState(false);
   useEffect(() => {
@@ -70,7 +70,7 @@ export function Workspace({children}: {children: React.ReactNode}) {
             className={(active ? 'zd-on ' : '') + (href === '/settings' ? 'zd-foot' : '')}>
             <Icon size={20}/><span>{title}</span>
           </Link>)}
-        {!loading && (user ? <button title="Đăng xuất" aria-label="Đăng xuất" onClick={async () => {if(await logout()) router.replace('/login')}}><LogOut size={20}/><span>Đăng xuất</span></button>
+        {!loading && !(sessionUnavailable&&!user) && (user ? <button title="Đăng xuất" aria-label="Đăng xuất" onClick={async () => {if(await logout()) router.replace('/login')}}><LogOut size={20}/><span>Đăng xuất</span></button>
           : <Link href="/login" title="Đăng nhập" aria-label="Đăng nhập"><LogIn size={20}/><span>Đăng nhập</span></Link>)}
       </nav>
       {children}
@@ -80,12 +80,12 @@ export function Workspace({children}: {children: React.ReactNode}) {
 
 export function Navbar({examTitle}: {examTitle?:string; showLinks?:boolean}) {
   const path = usePathname() || '/';
-  const {user} = useAuth();
+  const {user,loading,sessionUnavailable} = useAuth();
   return <nav aria-label="Vị trí hiện tại" className="zx-bar">
     <Link href="/" aria-label="Zenox Exam"><GraduationCap size={23}/><span>Zenox Exam</span></Link>
     <ChevronRight size={15}/>
     <strong>{section(path)}</strong>
     {examTitle && <span className="zx-caption">{examTitle}</span>}
-    <Link href={user ? '/settings' : '/login'} aria-label={user ? 'Tài khoản' : 'Đăng nhập'}>{user?.fullName?.slice(0,1) || <LogIn size={18}/>}</Link>
+    {!loading&&!(sessionUnavailable&&!user)&&<Link href={user ? '/settings' : '/login'} aria-label={user ? 'Tài khoản' : 'Đăng nhập'}>{user?.fullName?.slice(0,1) || <LogIn size={18}/>}</Link>}
   </nav>;
 }
