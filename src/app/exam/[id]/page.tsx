@@ -109,10 +109,17 @@ const DEFAULT_SAMPLE_EXAM: Exam = {
 
 
 export default function ExamTakingPage() {
-  const { user, loading } = useAuth();
+  const { user, loading, sessionUnavailable, refreshUser } = useAuth();
   const params = useParams();
   const query = useSearchParams();
   if (loading) return <p role="status" className="p-6 text-center">Đang tải đề thi…</p>;
+  if(sessionUnavailable&&!user)return <main className="mx-auto mt-10 max-w-md px-4">
+    <div className="space-y-3 rounded-2xl border border-amber-200 bg-white p-5 text-center shadow-sm">
+      <h1 className="text-lg font-bold text-slate-900">Chưa xác nhận được phiên đăng nhập</h1>
+      <p role="alert" className="text-sm text-slate-600">Hãy kiểm tra kết nối và thử lại. Chưa mở đề hoặc tạo lượt thi để tránh nhầm tài khoản.</p>
+      <button type="button" className="zenox-primary rounded-xl px-4 py-2 text-sm font-semibold" onClick={()=>void refreshUser()}>Thử lại kết nối</button>
+    </div>
+  </main>;
   return <ExamSession key={JSON.stringify([params?.id, user?.id, query.get('retry'), query.get('preview')])} />;
 }
 
@@ -268,6 +275,21 @@ function ExamSession() {
     setIsAutoSubmitting(false);
   }
   const [offline, setOffline] = useState(false);
+  // sessionStorage can be blocked, full, or modified by a competing view.
+  // Keep the only in-memory copy safe from accidental reload/exit. A durable
+  // draft can still be resumed normally and confirmed submissions never warn.
+  const unsafeExit=hasStarted&&!isPreview&&(saveFailed||storageConflict||isSubmitting);
+  useEffect(()=>{
+    if(!unsafeExit)return;
+    const warn=(event:BeforeUnloadEvent)=>{
+      if(finished.current)return;
+      event.preventDefault();
+      event.returnValue='';
+    };
+    window.addEventListener('beforeunload',warn);
+    return()=>window.removeEventListener('beforeunload',warn);
+  },[unsafeExit]);
+
   function handleTimeout() { void handleSubmitExam(); }
   useEffect(() => { latestSubmit.current = handleTimeout; });
   useEffect(() => () => {
@@ -1100,6 +1122,9 @@ function ExamSession() {
                 href="/"
                 className="flex items-center justify-center h-8 w-8 sm:w-auto sm:h-auto gap-1 rounded-lg border border-gray-200 bg-gray-50 sm:px-2.5 sm:py-1 text-xs font-semibold text-gray-600 hover:bg-gray-100 hover:text-gray-900 transition shrink-0"
                 title="Quay về Trang chủ"
+                onClick={event=>{
+                  if(unsafeExit&&!finished.current&&!window.confirm('Bài làm có thể chưa được lưu hoặc nộp thành công. Hãy ở lại để tải bản nháp. Bạn vẫn muốn rời phòng thi?'))event.preventDefault();
+                }}
               >
                 <Home className="h-3.5 w-3.5" />
                 <span className="hidden sm:inline">Trang chủ</span>
