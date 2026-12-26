@@ -27,6 +27,11 @@ import { RecoveryCodeSettings } from '@/components/RecoveryCodeSettings';
 type TabType = 'profile' | 'security' | 'session';
 
 export default function SettingsPage() {
+  const {user}=useAuth();
+  return <SettingsForAccount key={user?.id??"guest"} />;
+}
+
+function SettingsForAccount() {
   const router = useRouter();
   const { user, loading, updateProfile, changePassword, logout } = useAuth();
 
@@ -533,7 +538,7 @@ export default function SettingsPage() {
                     </button>
                   </div>
                 </form>
-                <RecoveryCodeSettings />
+                <RecoveryCodeSettings userId={user.id} />
               </div>
             )}
 

@@ -1,3 +1,6 @@
+import {getAuthUser} from '@/server/authService';
+import {editorIdentityConflict} from '@/server/examEditorIdentity';
+import {authErrorResponse} from '@/server/authErrors';
 import { NextRequest, NextResponse } from 'next/server';
 import { issue } from '@/server/examPin';
 
@@ -5,6 +8,11 @@ const limits = new Map<string, {until:number, count:number}>();
 export async function POST(req:NextRequest) {
   const fail = (status:number) => NextResponse.json({success:false},{status});
   try {
+    if(req.headers.has('x-zenox-expected-user')){
+      const actor=await getAuthUser(req);
+      const conflict=editorIdentityConflict(req,actor?.userId??null,true);
+      if(conflict)return conflict;
+    }
     const {id,pin} = await req.json();
     if (typeof id !== 'string' || !id || id.length > 200 || typeof pin !== 'string' || !pin.trim() || pin.length > 1024) return fail(400);
     const now = Date.now();
@@ -24,5 +32,5 @@ export async function POST(req:NextRequest) {
     if (!ticket) return fail(403);
     limits.delete(key);
     return NextResponse.json({ticket},{headers:{'Cache-Control':'private, no-store'}});
-  } catch { return fail(503); }
+  } catch(error) { return authErrorResponse(error)??fail(503); }
 }

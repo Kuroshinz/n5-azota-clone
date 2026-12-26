@@ -1,3 +1,4 @@
+import {accountIdentityConflict} from '@/server/accountIdentity';
 import {withAdminRead,adminReadFailure,privateReadHeaders} from '@/server/adminReadAuthority';
 import { readProctoringReport } from '@/server/proctoringPayload';
 import { NextRequest, NextResponse } from 'next/server';
@@ -7,6 +8,8 @@ import { getAuthUser, isAdminOrOwner } from '@/server/authService';
 export async function GET(req: NextRequest) {
   try {
     const auth=await getAuthUser(req);
+    const actorConflict=auth&&accountIdentityConflict(req,auth.userId);
+    if(actorConflict)return actorConflict;
     if (!auth || !isAdminOrOwner(auth)) {
       return NextResponse.json(
         { success: false, error: 'Bạn không có quyền truy cập trang quản trị' },

@@ -1,3 +1,4 @@
+import {accountIdentityConflict} from '@/server/accountIdentity';
 import { authErrorResponse } from '@/server/authErrors';
 import { NextRequest, NextResponse } from 'next/server';
 import { getAuthUser, isOwner } from '@/server/authService';
@@ -6,6 +7,8 @@ import { issueOwnerRecoveryCode, recoveryHeaders } from '@/server/recoveryCodes'
 export async function POST(request: NextRequest) {
   try {
     const owner = await getAuthUser(request);
+    const actorConflict=owner&&accountIdentityConflict(request,owner.userId);
+    if(actorConflict)return actorConflict;
     if (!owner || !isOwner(owner)) {
       return NextResponse.json({ error: 'Chỉ Owner được cấp mã cho tài khoản khác.' }, { status: 403, headers: recoveryHeaders });
     }
