@@ -1,0 +1,6 @@
+# P0 — xác nhận phiên trước khi vào phòng thi, giới hạn PWA cache
+
+- Lỗi mạng, HTTP 503 hay cấu trúc phản hồi không hợp lệ từ API hồ sơ không đồng nghĩa với khách. Phòng thi chờ xác nhận và cho thử lại tại chỗ, không yêu cầu đề / tạo lượt thi trước khi biết danh tính. Phản hồi xác nhận khách (null hoặc 401 tương thích) vẫn vào phòng bình thường.
+- Service worker chỉ dùng fallback cache cũ cho static assets Next.js cùng origin; không phục vụ nội dung trang riêng, đề/đáp án, API, RSC từ cache cũ khi mất mạng. Không xóa cache/dữ liệu người dùng. Khi storage không khả dụng, tùy chọn banner cài PWA không được làm sập phòng thi.
+- QA localhost: chặn hồ sơ bằng 503 rồi lỗi mạng, xác nhận không mở đề, retry xác thực đúng người, nộp đúng một lần; guest thật; service worker thật với cache giả và offline. Desktop/mobile. Không thay đổi DB/schema/secrets.
+- Gate toàn bộ: chờ nhánh QA; chỉ tích hợp nếu cả hai đợt qua.

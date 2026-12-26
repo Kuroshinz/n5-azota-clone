@@ -36,7 +36,8 @@ export function PwaInstallPrompt() {
     setIsIos(isAppleDevice);
 
     // 4. Check if user dismissed prompt recently
-    const dismissedUntil = localStorage.getItem('n5exam_pwa_dismissed_until');
+    let dismissedUntil: string|null = null;
+    try { dismissedUntil = localStorage.getItem('n5exam_pwa_dismissed_until'); } catch { /* Storage may be disabled. */ }
     const isDismissed = dismissedUntil && Date.now() < parseInt(dismissedUntil, 10);
 
     // 5. Chromium / Android beforeinstallprompt
@@ -105,7 +106,7 @@ export function PwaInstallPrompt() {
     setShowBanner(false);
     // Dismiss for 3 days
     const threeDaysMs = Date.now() + 3 * 24 * 60 * 60 * 1000;
-    localStorage.setItem('n5exam_pwa_dismissed_until', threeDaysMs.toString());
+    try { localStorage.setItem('n5exam_pwa_dismissed_until', threeDaysMs.toString()); } catch { /* In-memory dismissal still works. */ }
   };
 
   if (isStandalone || isInstalled) {

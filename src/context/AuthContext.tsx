@@ -14,6 +14,7 @@ export interface UserProfile {
 interface AuthContextType {
   user: UserProfile | null;
   loading: boolean;
+  sessionUnavailable: boolean;
   login: (identifier: string, password: string) => Promise<{ success: boolean; error?: string }>;
   register: (data: { fullName: string; phone: string; email?: string; password: string }) => Promise<{ success: boolean; error?: string }>;
   logout: () => Promise<boolean>;
@@ -27,6 +28,7 @@ const AuthContext = createContext<AuthContextType | undefined>(undefined);
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [user, setUser] = useState<UserProfile | null>(null);
   const [loading, setLoading] = useState(true);
+  const [sessionUnavailable,setSessionUnavailable]=useState(false);
 
   const generation=useRef(0);
   // Do not write or read credentials in browser storage. Remove only the
@@ -38,17 +40,26 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const refreshUser = async () => {
     const requestGeneration=++generation.current;
+    if(!user)setLoading(true);
     try {
       const res = await fetch('/api/auth/me',{cache:'no-store'});
       const data = await res.json();
       if(requestGeneration!==generation.current)return;
-      if (res.ok && data.success && data.user) {
+      if (res.ok && data.success === true && (data.user === null ||
+          (typeof data.user?.id === 'string' && data.user.id))) {
         setUser(data.user);
-      } else {
+        setSessionUnavailable(false);
+      } else if(res.status===401) {
+        // A definite unauthorized response is not a transient outage.
         setUser(null);
+        setSessionUnavailable(false);
+      } else {
+        // Do not mistake a temporarily unavailable identity service for a
+        // confirmed guest, or replace an already known actor on network error.
+        setSessionUnavailable(true);
       }
     } catch {
-      if(requestGeneration===generation.current)setUser(null);
+      if(requestGeneration===generation.current)setSessionUnavailable(true);
     } finally {
       if(requestGeneration===generation.current)setLoading(false);
     }
@@ -69,7 +80,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       const data = await res.json();
       if (res.ok && data.success && data.user) {
         generation.current++;purgeLegacyCredential();
-        setUser(data.user);setLoading(false);
+        setUser(data.user);setSessionUnavailable(false);setLoading(false);
         return { success: true };
       }
       return { success: false, error: data.error || 'Đăng nhập thất bại' };
@@ -88,7 +99,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       const data = await res.json();
       if (res.ok && data.success && data.user) {
         generation.current++;purgeLegacyCredential();
-        setUser(data.user);setLoading(false);
+        setUser(data.user);setSessionUnavailable(false);setLoading(false);
         return { success: true };
       }
       return { success: false, error: data.error || 'Đăng ký thất bại' };
@@ -108,7 +119,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         return false;
       }
       if(!res.ok||!data.success)throw new Error();
-      generation.current++;purgeLegacyCredential();setUser(null);setLoading(false);
+      generation.current++;purgeLegacyCredential();setUser(null);setSessionUnavailable(false);setLoading(false);
       window.location.href='/login';
       return true;
     }catch{
@@ -162,7 +173,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   };
 
   return (
-    <AuthContext.Provider value={{ user, loading, login, register, logout, refreshUser, updateProfile, changePassword }}>
+    <AuthContext.Provider value={{ user, loading, sessionUnavailable, login, register, logout, refreshUser, updateProfile, changePassword }}>
       {children}
     </AuthContext.Provider>
   );

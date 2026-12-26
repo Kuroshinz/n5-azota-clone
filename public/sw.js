@@ -1,7 +1,7 @@
 // Zenox Exam PWA Service Worker
 const CACHE_NAME = 'n5exam-pwa-v1';
 
-self.addEventListener('install', (event) => {
+self.addEventListener('install', () => {
   self.skipWaiting();
 });
 
@@ -13,9 +13,12 @@ self.addEventListener('fetch', (event) => {
   if (event.request.method !== 'GET') return;
 
   const url = new URL(event.request.url);
-  if (url.pathname.startsWith('/api/') || url.pathname.startsWith('/_next/webpack-hmr')) {
-    return;
-  }
+  // Never serve a cached HTML navigation, RSC payload, API response or
+  // cross-origin content after an account changes or while offline.
+  // Only fingerprinted Next.js static assets may use the existing fallback.
+  if (url.origin !== self.location.origin ||
+      !url.pathname.startsWith('/_next/static/') ||
+      event.request.mode === 'navigate') return;
 
   event.respondWith(
     fetch(event.request).catch(async () => {
