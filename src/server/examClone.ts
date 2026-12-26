@@ -1,4 +1,4 @@
-import {randomUUID} from 'node:crypto';
+import {createHash,randomUUID} from 'node:crypto';
 import {DEFAULT_EXAM_SETTINGS,type Exam} from '@/types/exam';
 
 /** A new private paper is not a continuation of the original exam window.
@@ -11,4 +11,10 @@ export function privateExamClone(original:Exam,authorId:string,title:string):Exa
   return {id:'exam-'+randomUUID(),title,authorId,durationMinutes:original.durationMinutes,
     totalQuestions:questions.length,questions,settings,isPublic:false,
     createdAt:new Date().toISOString(),submissionCount:0};
+}
+
+/** Bind a retry to the exact requested source revision and actor. The primary
+ * key supplies uniqueness without a new production table or configuration. */
+export function cloneIntentId(actorId:string,sourceId:string,revision:string,requestId:string,title:string){
+  return 'exam-copy-'+createHash('sha256').update(JSON.stringify([actorId,sourceId,revision,requestId.toLowerCase(),title])).digest('hex');
 }

@@ -84,6 +84,28 @@ describe('Enhanced Exam Features: Duplicate Exam & Test Run Preview', () => {
     expect(fetched?.title).toBe(data.exam.title);
   });
 
+  it('confirms the same frozen clone without rewriting it', async()=>{
+    const source=(await examService.getExam(testExamId))!;
+    const requestId='981a4d3b-1694-4788-a5d0-551c9a7b6c8d';
+    const send=async(id:string,revision=source.editRevision!)=>duplicateExamHandler(new NextRequest('http://localhost:3000/api/exams/'+testExamId,{
+      method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+teacherToken,'x-exam-edit-revision':revision},
+      body:JSON.stringify({action:'clone',requestId:id}),
+    }),{params:{id:testExamId}});
+    let res=await send(requestId);expect(res.status).toBe(200);
+    const first=await res.json();expect(first.alreadyCloned).toBe(false);
+    const edited={...first.exam,title:'Edited copy'};
+    await examService.saveExam(edited);
+    res=await send(requestId);expect(res.status).toBe(200);
+    const retry=await res.json();expect(retry.alreadyCloned).toBe(true);
+    expect(retry.exam.id).toBe(first.exam.id);expect(retry.exam.title).toBe('Edited copy');
+    expect(retry.exam.editRevision).toBe(edited.editRevision);
+    res=await send('2ab40606-40c5-4ab3-8e4c-f76dd8b3a777');expect(res.status).toBe(200);
+    expect((await res.json()).exam.id).not.toBe(first.exam.id);
+    expect((await send('invalid')).status).toBe(400);
+    expect((await send(requestId,'a'.repeat(64))).status).toBe(409);
+    expect(await examService.getExam(testExamId)).toEqual(source);
+  });
+
   it('should process test-run submission without persisting to official gradebook', async () => {
     const initialSubs = await examService.getSubmissions(testExamId);
     const initialCount = initialSubs.length;
