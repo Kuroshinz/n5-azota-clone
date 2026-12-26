@@ -9,7 +9,7 @@ import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { parseExamText } from '../../../parser/examParser';
 import { checkDocumentInput, checkDocumentText, DocumentBoundaryError } from '../../../parser/documentLimits';
-import { extractTextAndImagesFromDocx } from '../../../parser/wordExtractor';
+import { extractDocxInBrowser } from '../../../parser/docxWorkerClient';
 import { cleanPdfExamText, normalizePdfInlineChoices, extractTextFromPdf } from '../../../parser/pdfExtractor';
 import { ExamQuestionReview } from '../../../components/ExamQuestionReview';
 import { startQuestionHistory, recordQuestionEdit, undoQuestionEdit, redoQuestionEdit, type QuestionHistory } from '../../../utils/questionHistory';
@@ -267,7 +267,7 @@ export default function CreateExamPage() {
             if(!result.rawText?.trim())throw new Error('PDF không có lớp chữ. Hãy dùng bản Word hoặc PDF có thể chọn chữ.');
             local={text:result.rawText,info:{fileName:file.name,fileType:ext,fileSize:`${(file.size/(1024*1024)).toFixed(1)} MB`,pageCount:result.pageCount,detectedQuestions:result.questionCount}};
           }else{
-            const result=await extractTextAndImagesFromDocx(buffer,operation.signal);
+            const result=await extractDocxInBrowser(buffer,operation.signal);
             if(!result.rawText?.trim())throw new Error('Không tìm thấy nội dung trong file Word.');
             local={text:result.rawText,info:{fileName:file.name,fileType:ext,fileSize:sizeKb,imageCount:result.imageCount}};
           }

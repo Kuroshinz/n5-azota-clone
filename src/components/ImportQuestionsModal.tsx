@@ -6,7 +6,7 @@ import {reviewExamQuestions} from '@/utils/examReview';
 import { Question } from '../types/exam';
 import { parseExamText, normalizeExamQuestions } from '../parser/examParser';
 import { checkDocumentInput, checkDocumentText } from '../parser/documentLimits';
-import { extractTextAndImagesFromDocx } from '../parser/wordExtractor';
+import { extractDocxInBrowser } from '../parser/docxWorkerClient';
 import { extractTextFromPdf } from '../parser/pdfExtractor';
 import {
   X,
@@ -70,7 +70,7 @@ export function ImportQuestionsModal({
         progress('Đang đọc tài liệu...');
         const buffer=await file.arrayBuffer();
         if(!operation.isCurrent())return;
-        const result=ext==='docx'?await extractTextAndImagesFromDocx(buffer,operation.signal):await extractTextFromPdf(buffer,progress,operation.signal);
+        const result=ext==='docx'?await extractDocxInBrowser(buffer,operation.signal):await extractTextFromPdf(buffer,progress,operation.signal);
         text=result.rawText;
       }else{
         progress('Đang đọc tệp văn bản...');
