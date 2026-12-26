@@ -1,3 +1,4 @@
+import {accountIdentityConflict} from '@/server/accountIdentity';
 import {withAdminRead,adminReadFailure,privateReadHeaders} from '@/server/adminReadAuthority';
 import {AccountMutationError,createManagedAccount,mutateAccounts,singleAccountRevision,validateAccountChanges,validAccountId} from '@/server/accountMutation';
 import { AccountDeletionConflict, deleteUnusedAccounts } from '@/server/accountDeletion';
@@ -8,9 +9,8 @@ import { prisma, isDatabaseConfigured } from '@/server/prisma';
 import { passwordIsSupported } from '@/server/recoveryCodes';
 import { getAuthUser, getLocalUsers, updateLocalUserRole, isAdminOrOwner, isOwner, isSovereignOwnerPhone, authService, SUPER_ADMIN_CONFIG, resolveEffectiveRole } from '@/server/authService';
 
-async function verifiedManager(req: NextRequest) {
-  const user = await getAuthUser(req);
-  return isAdminOrOwner(user) ? user : null;
+async function verifiedActor(req: NextRequest) {
+  return getAuthUser(req);
 }
 
 function accountMutationFailure(error:unknown){
@@ -38,7 +38,9 @@ function normalizeAdminUser<T extends { phone: string; role: string }>(user: T) 
  */
 export async function GET(req: NextRequest) {
   try {
-    const auth = await verifiedManager(req);
+    const auth = await verifiedActor(req);
+    const actorConflict=auth&&accountIdentityConflict(req,auth.userId);
+    if(actorConflict)return actorConflict;
     if (!auth || !isAdminOrOwner(auth)) {
       return NextResponse.json(
         { success: false, error: 'Bạn không có quyền truy cập' },
@@ -116,7 +118,9 @@ export async function GET(req: NextRequest) {
  */
 export async function PATCH(req: NextRequest) {
   try {
-    const auth = await verifiedManager(req);
+    const auth = await verifiedActor(req);
+    const actorConflict=auth&&accountIdentityConflict(req,auth.userId);
+    if(actorConflict)return actorConflict;
     if (!isAdminOrOwner(auth)) {
       return NextResponse.json(
         { success: false, error: 'Bạn không có quyền thực hiện' },
@@ -187,7 +191,9 @@ export async function PATCH(req: NextRequest) {
  */
 export async function DELETE(req: NextRequest) {
   try {
-    const auth = await verifiedManager(req);
+    const auth = await verifiedActor(req);
+    const actorConflict=auth&&accountIdentityConflict(req,auth.userId);
+    if(actorConflict)return actorConflict;
     if (!isAdminOrOwner(auth)) {
       return NextResponse.json(
         { success: false, error: 'Bạn không có quyền thực hiện' },
@@ -230,7 +236,9 @@ export async function DELETE(req: NextRequest) {
  */
 export async function POST(req: NextRequest) {
   try {
-    const auth = await verifiedManager(req);
+    const auth = await verifiedActor(req);
+    const actorConflict=auth&&accountIdentityConflict(req,auth.userId);
+    if(actorConflict)return actorConflict;
     if (!isAdminOrOwner(auth)) {
       return NextResponse.json({ success: false, error: 'Bạn không có quyền thực hiện' }, { status: 403 });
     }
@@ -360,7 +368,9 @@ export async function POST(req: NextRequest) {
  */
 export async function PUT(req: NextRequest) {
   try {
-    const auth = await verifiedManager(req);
+    const auth = await verifiedActor(req);
+    const actorConflict=auth&&accountIdentityConflict(req,auth.userId);
+    if(actorConflict)return actorConflict;
     if (!isAdminOrOwner(auth)) {
       return NextResponse.json({ success: false, error: 'Bạn không có quyền thực hiện' }, { status: 403 });
     }

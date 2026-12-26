@@ -52,6 +52,11 @@ import {
 type TabType = 'overview' | 'users' | 'exams' | 'submissions' | 'system';
 
 export default function AdminDashboardPage() {
+  const {user}=useAuth();
+  return <AdminForAccount key={user?.id??'guest'} />;
+}
+
+function AdminForAccount() {
   const router = useRouter();
   const { user, loading: authLoading } = useAuth();
 
@@ -174,6 +179,39 @@ export default function AdminDashboardPage() {
     setTimeout(() => setFeedback(null), 3500);
   };
 
+  const actorBlocked=React.useRef(false);
+  const actorLive=React.useRef(true);
+  useEffect(()=>{actorLive.current=true;return()=>{actorLive.current=false;};},[]);
+  const [identityBlocked,setIdentityBlocked]=useState(false);
+  const actorMessage='Phiên đăng nhập đã thay đổi. Hãy tải lại trang quản trị với đúng tài khoản.';
+  const blockActor=()=>{actorBlocked.current=true;if(actorLive.current)setIdentityBlocked(true);};
+  const blockedResponse=()=>new Response(JSON.stringify({success:false,code:'ACCOUNT_IDENTITY_CHANGED',error:actorMessage}),{status:409,headers:{'Content-Type':'application/json'}});
+  async function adminFetch(url:string,init:RequestInit={}){
+    if(actorBlocked.current||!actorLive.current||!user)return blockedResponse();
+    const headers=new Headers(init.headers);
+    headers.set('x-zenox-expected-user',user.id);
+    const response=await fetch(url,{...init,cache:'no-store',headers});
+    if(response.status===409){
+      const data=await response.clone().json().catch(()=>null);
+      if(data?.code==='ACCOUNT_IDENTITY_CHANGED')blockActor();
+    }
+    // Another request may have confirmed a switched session while this one
+    // was in flight. Do not render data or start downloads after that point.
+    return actorBlocked.current||!actorLive.current?blockedResponse():response;
+  }
+  async function confirmExportActor(ownerOnly=false){
+    if(actorBlocked.current||!actorLive.current||!user)return false;
+    try{
+      const res=await fetch('/api/auth/me',{cache:'no-store'});
+      const data=await res.json();
+      if(!res.ok||!data.success){showToast('Chưa xác minh được quyền xuất dữ liệu.','error');return false;}
+      if(data.user?.id!==user.id||!['ADMIN','OWNER'].includes(data.user?.role)||ownerOnly&&data.user?.role!=='OWNER'){
+        blockActor();return false;
+      }
+      return !actorBlocked.current&&actorLive.current;
+    }catch{showToast('Chưa xác minh được quyền xuất dữ liệu.','error');return false;}
+  }
+
   // Redirect non-admin users
   useEffect(() => {
     if (!authLoading && (!user || (user.role !== 'ADMIN' && user.role !== 'OWNER'))) {
@@ -192,7 +230,7 @@ export default function AdminDashboardPage() {
     const request = ++statsRequest.current;
     setLoading(true);
     try {
-      const res = await fetch('/api/admin/stats', {cache:'no-store'});
+      const res = await adminFetch('/api/admin/stats', {cache:'no-store'});
       const data = await res.json();
       if (request !== statsRequest.current) return;
       if (res.ok && data.success && data.stats && data.recent) {
@@ -227,7 +265,7 @@ export default function AdminDashboardPage() {
       if (userSearch) params.set('q', userSearch);
       if (role) params.set('role', role);
 
-      const res = await fetch(`/api/admin/users?${params.toString()}`,{cache:'no-store'});
+      const res = await adminFetch(`/api/admin/users?${params.toString()}`,{cache:'no-store'});
       const data = await res.json();
       if (request !== userRequest.current) return;
       if (!res.ok || !data.success || !Array.isArray(data.users)) throw new Error();
@@ -251,7 +289,7 @@ export default function AdminDashboardPage() {
       const params = new URLSearchParams();
       if (examSearch.trim()) params.set('q', examSearch.trim());
       if (filter) params.set('visibility', filter);
-      const res = await fetch('/api/admin/exams?' + params, {cache:'no-store'});
+      const res = await adminFetch('/api/admin/exams?' + params, {cache:'no-store'});
       const data = await res.json();
       if (request !== examRequest.current) return;
       if (!res.ok || !data.success || !Array.isArray(data.exams)) throw new Error();
@@ -270,7 +308,7 @@ export default function AdminDashboardPage() {
       const params = new URLSearchParams();
       if (submissionSearch.trim()) params.set('q', submissionSearch.trim());
       if (filter) params.set('violations', 'true');
-      const res = await fetch('/api/admin/submissions?' + params, {cache:'no-store'});
+      const res = await adminFetch('/api/admin/submissions?' + params, {cache:'no-store'});
       const data = await res.json();
       if (request !== submissionRequest.current) return;
       if (!res.ok || !data.success || !Array.isArray(data.submissions)) throw new Error();
@@ -287,7 +325,7 @@ export default function AdminDashboardPage() {
     setSystemState('loading');
     setSystemInfo(null);
     try {
-      const res = await fetch('/api/admin/system',{cache:'no-store'});
+      const res = await adminFetch('/api/admin/system',{cache:'no-store'});
       const data = await res.json();
       if(!res.ok||!data.success||!['confirmed','local-demo'].includes(data.system?.databaseStatus))throw new Error();
       if(request!==systemRequest.current)return;
@@ -319,7 +357,7 @@ export default function AdminDashboardPage() {
     if(createUserRequest.current)return;
     createUserRequest.current=true;setCreateUserBusy(true);setCreateUserError('');
     try {
-      const res = await fetch('/api/admin/users', {
+      const res = await adminFetch('/api/admin/users', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(newUserData),
@@ -347,7 +385,7 @@ export default function AdminDashboardPage() {
     if(!validUserRevision(targetUserForPass.editRevision)){setUserResetError('Chưa xác nhận phiên bản tài khoản. Hãy tải lại danh sách.');return;}
     setUserResetError('');setUserMutationBusy(true);
     try {
-      const res = await fetch('/api/admin/users', {
+      const res = await adminFetch('/api/admin/users', {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ userId: targetUserForPass.id, newPassword: newPasswordInput,editRevision:targetUserForPass.editRevision }),
@@ -377,7 +415,7 @@ export default function AdminDashboardPage() {
     if(!validUserRevision(targetUserForEdit.editRevision)){setUserEditError('Chưa xác nhận phiên bản tài khoản. Hãy tải lại danh sách.');return;}
     setUserEditError('');setUserMutationBusy(true);
     try {
-      const res = await fetch('/api/admin/users', {
+      const res = await adminFetch('/api/admin/users', {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -411,7 +449,7 @@ export default function AdminDashboardPage() {
     if(!validUserRevision(revision)){showToast('Chưa xác nhận phiên bản tài khoản. Hãy tải lại danh sách.','error');return;}
     if(!window.confirm(`Đổi vai trò của ${name} thành ${newRole}?`))return;
     try {
-      const res = await fetch('/api/admin/users', {
+      const res = await adminFetch('/api/admin/users', {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ userId, newRole,editRevision:revision }),
@@ -434,7 +472,7 @@ export default function AdminDashboardPage() {
     if(typeof revision!=='string'||!/^[a-f0-9]{64}$/.test(revision)){showToast('Chưa xác nhận phiên bản tài khoản. Hãy tải lại danh sách.','error');return;}
     if (!window.confirm(`Bạn có chắc chắn muốn xóa tài khoản "${name}"? Chỉ xóa nếu tài khoản chưa có đề hoặc bài nộp. Thao tác không thể hoàn tác!`)) return;
     try {
-      const res = await fetch(`/api/admin/users?userId=${encodeURIComponent(userId)}`, { method: 'DELETE',headers:{'x-account-edit-revision':revision} });
+      const res = await adminFetch(`/api/admin/users?userId=${encodeURIComponent(userId)}`, { method: 'DELETE',headers:{'x-account-edit-revision':revision} });
       const data = await res.json();
       if (data.success) {
         showToast('Đã xóa người dùng thành công');
@@ -453,7 +491,7 @@ export default function AdminDashboardPage() {
     setLoadingExamDetail(true);
     setExamDetailModalOpen(true);
     try {
-      const res = await fetch(`/api/admin/exams?id=${examId}`);
+      const res = await adminFetch(`/api/admin/exams?id=${examId}`);
       const data = await res.json();
       if (data.success && data.exam) {
         setSelectedExamDetail(data.exam);
@@ -476,7 +514,7 @@ export default function AdminDashboardPage() {
     if(typeof editRevision!=='string'||!/^[a-f0-9]{64}$/.test(editRevision)){showToast('Chưa xác nhận phiên bản đề. Hãy tải lại danh sách.','error');return;}
     if(!currentPublic&&!window.confirm(`Công khai đề thi \"${exam.title}\" để học sinh có thể truy cập theo cấu hình hiện tại?`))return;
     try {
-      const res = await fetch('/api/admin/exams', {
+      const res = await adminFetch('/api/admin/exams', {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ examId, isPublic: !currentPublic, editRevision }),
@@ -500,7 +538,7 @@ export default function AdminDashboardPage() {
     if(typeof revision!=='string'||!/^[a-f0-9]{64}$/.test(revision)){showToast('Chưa xác nhận được phiên bản đề. Hãy tải lại danh sách trước khi xóa.', 'error');return;}
     if (!window.confirm(`Bạn có chắc muốn xóa đề thi "${title}"? Chỉ đề chưa có bài nộp mới được xóa.`)) return;
     try {
-      const res = await fetch(`/api/admin/exams?examId=${encodeURIComponent(examId)}`, { method: 'DELETE', headers:{'x-exam-edit-revision':revision} });
+      const res = await adminFetch(`/api/admin/exams?examId=${encodeURIComponent(examId)}`, { method: 'DELETE', headers:{'x-exam-edit-revision':revision} });
       const data = await res.json();
       if (data.success) {
         showToast('Đã xóa đề thi thành công');
@@ -519,7 +557,7 @@ export default function AdminDashboardPage() {
     setLoadingSubDetail(true);
     setSubDetailModalOpen(true);
     try {
-      const res = await fetch(`/api/admin/submissions?id=${subId}`);
+      const res = await adminFetch(`/api/admin/submissions?id=${subId}`);
       const data = await res.json();
       if (data.success && data.submission) {
         setSelectedSubDetail(data);
@@ -544,7 +582,7 @@ export default function AdminDashboardPage() {
     }
     if (!window.confirm(`Xóa vĩnh viễn bài nộp ${submissionCode(s.id)} của "${s.studentName}"?\nĐề: ${s.examTitle} — Điểm: ${s.score}/${s.totalScore}. Hành động này sẽ xóa kết quả đã lưu.`)) return;
     try {
-      const res = await fetch(`/api/admin/submissions?id=${encodeURIComponent(s.id)}`, { method: 'DELETE', headers: {'x-submission-edit-revision':s.editRevision} });
+      const res = await adminFetch(`/api/admin/submissions?id=${encodeURIComponent(s.id)}`, { method: 'DELETE', headers: {'x-submission-edit-revision':s.editRevision} });
       const data = await res.json();
       if (data.success) {
         showToast('Đã xóa bài làm thành công');
@@ -561,7 +599,7 @@ export default function AdminDashboardPage() {
   // Exam Actions: Clone / Duplicate Exam
   const handleCloneExam = async (examId: string, title: string) => {
     try {
-      const res = await fetch('/api/admin/exams', {
+      const res = await adminFetch('/api/admin/exams', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ action: 'clone', examId }),
@@ -583,7 +621,7 @@ export default function AdminDashboardPage() {
   const handleOpenQuickEdit = async (exam: any) => {
     const request=++quickEditRequest.current;
     try{
-      const res=await fetch('/api/admin/exams?id='+encodeURIComponent(exam.id),{cache:'no-store'});
+      const res=await adminFetch('/api/admin/exams?id='+encodeURIComponent(exam.id),{cache:'no-store'});
       const data=await res.json();
       if(request!==quickEditRequest.current)return;
       if(!res.ok||!data.success||typeof data.exam?.editRevision!=='string')throw new Error();
@@ -619,7 +657,7 @@ export default function AdminDashboardPage() {
     setIsSavingQuickEdit(true);
     setQuickEditError('');
     try {
-      const res = await fetch('/api/admin/exams', {
+      const res = await adminFetch('/api/admin/exams', {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -655,7 +693,7 @@ export default function AdminDashboardPage() {
     setLoadingAnalytics(true);
     setAnalyticsModalOpen(true);
     try {
-      const res = await fetch(`/api/admin/exams?id=${examId}&analytics=true`);
+      const res = await adminFetch(`/api/admin/exams?id=${examId}&analytics=true`);
       const data = await res.json();
       if (data.success) {
         setTargetExamForAnalytics(data.exam);
@@ -673,7 +711,8 @@ export default function AdminDashboardPage() {
   };
 
   // Export Exams to CSV (UTF-8 BOM)
-  const handleExportExamsCSV = () => {
+  const handleExportExamsCSV = async () => {
+    if(!await confirmExportActor())return;
     if (examsList.length === 0) {
       showToast('Không có đề thi nào để xuất', 'error');
       return;
@@ -690,7 +729,8 @@ export default function AdminDashboardPage() {
   };
 
   // Export Users to CSV (UTF-8 BOM)
-  const handleExportUsersCSV = () => {
+  const handleExportUsersCSV = async () => {
+    if(!await confirmExportActor())return;
     if (usersList.length === 0) {
       showToast('Không có người dùng nào để xuất', 'error');
       return;
@@ -733,7 +773,7 @@ export default function AdminDashboardPage() {
     if(editRevisions.some(e=>!validUserRevision(e.revision))){showToast('Chưa xác nhận phiên bản của tất cả tài khoản đã chọn. Hãy tải lại danh sách.','error');return;}
     if(!window.confirm(`Đổi vai trò ${userIds.length} tài khoản thành ${newRole}? Nếu một tài khoản thay đổi hoặc được bảo vệ, toàn bộ thao tác bị từ chối.`))return;
     try {
-      const res = await fetch('/api/admin/users', {
+      const res = await adminFetch('/api/admin/users', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ action: 'bulk_role', userIds, newRole,editRevisions }),
@@ -759,7 +799,7 @@ export default function AdminDashboardPage() {
     if(editRevisions.some(entry=>typeof entry.revision!=='string'||!/^[a-f0-9]{64}$/.test(entry.revision))){showToast('Chưa xác nhận phiên bản của tất cả tài khoản đã chọn. Hãy tải lại danh sách.','error');return;}
     if (!confirm(`Chỉ xóa khi tất cả ${selectedUserIds.size} tài khoản đã chọn chưa có đề hoặc bài nộp. Bạn có chắc chắn?`)) return;
     try {
-      const res = await fetch('/api/admin/users', {
+      const res = await adminFetch('/api/admin/users', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ action: 'bulk_delete', userIds,editRevisions }),
@@ -803,7 +843,7 @@ export default function AdminDashboardPage() {
     if(editRevisions.some(e=>typeof e.revision!=='string'||!/^[a-f0-9]{64}$/.test(e.revision))){showToast('Chưa xác nhận phiên bản của tất cả đề đã chọn. Hãy tải lại danh sách.','error');return;}
     if(isPublic&&!window.confirm(`Công khai ${examIds.length} đề đã chọn? Nếu một đề thay đổi hoặc chưa hợp lệ, toàn bộ thao tác bị từ chối.`))return;
     try {
-      const res = await fetch('/api/admin/exams', {
+      const res = await adminFetch('/api/admin/exams', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ action: 'bulk_visibility', examIds, isPublic, editRevisions }),
@@ -829,7 +869,7 @@ export default function AdminDashboardPage() {
     if(editRevisions.some(e=>typeof e.revision!=='string'||!/^[a-f0-9]{64}$/.test(e.revision))){showToast('Chưa xác nhận được phiên bản của tất cả đề đã chọn. Hãy tải lại danh sách.', 'error');return;}
     if (!confirm(`Bạn có chắc chắn muốn xóa ${examIds.length} đề thi đã chọn? Nếu có đề đã thay đổi hoặc có bài nộp, toàn bộ thao tác bị từ chối.`)) return;
     try {
-      const res = await fetch('/api/admin/exams', {
+      const res = await adminFetch('/api/admin/exams', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ action: 'bulk_delete', examIds, editRevisions }),
@@ -849,7 +889,8 @@ export default function AdminDashboardPage() {
   };
 
   // Export Submissions to CSV (UTF-8 BOM)
-  const handleExportSubmissionsCSV = () => {
+  const handleExportSubmissionsCSV = async () => {
+    if(!await confirmExportActor())return;
     if (submissionsList.length === 0) {
       showToast('Không có bài nộp nào để xuất', 'error');
       return;
@@ -868,7 +909,7 @@ export default function AdminDashboardPage() {
   // Export a read-only data snapshot (not a restorable backup)
   const handleDownloadBackup = async () => {
     try {
-      const res = await fetch('/api/admin/system', {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'export'})});
+      const res = await adminFetch('/api/admin/system', {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'export'})});
       const data = await res.json();
       if (res.ok && data.success && data.restorable === false && data.backup) {
         const jsonStr = JSON.stringify(data, null, 2);
@@ -887,6 +928,14 @@ export default function AdminDashboardPage() {
       showToast('Lỗi kết nối khi xuất dữ liệu', 'error');
     }
   };
+
+  if(identityBlocked)return <main className="flex min-h-screen items-center justify-center p-5">
+    <section role="alert" className="max-w-md space-y-4 rounded-2xl border border-amber-200 bg-white p-6 text-center">
+      <h2 className="text-lg font-bold text-slate-900">Phiên quản trị đã thay đổi</h2>
+      <p className="text-sm text-slate-700">{actorMessage}</p>
+      <button type="button" onClick={()=>window.location.reload()} className="zenox-primary rounded-xl px-4 py-2 font-semibold">Tải lại trang quản trị</button>
+    </section>
+  </main>;
 
   if (authLoading) {
     return (
@@ -2485,7 +2534,7 @@ export default function AdminDashboardPage() {
       {/* ========================================================== */}
       {/* MODAL 2: RESET PASSWORD MODAL */}
       {/* ========================================================== */}
-      {recoveryTarget && <OwnerRecoveryDialog target={recoveryTarget} onClose={() => setRecoveryTarget(null)} />}
+      {recoveryTarget && <OwnerRecoveryDialog target={recoveryTarget} request={adminFetch} confirmDownload={()=>confirmExportActor(true)} onClose={() => setRecoveryTarget(null)} />}
       {resetPassModalOpen && targetUserForPass && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-xs p-4 animate-in fade-in">
           <div className="w-full max-w-sm max-h-[92vh] overflow-y-auto rounded-2xl bg-white p-4 sm:p-6 shadow-2xl border border-gray-200">
