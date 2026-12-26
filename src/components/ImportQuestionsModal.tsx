@@ -1,8 +1,10 @@
 ﻿'use client';
 
-import React, { useState, useRef } from 'react';
-import { Question, OptionKey } from '../types/exam';
-import { parseExamText, normalizeExamQuestions } from '../parser/examParser';
+import React, { useState, useRef, useMemo } from 'react';
+import { Question } from '../types/exam';
+import { parseExamText } from '../parser/examParser';
+import { reviewExamQuestions } from '../utils/examReview';
+import { QuestionCard } from './QuestionCard';
 import { extractTextAndImagesFromDocx } from '../parser/wordExtractor';
 import { extractTextFromPdf } from '../parser/pdfExtractor';
 import {
@@ -36,13 +38,15 @@ export function ImportQuestionsModal({
   const [isExtracting, setIsExtracting] = useState(false);
   const [extractMessage, setExtractMessage] = useState('');
   const [rawText, setRawText] = useState('');
-  const [importMode, setImportMode] = useState<'replace' | 'append'>('replace');
+  const [importMode, setImportMode] = useState<'replace' | 'append'>(currentCount > 0 ? 'append' : 'replace');
   const [autoDistribute, setAutoDistribute] = useState(true);
   const [parsedQuestions, setParsedQuestions] = useState<Question[]>([]);
+  const [showPreview, setShowPreview] = useState(false);
   const [fileInfo, setFileInfo] = useState<{ name: string; size: string; type: string } | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const review = useMemo(() => reviewExamQuestions(parsedQuestions), [parsedQuestions]);
 
   if (!isOpen) return null;
 
@@ -120,8 +124,9 @@ export function ImportQuestionsModal({
   const handleApply = () => {
     if (parsedQuestions.length === 0) return;
 
-    const finalQuestions = normalizeExamQuestions(parsedQuestions);
-    onApplyQuestions(finalQuestions, importMode, autoDistribute);
+    if (review.invalidCount > 0 && !window.confirm('Một số câu chưa đủ nội dung hoặc đáp án. Nhập để chỉnh sửa tiếp?')) return;
+    if (importMode === 'replace' && currentCount > 0 && !window.confirm(`Thay thế toàn bộ ${currentCount} câu hiện tại?`)) return;
+    onApplyQuestions(parsedQuestions, importMode, autoDistribute);
     onClose();
   };
 
@@ -198,6 +203,12 @@ export function ImportQuestionsModal({
               />
               <div
                 onClick={() => { if (!isExtracting) fileInputRef.current?.click(); }}
+                onDragOver={(event) => event.preventDefault()}
+                onDrop={(event) => {
+                  event.preventDefault();
+                  const file = event.dataTransfer.files[0];
+                  if (file && !isExtracting) void handleProcessFile(file);
+                }}
                 className="group relative cursor-pointer rounded-2xl border-2 border-dashed border-gray-200 bg-gray-50/60 p-8 text-center transition hover:border-indigo-400 hover:bg-indigo-50/20"
               >
                 <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-xl bg-white shadow-xs group-hover:scale-105 transition">
@@ -221,7 +232,7 @@ export function ImportQuestionsModal({
                 </div>
               )}
 
-              {fileInfo && !isExtracting && (
+              {fileInfo && !isExtracting && !errorMessage && (
                 <div className="mt-3 flex items-center justify-between rounded-xl border border-gray-200 bg-white p-3 shadow-2xs">
                   <div className="flex items-center gap-2.5">
                     <FileCode className="h-5 w-5 text-indigo-600" />
@@ -245,6 +256,7 @@ export function ImportQuestionsModal({
               </label>
               <textarea
                 value={rawText}
+                disabled={isExtracting}
                 onChange={(e) => handleTextChange(e.target.value)}
                 rows={8}
                 placeholder="Câu 1: ...&#10;A. ...&#10;B. ...&#10;C. ...&#10;D. ...&#10;Đáp án: A"
@@ -287,6 +299,27 @@ export function ImportQuestionsModal({
                 </div>
               </div>
             </div>
+          )}
+
+          {parsedQuestions.length > 0 && (
+            <>
+              {review.invalidCount > 0 ? (
+                <details open className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
+                  <summary className="cursor-pointer font-semibold">{review.invalidCount} câu cần rà soát trước khi sử dụng</summary>
+                  <ul className="mt-2 max-h-40 space-y-1 overflow-auto pl-5 list-disc">
+                    {review.issues.flatMap((issues, index) => issues.map((issue, i) => (
+                      <li key={`${index}-${i}`}>Câu thứ {index + 1}: {issue}</li>
+                    )))}
+                  </ul>
+                </details>
+              ) : <p className="rounded-lg bg-emerald-50 p-3 text-xs text-emerald-800">Đủ cấu trúc và đáp án đã ghi nhận. Vẫn cần đối chiếu với đề gốc.</p>}
+              <div className="rounded-xl border border-gray-200 p-3">
+                <button type="button" aria-expanded={showPreview} onClick={() => setShowPreview(!showPreview)} className="text-sm font-semibold text-gray-800">{showPreview ? 'Ẩn xem trước' : 'Xem câu hỏi và đáp án đã nhận diện'}</button>
+                {showPreview && <div className="mt-3 max-h-80 overflow-y-auto space-y-3">
+                  {parsedQuestions.map(question => <QuestionCard key={question.id} question={question} showAnswer readOnly />)}
+                </div>}
+              </div>
+            </>
           )}
 
           {/* Action options */}
@@ -353,7 +386,7 @@ export function ImportQuestionsModal({
           </button>
           <button
             type="button"
-            disabled={parsedQuestions.length === 0 || isExtracting}
+            disabled={parsedQuestions.length === 0 || isExtracting || !!errorMessage}
             onClick={handleApply}
             className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-5 py-2 text-xs font-bold text-white shadow-xs hover:bg-indigo-700 disabled:opacity-40 transition"
           >

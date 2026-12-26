@@ -25,6 +25,8 @@ import { normalizeMathFormulas } from './mathConverter';
  */
 
 const OPTION_KEYS: OptionKey[] = ['A', 'B', 'C', 'D'];
+// A prompt starting with "Chọn đáp án ..." is not an answer declaration.
+const ANSWER_LINE_REGEX = /\n[ \t]*(?:(?:Đáp án|Đáp số|Key|Kết quả|ĐA|Answer(?:[ \t]*key)?|Correct answer|Ans)[ \t.:]+|Chọn(?:[ \t]*[:.][ \t]*|[ \t]+(?=[A-D][ \t]*$)))([^\n\r]+)/im;
 
 /**
  * Section headings: "PHẦN I. ...", "PART III ...", "UNIT 2 – ...", "SECTION A ...",
@@ -188,7 +190,7 @@ export function parseExamText(rawText: string, metadata?: Partial<Exam>): Exam {
   }
 
   // Step 3: Extract end-of-file answer table if present (e.g., BẢNG ĐÁP ÁN)
-  const tableAnswers = new Map<number, OptionKey>();
+  const tableAnswers = new Map<number, Set<OptionKey>>();
   const tableMatch = text.match(/(?:^|\n)(?:BẢNG ĐÁP ÁN|BẢNG TRẢ LỜI|ANSWER KEY)[\s.:]*\n*([\s\S]*)$/i);
   if (tableMatch && tableMatch.index !== undefined) {
     const tableContent = tableMatch[1];
@@ -197,7 +199,9 @@ export function parseExamText(rawText: string, metadata?: Partial<Exam>): Exam {
     while ((pMatch = pairRegex.exec(tableContent)) !== null) {
       const qNum = parseInt(pMatch[1], 10);
       const optKey = pMatch[2].toUpperCase() as OptionKey;
-      tableAnswers.set(qNum, optKey);
+      const answers = tableAnswers.get(qNum) ?? new Set<OptionKey>();
+      answers.add(optKey);
+      tableAnswers.set(qNum, answers);
     }
     text = text.substring(0, tableMatch.index).trim();
   }
@@ -234,7 +238,7 @@ export function parseExamText(rawText: string, metadata?: Partial<Exam>): Exam {
     const next = rawBlocks[i + 1];
     const hasOptions = /(?:^|\n|\t|\s{2,}|(?<=[.!?,\)\]])\s+|\s+(?=[A-D][.:\)]))(\*?)[A-D][\s.:\)]+/i.test(block.rawText);
     const hasSubItems = /(?:^|\n|\t|\s{2,})[a-d][\s.:\)]+/i.test(block.rawText);
-    const hasAnswer = /(?:^|\n)(?:Đáp án|Đáp số|Chọn|Key|Kết quả|ĐA)[\s.:]+/i.test(block.rawText);
+    const hasAnswer = ANSWER_LINE_REGEX.test(block.rawText);
 
     if (/^Bài\s*\d+/i.test(block.rawText) && !hasOptions && !hasSubItems && !hasAnswer && next && next.qNum === 1) {
       return false;
@@ -243,6 +247,10 @@ export function parseExamText(rawText: string, metadata?: Partial<Exam>): Exam {
   });
 
   const totalQuestions = validBlocks.length;
+  const numberCounts = new Map<number, number>();
+  for (const block of validBlocks) {
+    numberCounts.set(block.qNum, (numberCounts.get(block.qNum) ?? 0) + 1);
+  }
   const questionScores = distributeExamScores(totalQuestions, 10);
 
   // Helper to test if a match is inside a markdown table row
@@ -312,14 +320,14 @@ export function parseExamText(rawText: string, metadata?: Partial<Exam>): Exam {
       // Parse external answer line if present (e.g. "Đáp án: a) Đ, b) S, c) Đ, d) S" / "Answer: a) True, b) False")
       // and remove it from the block BEFORE splitting sub-items so it never leaks into item d)
       const tfAnswersMap = new Map<string, boolean>();
-      const ansMatch = blockContent.match(/\n[ \t]*(?:Đáp án|Đáp số|Chọn|Key|Kết quả|ĐA|Answer(?:\s*key)?|Correct answer|Ans)[\s.:]+([^\n\r]+)/i);
+      const ansMatch = blockContent.match(ANSWER_LINE_REGEX);
       if (ansMatch && ansMatch.index !== undefined) {
-        const tfRegex = /([a-d])[\s.:\)\-_]+([ĐS]|Đúng|Sai|True|False)(?=[,\s;.]|$)/gi;
+        const tfRegex = /([a-d])[\s.:\)\-_]+(Đúng|Dung|Sai|True|False|[ĐDS])(?=[,\s;.]|$)/gi;
         let tfM: RegExpExecArray | null;
         while ((tfM = tfRegex.exec(ansMatch[1])) !== null) {
           const k = tfM[1].toLowerCase();
           const v = tfM[2].toUpperCase();
-          const isTrue = v === 'Đ' || v === 'ĐÚNG' || v === 'TRUE';
+          const isTrue = ['Đ', 'D', 'ĐÚNG', 'DUNG', 'TRUE'].includes(v);
           tfAnswersMap.set(k, isTrue);
         }
         blockContent = (blockContent.substring(0, ansMatch.index) + blockContent.substring(ansMatch.index + ansMatch[0].length)).trim();
@@ -344,10 +352,12 @@ export function parseExamText(rawText: string, metadata?: Partial<Exam>): Exam {
 
         // Check for inline answer: e.g. "→ [ĐÚNG]", "-> [SAI]", "[ĐÚNG]", "[SAI]", "→ ĐÚNG"
         let itemAnswer: boolean | undefined = undefined;
-        const ansM = itemText.match(/(?:[→\-—\:]*\s*\[?(ĐÚNG|SAI|TRUE|FALSE|Đ|S)\]?)\s*$/i);
+        const ansM = itemText.match(/(?:[→\-—:]\s*)?\[(ĐÚNG|DUNG|SAI|TRUE|FALSE|Đ|D|S)\]\s*$|(?:[→—:]\s*|->\s*)(ĐÚNG|DUNG|SAI|TRUE|FALSE|Đ|D|S)\s*$/i);
         if (ansM) {
-          const v = ansM[1].toUpperCase();
-          itemAnswer = v === 'Đ' || v === 'ĐÚNG' || v === 'TRUE';
+          const v = (ansM[1] || ansM[2]).toUpperCase();
+          itemAnswer = ['Đ', 'D', 'ĐÚNG', 'DUNG', 'TRUE'].includes(v);
+          const externalAnswer = tfAnswersMap.get(curr.key);
+          if (externalAnswer !== undefined && externalAnswer !== itemAnswer) itemAnswer = undefined;
           itemText = itemText.substring(0, ansM.index).trim();
         } else {
           itemAnswer = tfAnswersMap.get(curr.key);
@@ -372,7 +382,7 @@ export function parseExamText(rawText: string, metadata?: Partial<Exam>): Exam {
       }
 
       let rawAnswerLine = '';
-      const ansMatch = blockContent.match(/\n[ \t]*(?:Đáp án|Đáp số|Chọn|Key|Kết quả|ĐA|Answer(?:\s*key)?|Correct answer|Ans)[\s.:]+([^\n\r]+)/i);
+      const ansMatch = blockContent.match(ANSWER_LINE_REGEX);
       if (ansMatch && ansMatch.index !== undefined) {
         rawAnswerLine = ansMatch[1].trim();
         blockContent = blockContent.substring(0, ansMatch.index) + blockContent.substring(ansMatch.index + ansMatch[0].length);
@@ -412,6 +422,7 @@ if (optionMatches.length > 0) {
         questionType = 'multiple_choice';
         questionContent = blockContent.substring(0, optionMatches[0].index).trim();
 
+        const answerCandidates = new Set<OptionKey>();
         for (let j = 0; j < optionMatches.length; j++) {
           const currOpt = optionMatches[j];
           const nextOpt = optionMatches[j + 1];
@@ -424,7 +435,7 @@ if (optionMatches.length > 0) {
           if (optText.length === 0 && j < optionMatches.length - 1) continue;
 
           if (currOpt.isAsterisk) {
-            detectedAnswer = currOpt.key;
+            answerCandidates.add(currOpt.key);
           }
 
           options.push({
@@ -439,18 +450,18 @@ if (optionMatches.length > 0) {
           options.length = 0;
           options.push(...nonEmptyOpts);
         }
-        const stdKeys: OptionKey[] = ['A', 'B', 'C', 'D'];
-        options.forEach((o, idx) => { o.key = stdKeys[idx] || 'D'; });
-if (!detectedAnswer && rawAnswerLine) {
+        if (rawAnswerLine) {
           const directChoice = rawAnswerLine.match(/^([A-D])\b/i);
           if (directChoice) {
-            detectedAnswer = directChoice[1].toUpperCase() as OptionKey;
+            answerCandidates.add(directChoice[1].toUpperCase() as OptionKey);
           }
         }
 
-        if (!detectedAnswer) {
-          detectedAnswer = tableAnswers.get(block.qNum) || tableAnswers.get(index + 1);
+        // A table keyed only by number cannot distinguish repeated numbers between sections.
+        if (numberCounts.get(block.qNum) === 1) {
+          for (const answer of tableAnswers.get(block.qNum) ?? []) answerCandidates.add(answer);
         }
+        detectedAnswer = answerCandidates.size === 1 ? [...answerCandidates][0] : undefined;
       } else {
         // Recognized as Short Answer (Part III)
         questionType = 'short_answer';
