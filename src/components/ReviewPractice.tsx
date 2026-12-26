@@ -1,6 +1,7 @@
 'use client';
 import {useState} from 'react';
 import type {Exam,Question,StudentAnswerValue} from '@/types/exam';
+import {mergeTrueFalseAnswer} from '@/utils/trueFalseAnswer';
 import {QuestionCard} from './QuestionCard';
 import {calculateScore} from '@/storage/examStorage';
 import {representableScoreTotal} from '@/utils/scoreWeights';
@@ -21,7 +22,8 @@ export function ReviewPractice({title,items,onBack}:{title:string;items:Item[];o
       <p className="rounded-xl bg-indigo-50 p-3 text-sm text-indigo-900">Đây là luyện tập trên thẻ này, không nộp bài hoặc ghi điểm vào lịch sử.</p>
     </header>
     {items.map(item=><QuestionCard key={item.question.id} question={item.question} displayNumber={item.displayNumber}
-      selectedOption={answers[item.question.id]} onSelectOption={(value:StudentAnswerValue)=>{if(!checked)setAnswers(last=>({...last,[item.question.id]:value}));}} showAnswer={checked} readOnly={checked}/>)}
+      selectedOption={answers[item.question.id]} onSelectOption={(value:StudentAnswerValue)=>{if(!checked)setAnswers(last=>({...last,[item.question.id]:value}));}}
+      onSelectTrueFalse={(key,value)=>{if(!checked)setAnswers(last=>({...last,[item.question.id]:mergeTrueFalseAnswer(last[item.question.id],key,value)}));}} showAnswer={checked} readOnly={checked}/>)}
     {summary&&<div role="status" className="rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-sm font-semibold text-emerald-900">Kết quả luyện tập: {summary.correctCount}/{items.length} câu đúng{representableScoreTotal(questions)?' · '+summary.score+'/'+summary.totalScore+' điểm':''}. Điểm chính thức không thay đổi.</div>}
     <div className="flex flex-wrap gap-2">
       {!checked?<button type="button" onClick={()=>{setChecked(true);}} className="rounded-xl bg-indigo-600 px-4 py-3 text-sm font-semibold text-white">Kiểm tra câu trả lời</button>:

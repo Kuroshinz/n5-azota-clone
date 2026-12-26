@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState, useRef } from 'react';
-import { Question, StudentAnswerValue } from '../types/exam';
+import { Question, StudentAnswerValue, SubQuestionItem } from '../types/exam';
 import { MathView } from './MathView';
 import { Flag, CheckCircle, XCircle, Check, X, Volume2, AlertCircle, PenTool } from 'lucide-react';
 
@@ -11,6 +11,7 @@ interface QuestionCardProps {
   selectedOption?: StudentAnswerValue;
   isFlagged?: boolean;
   onSelectOption?: (val: any) => void;
+  onSelectTrueFalse?: (key: SubQuestionItem['key'], value: boolean) => void;
   onToggleFlag?: () => void;
   showAnswer?: boolean;
   readOnly?: boolean;
@@ -23,6 +24,7 @@ export const QuestionCard: React.FC<QuestionCardProps> = ({
   selectedOption,
   isFlagged,
   onSelectOption,
+  onSelectTrueFalse,
   onToggleFlag,
   showAnswer = false,
   readOnly = false,
@@ -236,8 +238,8 @@ export const QuestionCard: React.FC<QuestionCardProps> = ({
                         type="button"
                         disabled={readOnly}
                         onClick={() => {
-                          const next = { ...tfAnswers, [item.key]: true };
-                          onSelectOption?.(next);
+                          if (onSelectTrueFalse) onSelectTrueFalse(item.key, true);
+                          else onSelectOption?.({ ...tfAnswers, [item.key]: true });
                         }}
                         className={`min-h-[38px] px-3.5 py-1.5 rounded-lg text-xs font-bold transition flex items-center justify-center gap-1 active:scale-95 touch-manipulation cursor-pointer ${
                           currentVal === true
@@ -253,8 +255,8 @@ export const QuestionCard: React.FC<QuestionCardProps> = ({
                         type="button"
                         disabled={readOnly}
                         onClick={() => {
-                          const next = { ...tfAnswers, [item.key]: false };
-                          onSelectOption?.(next);
+                          if (onSelectTrueFalse) onSelectTrueFalse(item.key, false);
+                          else onSelectOption?.({ ...tfAnswers, [item.key]: false });
                         }}
                         className={`min-h-[38px] px-3.5 py-1.5 rounded-lg text-xs font-bold transition flex items-center justify-center gap-1 active:scale-95 touch-manipulation cursor-pointer ${
                           currentVal === false
