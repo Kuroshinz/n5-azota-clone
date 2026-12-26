@@ -1,7 +1,8 @@
 'use client';
 import { examCode, examSharePath, examEntryPath, normalizeExamCode } from '@/utils/examCode';
 
-import React, { useState } from 'react';
+import {confirmCurrentShare} from '@/utils/currentExamShare';
+import React, { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import {ExamShareQr} from './ExamShareQr';
 import {
@@ -19,6 +20,10 @@ import {
 export interface ShareExamModalProps {
   isOpen: boolean;
   onClose: () => void;
+  actorId: string;
+  examIsPublic?: boolean;
+  editRevision?: string;
+  onUnavailable?: () => void;
   examId: string;
   examTitle: string;
   durationMinutes: number;
@@ -28,6 +33,7 @@ export interface ShareExamModalProps {
 export const ShareExamModal: React.FC<ShareExamModalProps> = ({
   isOpen,
   onClose,
+  actorId, examIsPublic, editRevision, onUnavailable,
   examId,
   examTitle,
   durationMinutes,
@@ -38,21 +44,37 @@ export const ShareExamModal: React.FC<ShareExamModalProps> = ({
   const [manual,setManual]=useState<string|null>(null);
   const [copying,setCopying]=useState(false);
 
+  const [unavailable,setUnavailable]=useState(false);
+  const active=useRef(0),pending=useRef(false);
+  useEffect(()=>{active.current++;return()=>{active.current++;};},[isOpen,actorId,examId,editRevision]);
+
+  const close=()=>{active.current++;onClose();};
   if (!isOpen) return null;
+  if(unavailable)return <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4">
+    <div className="w-full max-w-lg rounded-2xl bg-white p-6 shadow-2xl">
+      <p role="alert">Không xác nhận được phiên đăng nhập hoặc phiên bản đề hiện tại. Mở lại đề từ danh sách trước khi chia sẻ.</p>
+      <button type="button" onClick={close} className="mt-4 rounded-xl bg-indigo-600 px-4 py-2 text-white">Đóng</button>
+    </div>
+  </div>;
 
   const origin = typeof window !== 'undefined' ? window.location.origin : '';
   const examUrl = `${origin}${examSharePath(examId)}`;
 
   const copyValue=async(kind:'code'|'link')=>{
-    if(copying)return;
+    if(pending.current)return;
+    pending.current=true;const request=active.current;
     const value=kind==='code'?examCode(examId):examUrl;
     setManual(null);setCodeCopied(false);setCopied(false);setCopying(true);
     try{
+      const fresh=await confirmCurrentShare(actorId,{id:examId,title:examTitle,durationMinutes,totalQuestions,isPublic:examIsPublic,editRevision});
+      if(request!==active.current)return;
+      if(!fresh){setUnavailable(true);onUnavailable?.();return;}
       await navigator.clipboard.writeText(value);
+      if(request!==active.current)return;
       if(kind==='code'){setCodeCopied(true);setTimeout(()=>setCodeCopied(false),2000);}
       else{setCopied(true);setTimeout(()=>setCopied(false),2500);}
-    }catch{setManual(value);}
-    finally{setCopying(false);}
+    }catch{if(request===active.current)setManual(value);}
+    finally{pending.current=false;if(request===active.current)setCopying(false);}
   };
 
   return (
@@ -61,7 +83,7 @@ export const ShareExamModal: React.FC<ShareExamModalProps> = ({
         {/* Close Button */}
         <button
           type="button"
-          onClick={onClose}
+          onClick={close}
           className="absolute right-4 top-4 rounded-xl p-1.5 text-gray-400 hover:bg-gray-100 hover:text-gray-600 transition"
         >
           <X className="h-5 w-5" />
@@ -162,7 +184,7 @@ export const ShareExamModal: React.FC<ShareExamModalProps> = ({
         <div className="flex flex-wrap items-center justify-between gap-2 border-t border-gray-100 pt-4">
           <button
             type="button"
-            onClick={onClose}
+            onClick={close}
             className="rounded-xl border border-gray-200 px-4 py-2 text-xs font-semibold text-gray-600 hover:bg-gray-100 transition"
           >
             Đóng

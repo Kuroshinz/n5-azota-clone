@@ -1,5 +1,6 @@
 'use client';
 import {SessionRetryNotice} from '@/components/SessionRetryNotice';
+import { confirmCurrentShare } from '@/utils/currentExamShare';
 import { examInvite } from '@/utils/examInvite';
 import { examCode, examSharePath } from '@/utils/examCode';
 
@@ -50,6 +51,8 @@ export default function TeacherExamsPage() {
 function TeacherExamWorkspace({actorId}:{actorId:string}) {
   const actorHeaders={'x-zenox-expected-user':actorId};
   const listRequest=React.useRef(0);
+  const sharePending=React.useRef(false);
+  const [checkingShare,setCheckingShare]=useState(false);
   const [exams, setExams] = useState<Exam[]>([]);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [selectedShareExam, setSelectedShareExam] = useState<Exam | null>(null);
@@ -136,21 +139,36 @@ function TeacherExamWorkspace({actorId}:{actorId:string}) {
   }, []);
 
   const [manual, setManual] = useState<{id:string; text:string} | null>(null);
-  const copy = async (exam: Exam, kind: 'code' | 'link' | 'invite') => {
-    const text = kind === 'code' ? examCode(exam.id) : kind === 'link'
-      ? window.location.origin + examSharePath(exam.id)
-      : examInvite(exam.id, exam.title, window.location.origin);
-    const key = kind + ':' + exam.id;
-    setManual(null);
-    setCopiedId(null);
+  const invalidateShare=()=>{
+    listRequest.current++;settingsRequest.current++;
+    setExams([]);setSelectedShareExam(null);setSelectedSettingsExam(null);setExamToDelete(null);
+    setManual(null);setCopiedId(null);setToastMessage(null);setFailed(true);setIsLoading(false);
+  };
+  const withCurrentShare=async(exam:Exam,perform:(fresh:Exam,request:number)=>void|Promise<void>)=>{
+    if(sharePending.current)return;
+    sharePending.current=true;setCheckingShare(true);setManual(null);setCopiedId(null);
+    const request=listRequest.current;
+    try{
+      const fresh=await confirmCurrentShare(actorId,exam);
+      if(request!==listRequest.current)return;
+      if(!fresh){invalidateShare();return;}
+      await perform(fresh,request);
+    }finally{sharePending.current=false;setCheckingShare(false);}
+  };
+  const copy = (exam: Exam, kind: 'code' | 'link' | 'invite') => withCurrentShare(exam,async(fresh,request)=>{
+    const text = kind === 'code' ? examCode(fresh.id) : kind === 'link'
+      ? window.location.origin + examSharePath(fresh.id)
+      : examInvite(fresh.id, fresh.title, window.location.origin);
+    const key = kind + ':' + fresh.id;
     try {
       await navigator.clipboard.writeText(text);
+      if(request!==listRequest.current)return;
       setCopiedId(key);
       window.setTimeout(() => setCopiedId(current => current === key ? null : current), 2200);
     } catch {
-      setManual({id: exam.id, text});
+      if(request===listRequest.current)setManual({id: fresh.id, text});
     }
-  };
+  });
 
   const handleDeleteExam = async () => {
     if (!examToDelete || deletingId) return;
@@ -345,7 +363,7 @@ function TeacherExamWorkspace({actorId}:{actorId:string}) {
               >
                 <div>
                   <div className="mb-3 flex items-center justify-between">
-                    <button type="button" onClick={() => copy(exam, 'code')} aria-label={'Sao chép mã đề ' + examCode(exam.id)}
+                    <button type="button" disabled={checkingShare} onClick={() => copy(exam, 'code')} aria-label={'Sao chép mã đề ' + examCode(exam.id)}
                       className="inline-flex items-center gap-1.5 rounded-full bg-indigo-50 px-2.5 py-1.5 text-xs font-bold text-indigo-700 hover:bg-indigo-100">
                       <Copy className="h-3 w-3" />
                       <span aria-live="polite">{copiedId === 'code:' + exam.id ? 'Đã chép mã' : examCode(exam.id)}</span>
@@ -457,7 +475,7 @@ function TeacherExamWorkspace({actorId}:{actorId:string}) {
                     </button>
                   </div>
 
-                  <button type="button" onClick={() => copy(exam, 'invite')}
+                  <button type="button" disabled={checkingShare} onClick={() => copy(exam, 'invite')}
                     className="flex w-full items-center justify-center gap-2 rounded-xl bg-indigo-50 py-2.5 text-xs font-bold text-indigo-700 hover:bg-indigo-100">
                     <Copy className="h-4 w-4" />
                     <span aria-live="polite">{copiedId === 'invite:' + exam.id ? 'Đã chép lời mời' : 'Chép lời mời vào thi'}</span>
@@ -473,7 +491,7 @@ function TeacherExamWorkspace({actorId}:{actorId:string}) {
                   <div className="flex flex-wrap items-center gap-2">
                     <button
                       type="button"
-                      onClick={() => copy(exam, 'link')}
+                      disabled={checkingShare} onClick={() => copy(exam, 'link')}
                       className="min-w-0 flex-1 flex items-center justify-center gap-1.5 rounded-xl border border-gray-200 bg-gray-50 py-2 text-xs font-semibold text-gray-700 hover:bg-gray-100 transition cursor-pointer"
                     >
                       {copiedId === 'link:' + exam.id ? (
@@ -491,7 +509,7 @@ function TeacherExamWorkspace({actorId}:{actorId:string}) {
 
                     <button
                       type="button"
-                      onClick={() => setSelectedShareExam(exam)}
+                      disabled={checkingShare} onClick={() => void withCurrentShare(exam,fresh=>setSelectedShareExam(fresh))}
                       className="flex items-center justify-center gap-1.5 rounded-xl border border-indigo-200 bg-indigo-50/70 px-3 py-2 text-xs font-semibold text-indigo-700 hover:bg-indigo-100 transition cursor-pointer"
                       title="Mã QR & Chia sẻ nâng cao"
                     >
@@ -559,6 +577,10 @@ function TeacherExamWorkspace({actorId}:{actorId:string}) {
         <ShareExamModal
           isOpen={true}
           onClose={() => setSelectedShareExam(null)}
+          actorId={actorId}
+          examIsPublic={selectedShareExam.isPublic}
+          editRevision={selectedShareExam.editRevision}
+          onUnavailable={invalidateShare}
           examId={selectedShareExam.id}
           examTitle={selectedShareExam.title}
           durationMinutes={selectedShareExam.durationMinutes}

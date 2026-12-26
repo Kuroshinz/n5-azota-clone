@@ -815,6 +815,9 @@ export default function CreateExamPage() {
           onClose={() => {
             router.push('/teacher/exams');
           }}
+          actorId={user.id}
+          examIsPublic={publishedExam.isPublic}
+          editRevision={publishedExam.editRevision}
           examId={publishedExam.id}
           examTitle={publishedExam.title}
           durationMinutes={publishedExam.durationMinutes}
