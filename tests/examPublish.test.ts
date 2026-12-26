@@ -4,6 +4,7 @@ import { POST } from '../src/app/api/exams/route';
 import { authService } from '../src/server/authService';
 import { examService } from '../src/server/examService';
 import { parseExamText } from '../src/parser/examParser';
+import {MAX_DOCUMENT_TEXT_CHARS} from '../src/parser/documentLimits';
 import type { Exam } from '../src/types/exam';
 
 function postExam(body: unknown) {
@@ -53,6 +54,16 @@ describe('Publishing reviewed exams', () => {
     vi.stubEnv('NODE_ENV','production');
     expect((await postExam({rawText:good})).status).toBe(503);
     expect((await postExam({exam:parseExamText(good,{id:'legacy-no-db'})})).status).toBe(503);
+  });
+
+  it('rejects oversized direct raw import before any exam save',async()=>{
+    const save=vi.spyOn(examService,'saveExam');
+    try{
+      const response=await postExam({rawText:'X'.repeat(MAX_DOCUMENT_TEXT_CHARS+1),isPublic:false});
+      expect(response.status).toBe(413);
+      expect(await response.json()).toMatchObject({success:false});
+      expect(save).not.toHaveBeenCalled();
+    }finally{save.mockRestore();}
   });
 
   it('returns the confirmed exam and its actual question count', async () => {

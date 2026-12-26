@@ -11,6 +11,7 @@ import { examService,ExamReadUnavailable } from '@/server/examService';
 import { getAuthUser, isAdminOrOwner } from '@/server/authService';
 import { validExamQuestionSet } from '@/utils/examReview';
 import { parseExamText } from '@/parser/examParser';
+import { MAX_DOCUMENT_TEXT_CHARS } from '@/parser/documentLimits';
 import { randomUUID } from 'node:crypto';
 
 export async function GET(request: NextRequest) {
@@ -62,6 +63,11 @@ export async function POST(request: NextRequest) {
     const publishing = body.publish === true;
 
     if (body.rawText !== undefined && !publishing) {
+      // Apply the same conversion/source limit to legacy direct imports,
+      // not just UI file uploads. Reject before trim/regex parsing or save.
+      if(typeof body.rawText==='string'&&body.rawText.length>MAX_DOCUMENT_TEXT_CHARS){
+        return NextResponse.json({success:false,error:'Nội dung đề quá lớn (8 triệu ký tự). Hãy chia nội dung thành các đề nhỏ hơn.'},{status:413});
+      }
       const scheduleIssue = examSettingsError(body.settings);
       if (scheduleIssue) return NextResponse.json({ success: false, error: scheduleIssue }, { status: 400 });
       const duration=body.durationMinutes===undefined?45:Number(body.durationMinutes);
