@@ -1,0 +1,6 @@
+# P0 — recover teacher create work after reload
+
+- Tab-local, actor-keyed snapshot restores title, duration, privacy, raw source, exact edited current questions/IDs/order and source-conflict boundary. Stores only the latest review, not historical undo/redo or original uploaded files. No server migration.
+- Explicitly omit PIN/digest; when restored, block publication until a new PIN is chosen or teacher explicitly confirms no PIN. Other saved preferences remain intact. Private draft content (including answer keys) stays in same-origin sessionStorage for that tab; it is not cloud sync or cross-device backup.
+- Compare exact last-observed storage before writing; never overwrite corrupt/external changes. Report quota/unavailable storage and warn on unload when unsaved or PIN is present. Explicit discard affects only this tab's draft, not published paper or receipt. Clear only the exact submitted draft on confirmed POST. Recovered receipt (GET) leaves the draft because the currently unsent content cannot be certified.
+- Gate TypeScript, all Vitest, production build, disposable PG, desktop/mobile real localhost with source conflict, changed PIN, exact IDs/order, private publication, corrupt draft retention and no extra writes. Classroom stays QA-only.
