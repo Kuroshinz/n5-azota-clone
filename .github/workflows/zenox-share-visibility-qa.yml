@@ -1,7 +1,7 @@
 name: Zenox disposable localhost QA
 on:
   push:
-    branches: [qa/share-current-actor-20261226]
+    branches: [qa/share-visibility-20261226]
 permissions:
   contents: read
 jobs:
