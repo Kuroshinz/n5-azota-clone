@@ -1,4 +1,5 @@
 'use client';
+import {SessionRetryNotice} from '@/components/SessionRetryNotice';
 import { examInvite } from '@/utils/examInvite';
 import { examCode, examSharePath } from '@/utils/examCode';
 
@@ -6,7 +7,6 @@ import React, { useState, useEffect, useMemo } from 'react';
 import Link from 'next/link';
 import { Exam, Submission, ExamSettings, DEFAULT_EXAM_SETTINGS } from '../../../types/exam';
 import { periods, periodOf, nextEvent, type Period } from '@/utils/examSchedule';
-import { getSubmissions } from '../../../storage/examStorage';
 import { ShareExamModal } from '../../../components/ShareExamModal';
 import { ExamSettingsModal } from '../../../components/ExamSettingsModal';
 import { Navbar } from '../../../components/Navbar';
@@ -40,8 +40,9 @@ import {
 } from 'lucide-react';
 
 export default function TeacherExamsPage() {
-  const {user,loading}=useAuth();
+  const {user,loading,sessionUnavailable,refreshUser}=useAuth();
   if(loading)return <><Navbar/><p role="status" className="p-6">Đang xác nhận tài khoản…</p></>;
+  if(sessionUnavailable&&!user)return <SessionRetryNotice onRetry={()=>void refreshUser()}/>;
   if(!user)return <><Navbar/><p role="alert" className="p-6">Đăng nhập để quản lý đề thi. <Link href="/login" className="font-bold underline">Đăng nhập</Link></p></>;
   return <TeacherExamWorkspace key={user.id} actorId={user.id}/>;
 }
@@ -331,7 +332,7 @@ function TeacherExamWorkspace({actorId}:{actorId:string}) {
         {/* Exams Grid */}
         <div className="grid grid-cols-1 gap-6 md:grid-cols-2 2xl:grid-cols-3">
           {filteredExams.map(exam => {
-            const submissionsCount = exam.submissionCount ?? getSubmissions(exam.id).length;
+            const submissionsCount = typeof exam.submissionCount==='number'&&Number.isSafeInteger(exam.submissionCount)&&exam.submissionCount>=0?exam.submissionCount:null;
             const state = periodOf(exam.settings, now);
             const time = state === 'upcoming' ? exam.settings?.startTime : exam.settings?.endTime;
             const createdDate = new Date(exam.createdAt).toLocaleDateString('vi-VN');
@@ -417,7 +418,7 @@ function TeacherExamWorkspace({actorId}:{actorId:string}) {
                     </div>
                     <div className="flex items-center gap-1.5">
                       <Users className="h-4 w-4 text-indigo-600" />
-                      <strong className="text-indigo-700">{submissionsCount} bài nộp</strong>
+                      <strong className="text-indigo-700">{submissionsCount===null?'Chưa xác nhận số bài nộp':submissionsCount+' bài nộp'}</strong>
                     </div>
                   </div>
                 </div>
@@ -429,7 +430,7 @@ function TeacherExamWorkspace({actorId}:{actorId:string}) {
                     className="w-full flex items-center justify-center gap-2 rounded-xl bg-indigo-50 py-2.5 text-xs font-bold text-indigo-700 hover:bg-indigo-100 transition shadow-2xs"
                   >
                     <FileSpreadsheet className="h-4 w-4 text-indigo-600" />
-                    <span>Xem bảng điểm bài nộp ({submissionsCount})</span>
+                    <span>Xem bảng điểm bài nộp{submissionsCount===null?'':' ('+submissionsCount+')'}</span>
                   </Link>
 
                   {/* Row 1.5: Làm thử & Nhân bản */}
@@ -539,9 +540,9 @@ function TeacherExamWorkspace({actorId}:{actorId:string}) {
                     <button
                       type="button"
                       onClick={() => {setDeleteError('');setExamToDelete(exam);}}
-                      disabled={(exam.submissionCount ?? 0) > 0}
+                      disabled={submissionsCount!==0}
                       className="flex h-8 w-8 items-center justify-center rounded-xl border border-rose-200 bg-rose-50/50 text-rose-600 hover:bg-rose-100 transition cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
-                      title={(exam.submissionCount ?? 0) > 0 ? "Đề có bài nộp — hãy chuyển sang riêng tư" : "Xóa đề thi"}
+                      title={submissionsCount===null?"Chưa xác nhận số bài nộp — tải lại danh sách":submissionsCount>0?"Đề có bài nộp — hãy chuyển sang riêng tư":"Xóa đề thi"}
                     >
                       <Trash2 className="h-3.5 w-3.5" />
                     </button>
