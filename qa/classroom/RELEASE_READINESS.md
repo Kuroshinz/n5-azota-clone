@@ -67,3 +67,14 @@ Gate 228e5bd / 50746395458 passed TypeScript, regular Vitest, build, class PG an
 ### 2026-12-21: synchronize verified print and result protection
 - Previous classroom 13b4099 passed both gates 50773620502/50773620672: 484 regular + 36 classroom + 81 core PostgreSQL, 4 classroom and 86 core localhost flows. Class release remains unapproved.
 - Main 0518b4b includes combined result, leaderboard, print and mixed answer sheet; exact QA 9cef969 passed 50773659308 (553 Vitest, production build, 90 desktop/mobile flows). Synchronized class branch remains QA-only, no schema or production configuration change. Both fresh gates required.
+
+### 26/12/2026 — synchronize grant-time draft persistence and listening counts
+Classroom pending receipt QA 27c0877: 512 regular + 81 core PG, 36 class PG,
+124 core and 8 classroom desktop/mobile flows passed both disposable gates
+51943267035/51943267042. Confirm the already-graded immutable sheet after the
+deadline, refuse a missing/expired official grade, and retain the local draft.
+Main 2515347 (core QA 6639fdf, gate 51943098463) includes completed listening
+counts and initial lease/order persistence; 576 Vitest and 128 browser flows.
+Synchronize the exact main runtime files and their localhost regressions.
+No classroom production activation or DB/schema/secrets/config change.
+Both combined disposable gates required on the synchronized tree.

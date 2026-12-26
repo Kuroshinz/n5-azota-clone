@@ -3,6 +3,7 @@
 import React, { useState, useRef } from 'react';
 import { Question, StudentAnswerValue, SubQuestionItem } from '../types/exam';
 import { MathView } from './MathView';
+import {audioPlaybackLimit} from '../utils/audioPlayback';
 import { Flag, CheckCircle, XCircle, Check, X, Volume2, AlertCircle, PenTool } from 'lucide-react';
 
 interface QuestionCardProps {
@@ -13,6 +14,8 @@ interface QuestionCardProps {
   onSelectOption?: (val: any) => void;
   onSelectTrueFalse?: (key: SubQuestionItem['key'], value: boolean) => void;
   onToggleFlag?: () => void;
+  audioPlayCount?: number;
+  onAudioCompleted?: () => void;
   showAnswer?: boolean;
   readOnly?: boolean;
   fontSize?: 'normal' | 'large' | 'xlarge';
@@ -26,15 +29,18 @@ export const QuestionCard: React.FC<QuestionCardProps> = ({
   onSelectOption,
   onSelectTrueFalse,
   onToggleFlag,
+  audioPlayCount,
+  onAudioCompleted,
   showAnswer = false,
   readOnly = false,
   fontSize = 'normal',
 }) => {
   const qType = question.type || 'multiple_choice';
   const displayNum = displayNumber ?? question.id;
-  const [playCount, setPlayCount] = useState(0);
+  const [localPlayCount, setLocalPlayCount] = useState(0);
+  const playCount = audioPlayCount ?? localPlayCount;
   const audioRef = useRef<HTMLAudioElement | null>(null);
-  const playLimit = question.audioPlayLimit && question.audioPlayLimit > 0 ? question.audioPlayLimit : null;
+  const playLimit = audioPlaybackLimit(question);
   const isAudioLocked = playLimit !== null && playCount >= playLimit;
 
   const fontSizeClass =
@@ -55,7 +61,8 @@ export const QuestionCard: React.FC<QuestionCardProps> = ({
 
   const handleAudioEnded = () => {
     if (playLimit !== null) {
-      setPlayCount(prev => prev + 1);
+      if (onAudioCompleted) onAudioCompleted();
+      else setLocalPlayCount(prev => Math.min(prev+1,playLimit));
     }
   };
 

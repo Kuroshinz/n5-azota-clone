@@ -1,0 +1,57 @@
+// Disposable localhost and a generated silent PCM fixture only; no external audio.
+const {chromium}=require(process.env.PLAYWRIGHT_MODULE||'playwright');
+const assert=require('node:assert/strict');
+const {PrismaClient}=require('@prisma/client');
+const base='http://127.0.0.1:'+Number(process.env.QA_PORT||3108);
+assert.equal(process.env.ZENOX_QA_LOCAL_DB,'1');const url=new URL(process.env.DATABASE_URL);assert.equal(url.protocol,'postgresql:');assert.equal(url.hostname,'127.0.0.1');assert.ok(url.port);assert.equal(url.pathname,'/zenox_qa_delete');assert.equal(url.search,'');assert.equal(url.hash,'');
+const prisma=new PrismaClient();
+const pcm=Buffer.alloc(44+16000);pcm.write('RIFF',0);pcm.writeUInt32LE(pcm.length-8,4);pcm.write('WAVEfmt ',8);pcm.writeUInt32LE(16,16);pcm.writeUInt16LE(1,20);pcm.writeUInt16LE(1,22);pcm.writeUInt32LE(8000,24);pcm.writeUInt32LE(16000,28);pcm.writeUInt16LE(2,32);pcm.writeUInt16LE(16,34);pcm.write('data',36);pcm.writeUInt32LE(16000,40);
+const audioUrl=base+'/qa-listening-fixture.wav';
+(async()=>{const browser=await chromium.launch({headless:true,args:['--no-sandbox']});try{
+ for(const viewport of [{width:1280,height:800},{width:390,height:844}]){
+  const teacher=await browser.newContext({viewport,serviceWorkers:'block'}),guest=await browser.newContext({viewport,serviceWorkers:'block'}),tag=String(viewport.width).padStart(5,'0'),id='qa-listening-draft-'+tag;
+  await guest.route(audioUrl,route=>route.fulfill({status:200,contentType:'audio/wav',body:pcm}));
+  let r=await teacher.request.post(base+'/api/auth/register',{data:{phone:'09751'+tag,fullName:'QA Listening Teacher',password:'QA-Listening-12345'}});assert.equal(r.status(),200,await r.text());
+  const questions=[1,2].map(i=>({id:i,type:'multiple_choice',rawText:'QA',content:'QA listening question '+i,score:5,options:[{key:'A',content:'Listen '+i+' A'},{key:'B',content:'Listen '+i+' B'}],correctAnswer:'A',audioUrl,audioPlayLimit:i===1?2:0}));
+  r=await teacher.request.post(base+'/api/exams',{data:{publish:true,exam:{id,title:id,durationMinutes:20,totalQuestions:2,isPublic:true,createdAt:new Date().toISOString(),questions}}});assert.equal(r.status(),200,await r.text());
+  const p=await guest.newPage();
+  const enter=async()=>{await p.getByPlaceholder('Nhập họ và tên của bạn để nộp bài...').fill('QA Listening '+tag);await p.getByRole('button',{name:'Bắt đầu làm bài thi'}).click();await p.locator('#question-1').waitFor();};
+  await p.goto(base+'/exam/'+id);await enter();
+  const q1=p.locator('#question-1'),q2=p.locator('#question-2'),audio=q1.locator('audio');
+  const key=await p.waitForFunction(()=>Object.keys(sessionStorage).find(k=>k.startsWith('zenox:attempt:1:'))).then(x=>x.jsonValue());
+  const read=()=>p.evaluate(k=>JSON.parse(sessionStorage.getItem(k)),key);
+  const initial=await read();
+  await q1.getByText('Lượt nghe: 0/2',{exact:true}).waitFor();
+  await audio.evaluate(async el=>{await el.play();el.pause();});
+  assert.deepEqual((await read()).audioPlays,{});
+  const complete=locator=>locator.evaluate(el=>new Promise((resolve,reject)=>{el.addEventListener('ended',resolve,{once:true});el.play().catch(reject);}));
+  await complete(audio);
+  await q1.getByText('Lượt nghe: 1/2',{exact:true}).waitFor();
+  assert.deepEqual((await read()).audioPlays,{1:1});
+  await q1.getByText('Listen 1 A',{exact:true}).click();
+  await p.getByRole('button',{name:'Tập trung từng câu',exact:true}).click();
+  await q1.getByText('Lượt nghe: 1/2',{exact:true}).waitFor();
+  await p.getByRole('button',{name:'Câu tiếp theo',exact:true}).click();
+  await q2.getByText('Không giới hạn lượt nghe',{exact:true}).waitFor();
+  await complete(q2.locator('audio'));assert.deepEqual((await read()).audioPlays,{1:1});
+  await p.getByRole('button',{name:'Câu trước',exact:true}).click();
+  await q1.getByText('Lượt nghe: 1/2',{exact:true}).waitFor();
+  await p.reload();await enter();await q1.getByText('Lượt nghe: 1/2',{exact:true}).waitFor();
+  assert.equal((await read()).attemptId,initial.attemptId);
+  assert.deepEqual((await read()).answers,{1:'A'});
+  await complete(audio);await q1.getByText('Đã hết lượt nghe',{exact:true}).waitFor();
+  assert.deepEqual((await read()).audioPlays,{1:2});
+  await p.getByRole('button',{name:'Xem tất cả',exact:true}).click();
+  await q1.getByText('Đã hết lượt nghe',{exact:true}).waitFor();
+  assert.equal(await q1.locator('audio').count(),0);
+  await p.reload();await enter();await q1.getByText('Đã hết lượt nghe',{exact:true}).waitFor();
+  await q2.getByText('Listen 2 A',{exact:true}).click();
+  const [sw,w]=await p.evaluate(()=>[document.documentElement.scrollWidth,innerWidth]);assert.ok(sw<=w+1);
+  await p.getByRole('button',{name:'Nộp bài',exact:true}).click();const reply=p.waitForResponse(x=>x.url().endsWith('/api/submissions')&&x.request().method()==='POST');
+  await p.getByRole('button',{name:'Xác nhận nộp bài'}).click();r=await reply;assert.equal(r.status(),200,await r.text());assert.deepEqual(r.request().postDataJSON().answers,{1:'A',2:'A'});assert.equal(r.request().postDataJSON().attemptId,initial.attemptId);assert.equal(r.request().postDataJSON().audioPlays,undefined);
+  await p.waitForURL('**/result/**');
+  const rows=await prisma.submission.findMany({where:{examId:id}});assert.equal(rows.length,1);assert.equal(rows[0].score,10);
+  console.log('PASS',viewport,'real audio completed count survives view changes, reload and limit; pause and unlimited audio preserve independent answers');
+  await teacher.close();await guest.close();
+ }
+}finally{await browser.close();await prisma.$disconnect();}})().catch(e=>{console.error(e);process.exitCode=1});
