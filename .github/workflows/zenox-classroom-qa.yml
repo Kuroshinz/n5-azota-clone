@@ -1,7 +1,7 @@
 name: Zenox classroom disposable localhost QA
 on:
   push:
-    branches: [qa/classroom-sync-edit-receipt-20261226]
+    branches: [qa/classroom-sync-import-safety-20261226]
 permissions:
   contents: read
 jobs:
@@ -42,6 +42,7 @@ jobs:
           npx tsc --noEmit --incremental false
           npm test -- --reporter=dot
           npm run build
+          node -e "const files=require('./.next/server/app/api/parser/pdf/route.js.nft.json').files; for(const suffix of ['pdf-parse/dist/pdf-parse/cjs/pdf.worker.mjs','pdfjs-dist/legacy/build/pdf.worker.mjs']) if(!files.some(f=>f.endsWith(suffix))) throw Error('Missing PDF worker trace: '+suffix)"
       - name: PostgreSQL opt-in tests against fresh disposable service only
         env:
           DATABASE_URL: postgresql://qa:QA_fixture_only@127.0.0.1:55438/zenox_qa_classroom

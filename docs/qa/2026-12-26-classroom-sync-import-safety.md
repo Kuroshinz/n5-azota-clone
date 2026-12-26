@@ -1,0 +1,3 @@
+# Classroom synchronization — safe document imports
+Prior classroom QA 7245c03 passed both core 51971238836 (142 Chromium cases) and class 51971238778 (8 Chromium cases). Synchronize source import cancellation production c697b3a (gate 51977000959, 590 Vitest, 144 browser cases) and staged parser-boundary + non-destructive editor import candidate 74cfd7e. Include real PDF/DOCX worker trace and all new browser tests; run both disposable gates.
+Classroom schema remains local-only and has not been approved for production. Do not merge this branch or apply its schema/configuration in production. No production data or credentials used.

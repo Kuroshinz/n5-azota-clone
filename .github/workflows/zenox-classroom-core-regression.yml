@@ -1,7 +1,7 @@
 name: Zenox disposable localhost QA
 on:
   push:
-    branches: [qa/classroom-sync-edit-receipt-20261226]
+    branches: [qa/classroom-sync-import-safety-20261226]
 permissions:
   contents: read
 jobs:
@@ -42,6 +42,7 @@ jobs:
           npx tsc --noEmit --incremental false
           npm test -- --reporter=dot
           npm run build
+          node -e "const files=require('./.next/server/app/api/parser/pdf/route.js.nft.json').files; for(const suffix of ['pdf-parse/dist/pdf-parse/cjs/pdf.worker.mjs','pdfjs-dist/legacy/build/pdf.worker.mjs']) if(!files.some(f=>f.endsWith(suffix))) throw Error('Missing PDF worker trace: '+suffix)"
       - name: PostgreSQL opt-in tests against fresh disposable service only
         env:
           DATABASE_URL: postgresql://qa:QA_fixture_only@127.0.0.1:55438/zenox_qa_delete
@@ -85,7 +86,7 @@ jobs:
             sleep 1
           done
           curl -fsS --noproxy '*' "http://127.0.0.1:$QA_PORT/login" >/dev/null
-          for test in qa-confirmed-receipt-reload qa-teacher-edit-draft qa-teacher-create-draft qa-editor-share-guard qa-create-publish-receipt qa-teacher-clone-intent qa-clock-monotonic qa-attempt-initial-draft qa-audio-draft qa-exam-navigation-draft qa-true-false-immediate qa-immediate-answer-save qa-share-current-actor qa-share-copy-privacy qa-account-dashboard-retry qa-teacher-gradebook-export qa-teacher-session-count qa-secondary-session-retry qa-result-actions qa-confirmed-exam-receipt qa-exam-auth-retry qa-exam-exit-session qa-admin-actor qa-exam-session-continuity qa-settings-actor qa-http-only-session qa-result-view-actor qa-print-paper-actor qa-teacher-gradebook-actor qa-teacher-workspace-actor qa-editor-current-actor qa-attempt-issue-current qa-preview-receipt-snapshot qa-submission-read-snapshot qa-exam-read-snapshot qa-legacy-pin-boundary qa-admin-read-authority qa-profile-recovery qa-session-mutation qa-admin-exam-authority qa-admin-account-create qa-admin-submission-delete qa-admin-account-mutation qa-account-delete-revision qa-admin-visibility qa-admin-delete-revision qa-delete-revision qa-clone-draft qa-admin-metadata-guard qa-result-practice qa-score-integrity qa-legacy-write-revision qa-settings-patch qa-attempt-storage qa-attempt-recovery qa-semantic-answers qa-exam-attempt-identity qa-proctoring-lifecycle qa-draft-protection qa-exam-clock qa-exam-schedule qa-submission-payload qa-submission-access qa-exam-version qa-proctoring-safety qa-submission-reads qa-exam-reads qa-result-publication qa-submission-corruption qa-admin-analytics-integrity qa-admin-csv-safety; do
+          for test in qa-edit-import-safety qa-parser-boundary qa-import-cancel qa-confirmed-receipt-reload qa-teacher-edit-draft qa-teacher-create-draft qa-editor-share-guard qa-create-publish-receipt qa-teacher-clone-intent qa-clock-monotonic qa-attempt-initial-draft qa-audio-draft qa-exam-navigation-draft qa-true-false-immediate qa-immediate-answer-save qa-share-current-actor qa-share-copy-privacy qa-account-dashboard-retry qa-teacher-gradebook-export qa-teacher-session-count qa-secondary-session-retry qa-result-actions qa-confirmed-exam-receipt qa-exam-auth-retry qa-exam-exit-session qa-admin-actor qa-exam-session-continuity qa-settings-actor qa-http-only-session qa-result-view-actor qa-print-paper-actor qa-teacher-gradebook-actor qa-teacher-workspace-actor qa-editor-current-actor qa-attempt-issue-current qa-preview-receipt-snapshot qa-submission-read-snapshot qa-exam-read-snapshot qa-legacy-pin-boundary qa-admin-read-authority qa-profile-recovery qa-session-mutation qa-admin-exam-authority qa-admin-account-create qa-admin-submission-delete qa-admin-account-mutation qa-account-delete-revision qa-admin-visibility qa-admin-delete-revision qa-delete-revision qa-clone-draft qa-admin-metadata-guard qa-result-practice qa-score-integrity qa-legacy-write-revision qa-settings-patch qa-attempt-storage qa-attempt-recovery qa-semantic-answers qa-exam-attempt-identity qa-proctoring-lifecycle qa-draft-protection qa-exam-clock qa-exam-schedule qa-submission-payload qa-submission-access qa-exam-version qa-proctoring-safety qa-submission-reads qa-exam-reads qa-result-publication qa-submission-corruption qa-admin-analytics-integrity qa-admin-csv-safety; do
             echo "::group::$test"
             timeout 75s node "scripts/$test.cjs"
             echo '::endgroup::'
