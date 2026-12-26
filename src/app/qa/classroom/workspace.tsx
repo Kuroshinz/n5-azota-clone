@@ -5,6 +5,7 @@ import {inspectClassroomDraft,parseClassroomDraft,writeClassroomDraft,removeClas
 import { useEffect,useRef,useState } from 'react';
 import { MathView } from '@/components/MathView';
 import { QuestionCard } from '@/components/QuestionCard';
+import {mergeTrueFalseAnswer} from '@/utils/trueFalseAnswer';
 import {evaluateQuestion,formatQuestionPoints} from '@/utils/questionGrade';
 import { Navbar } from '@/components/Navbar';
 import { fromLocalDateTime,toLocalDateTime } from '@/utils/examSettings';
@@ -240,6 +241,9 @@ export default function ClassroomWorkspace(){
     const next={...latestAnswers.current,[qid]:value};replaceAnswers(next);
     writeDraft(next);
   }
+  function changedTrueFalse(qid:number,key:'a'|'b'|'c'|'d',value:boolean){
+    changed(qid,mergeTrueFalseAnswer(latestAnswers.current[qid],key,value));
+  }
   function begin(assignmentId:string){
     if(refreshPending.current||busyRef.current||!data)return;
     if(identityChanged){setError('Hãy dùng lại tài khoản của lượt thi cũ trước khi mở bài khác.');return;}
@@ -358,7 +362,7 @@ export default function ClassroomWorkspace(){
              q.type==='true_false'?(q.subItems||[]).map(sub=>{
                const previous=typeof answers[q.id]==='object'?answers[q.id] as Record<'a'|'b'|'c'|'d',boolean>:undefined;
                return <div key={sub.key} className="space-y-1"><div className="min-w-0 break-words">{sub.key}. <MathView content={sub.content}/></div><div className="flex gap-2">
-                {[true,false].map(val=><button type="button" key={String(val)} aria-pressed={previous?.[sub.key]===val} className={'rounded-lg border px-3 py-1.5 '+(previous?.[sub.key]===val?'bg-indigo-100 border-indigo-500':'')} onClick={()=>changed(q.id,{...previous,[sub.key]:val} as StudentAnswerValue)}>{val?'Đúng':'Sai'}</button>)}</div></div>;
+                {[true,false].map(val=><button type="button" key={String(val)} aria-pressed={previous?.[sub.key]===val} className={'rounded-lg border px-3 py-1.5 '+(previous?.[sub.key]===val?'bg-indigo-100 border-indigo-500':'')} onClick={()=>changedTrueFalse(q.id,sub.key,val)}>{val?'Đúng':'Sai'}</button>)}</div></div>;
              }):
              q.options.map(opt=><label key={opt.key} className="flex min-w-0 gap-2 items-start rounded-xl border p-2 cursor-pointer"><input type="radio" name={'q'+q.id} checked={answers[q.id]===opt.key} onChange={()=>changed(q.id,opt.key)}/><div className="break-words min-w-0">{opt.key}. <MathView content={opt.content}/></div></label>)}
           </fieldset>)}

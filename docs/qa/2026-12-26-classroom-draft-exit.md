@@ -5,3 +5,9 @@
 - Chỉ nhánh QA, không kích hoạt classroom, không đụng schema/cấu hình DB production. Chờ cả hai gate.
 
 Đồng bộ main 1e93b40 (c2bd7f8, gate 51917403640 SUCCESS: 492 + 81 Vitest, 120 browser) và hồi quy bảo vệ đáp án đồng bộ.
+
+Follow-up: apply true/false deltas against the current answer ref rather than
+rendered previous subanswers, and add a second question to the quota/exit
+fixture. Six synchronous part inputs must preserve all four values, including
+false; failed storage, cancellation, export and official grade must preserve
+both questions. QA only; no class production activation.

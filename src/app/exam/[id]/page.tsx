@@ -5,7 +5,8 @@ import React, { useState, useEffect, useRef } from 'react';
 import { useParams, useRouter, useSearchParams } from 'next/navigation';
 import { useAuth } from '../../../context/AuthContext';
 import Link from 'next/link';
-import { Exam, Question, StudentAnswerValue, Submission, DEFAULT_EXAM_SETTINGS } from '../../../types/exam';
+import { mergeTrueFalseAnswer } from '../../../utils/trueFalseAnswer';
+import { Exam, Question, StudentAnswerValue, SubQuestionItem, Submission, DEFAULT_EXAM_SETTINGS } from '../../../types/exam';
 import { draftIndexKey, draftKey, questionOrder, readAttempt, secondsLeft, inspectDraftForStart, findDraftBackup, prepareDraftBackup, pendingDraftProof, captureDraftStorage, draftStorageMatches, writeAttemptDraft, clearAttemptDraft, type DraftStorageSnapshot } from '@/utils/attemptDraft';
 import { shuffleExamQuestions, validateExamAccess } from '../../../utils/examSettings';
 import { useProctoring } from '../../../hooks/useProctoring';
@@ -470,6 +471,10 @@ function ExamSession() {
     // reload or timer must not depend on a later passive React effect.
     persist(false);
     setAnswers(next);
+  };
+
+  const handleSelectTrueFalse = (questionId: number, key: SubQuestionItem['key'], value: boolean) => {
+    handleSelectOption(questionId, mergeTrueFalseAnswer(latestAnswers.current[questionId], key, value));
   };
 
   const handleToggleFlag = (questionId: number) => {
@@ -1291,6 +1296,7 @@ function ExamSession() {
             <div className="flex items-center gap-1 bg-slate-100 p-0.5 rounded-xl border border-slate-200">
               <button
                 type="button"
+                aria-label="Xem tất cả"
                 onClick={() => setViewMode('all')}
                 className={`flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-bold transition cursor-pointer ${
                   viewMode === 'all'
@@ -1303,6 +1309,7 @@ function ExamSession() {
               </button>
               <button
                 type="button"
+                aria-label="Tập trung từng câu"
                 onClick={() => setViewMode('single')}
                 className={`flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-bold transition cursor-pointer ${
                   viewMode === 'single'
@@ -1362,6 +1369,7 @@ function ExamSession() {
                   selectedOption={answers[q.id]}
                   isFlagged={flaggedIds.has(q.id)}
                   onSelectOption={val => handleSelectOption(q.id, val)}
+                  onSelectTrueFalse={(key, value) => handleSelectTrueFalse(q.id, key, value)}
                   onToggleFlag={() => handleToggleFlag(q.id)}
                   readOnly={storageConflict}
                   showAnswer={false}
@@ -1378,6 +1386,7 @@ function ExamSession() {
                     selectedOption={answers[displayQuestions[currentQuestionIndex].id]}
                     isFlagged={flaggedIds.has(displayQuestions[currentQuestionIndex].id)}
                     onSelectOption={val => handleSelectOption(displayQuestions[currentQuestionIndex].id, val)}
+                    onSelectTrueFalse={(key, value) => handleSelectTrueFalse(displayQuestions[currentQuestionIndex].id, key, value)}
                     onToggleFlag={() => handleToggleFlag(displayQuestions[currentQuestionIndex].id)}
                     readOnly={storageConflict}
                     showAnswer={false}
