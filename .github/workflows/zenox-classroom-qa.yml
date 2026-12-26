@@ -1,7 +1,7 @@
 name: Zenox classroom disposable localhost QA
 on:
   push:
-    branches: [qa/classroom-raw-api-boundary-20261227]
+    branches: [qa/classroom-question-workers-20261227]
 permissions:
   contents: read
 jobs:

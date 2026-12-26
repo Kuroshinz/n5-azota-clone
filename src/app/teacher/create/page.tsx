@@ -7,7 +7,7 @@ import {publishReceiptKey,readPublishReceipt,serializePublishReceipt,matchesPubl
 import React, { useState, useMemo, useRef, useEffect, useLayoutEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
-import { parseExamText } from '../../../parser/examParser';
+import {useParsedExamSource} from '../../../hooks/useParsedExamSource';
 import { checkDocumentInput, checkDocumentText, checkSourceEdit, DocumentBoundaryError } from '../../../parser/documentLimits';
 import { extractDocxInBrowser } from '../../../parser/docxWorkerClient';
 import { cleanPdfExamText, normalizePdfInlineChoices } from '../../../parser/pdfTextCleanup';
@@ -151,7 +151,9 @@ export default function CreateExamPage() {
   } | null>(null);
 
   const [publishedExam, setPublishedExam] = useState<Exam | null>(null);
-  const parsedQuestions = useMemo(() => parseExamText(rawText).questions, [rawText]);
+  const parsedSource=useParsedExamSource(rawText,user?.id===draftActor?draftActor:null);
+  const parsedQuestions=parsedSource.questions;
+  const sourceBusy=parsedSource.pending||!!parsedSource.error;
   const questions = edited?.history.current ?? parsedQuestions;
   const sourceChanged = edited !== null && edited.source !== rawText;
   const review = useMemo(() => reviewExamQuestions(questions), [questions]);
@@ -343,6 +345,7 @@ export default function CreateExamPage() {
   };
 
   const handleInsertTemplate = (type: 'mc' | 'tf' | 'sa' | 'math' | 'table' | 'data-table') => {
+    if(sourceBusy)return;
     const nextNum = parsedQuestions.length + 1;
     let snippet = '';
 
@@ -403,7 +406,7 @@ export default function CreateExamPage() {
   };
 
   const handleSaveExam = async () => {
-    if (saving.current || importSession.active() || publishedExam || confirmedReceipt || !receiptReady || receiptBlocked) return;
+    if (saving.current || importSession.active() || sourceBusy || publishedExam || confirmedReceipt || !receiptReady || receiptBlocked) return;
     setPublishError('');
     if (!user || draftActor!==user.id) {
       setPublishError('Đăng nhập để xuất bản đề thi.');
@@ -545,7 +548,7 @@ export default function CreateExamPage() {
             {/* Save Button */}
             <button
               onClick={handleSaveExam}
-              disabled={isSaving || isExtracting || Boolean(publishedExam) || Boolean(confirmedReceipt) || !receiptReady || receiptBlocked || needsPinReview}
+              disabled={isSaving || isExtracting || sourceBusy || Boolean(publishedExam) || Boolean(confirmedReceipt) || !receiptReady || receiptBlocked || needsPinReview}
               className="zenox-primary flex items-center gap-2 rounded-xl px-5 py-2 text-sm font-semibold disabled:opacity-50"
             >
               {isSaving ? (
@@ -838,7 +841,7 @@ export default function CreateExamPage() {
                     <div className="flex flex-wrap items-center gap-1.5 text-xs">
                       <button
                         type="button"
-                        onClick={() => handleInsertTemplate('mc')}
+                        disabled={sourceBusy} onClick={() => handleInsertTemplate('mc')}
                         className="rounded-lg bg-indigo-50 border border-indigo-200 px-2 py-1 text-[11px] font-bold text-indigo-700 hover:bg-indigo-100 transition cursor-pointer"
                         title="Chèn mẫu trắc nghiệm 4 lựa chọn"
                       >
@@ -846,7 +849,7 @@ export default function CreateExamPage() {
                       </button>
                       <button
                         type="button"
-                        onClick={() => handleInsertTemplate('tf')}
+                        disabled={sourceBusy} onClick={() => handleInsertTemplate('tf')}
                         className="rounded-lg bg-emerald-50 border border-emerald-200 px-2 py-1 text-[11px] font-bold text-emerald-700 hover:bg-emerald-100 transition cursor-pointer"
                         title="Chèn mẫu đúng / sai 4 ý"
                       >
@@ -854,7 +857,7 @@ export default function CreateExamPage() {
                       </button>
                       <button
                         type="button"
-                        onClick={() => handleInsertTemplate('sa')}
+                        disabled={sourceBusy} onClick={() => handleInsertTemplate('sa')}
                         className="rounded-lg bg-purple-50 border border-purple-200 px-2 py-1 text-[11px] font-bold text-purple-700 hover:bg-purple-100 transition cursor-pointer"
                         title="Chèn mẫu trả lời ngắn"
                       >
@@ -862,7 +865,7 @@ export default function CreateExamPage() {
                       </button>
                       <button
                         type="button"
-                        onClick={() => handleInsertTemplate('data-table')}
+                        disabled={sourceBusy} onClick={() => handleInsertTemplate('data-table')}
                         className="rounded-lg bg-emerald-50 border border-emerald-200 px-2 py-1 text-[11px] font-bold text-emerald-700 hover:bg-emerald-100 transition flex items-center gap-1 cursor-pointer"
                         title="Chèn bảng số liệu (vật lý, hóa học, toán học)"
                       >
@@ -871,7 +874,7 @@ export default function CreateExamPage() {
                       </button>
                       <button
                         type="button"
-                        onClick={() => handleInsertTemplate('table')}
+                        disabled={sourceBusy} onClick={() => handleInsertTemplate('table')}
                         className="rounded-lg bg-cyan-50 border border-cyan-200 px-2 py-1 text-[11px] font-bold text-cyan-700 hover:bg-cyan-100 transition cursor-pointer"
                         title="Chèn bảng đáp án cuối đề để hệ thống tự khớp"
                       >
@@ -879,7 +882,7 @@ export default function CreateExamPage() {
                       </button>
                       <button
                         type="button"
-                        onClick={() => handleInsertTemplate('math')}
+                        disabled={sourceBusy} onClick={() => handleInsertTemplate('math')}
                         className="rounded-lg bg-amber-50 border border-amber-200 px-2 py-1 text-[11px] font-bold text-amber-700 hover:bg-amber-100 transition flex items-center gap-0.5 cursor-pointer"
                         title="Chèn mẫu công thức Toán KaTeX"
                       >
@@ -905,7 +908,13 @@ export default function CreateExamPage() {
             </div>
           </div>
 
-          <ExamQuestionReview
+          {sourceBusy?<section aria-label="Phân tích câu hỏi" className="min-w-0 rounded-2xl border border-slate-200 bg-white p-4">
+            {parsedSource.pending?<p role="status" className="text-sm text-indigo-800">Đang phân tích câu hỏi trong tiến trình riêng… Nội dung nguồn và các chỉnh sửa trước vẫn được giữ.</p>:
+              <div role="alert" className="space-y-3 text-sm text-rose-800">
+                <p>{parsedSource.error} Nội dung nguồn và các chỉnh sửa trước vẫn được giữ.</p>
+                <button type="button" onClick={parsedSource.retry} className="rounded border border-indigo-300 bg-white px-3 py-2 font-semibold text-indigo-800">Phân tích lại nội dung</button>
+              </div>}
+          </section>:<ExamQuestionReview
             questions={questions}
             review={review}
             sourceChanged={sourceChanged}
@@ -923,7 +932,7 @@ export default function CreateExamPage() {
               source: current?.source ?? rawText,
               history: recordQuestionEdit(current?.history ?? startQuestionHistory(parsedQuestions), updated),
             }))}
-          />
+          />}
         </div>
       </main>
 
