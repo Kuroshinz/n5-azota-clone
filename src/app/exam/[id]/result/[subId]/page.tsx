@@ -829,6 +829,7 @@ export default function ExamResultPage() {
                   </Link>
                   <Link
                     href={`/exam/${exam.id}`}
+                    target="_blank" rel="noopener noreferrer"
                     className="flex w-full items-center justify-center gap-1.5 rounded-xl bg-indigo-50 py-2.5 text-xs font-bold text-indigo-700 hover:bg-indigo-100 transition"
                   >
                     <RotateCcw className="h-3.5 w-3.5" />

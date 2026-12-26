@@ -9,6 +9,7 @@ import { audioPlaybackLimit,type AudioPlays } from '../../../utils/audioPlayback
 import { mergeTrueFalseAnswer } from '../../../utils/trueFalseAnswer';
 import { Exam, Question, StudentAnswerValue, SubQuestionItem, Submission, DEFAULT_EXAM_SETTINGS } from '../../../types/exam';
 import { draftIndexKey, draftKey, questionOrder, readAttempt, secondsLeft, inspectDraftForStart, findDraftBackup, prepareDraftBackup, pendingDraftProof, captureDraftStorage, draftStorageMatches, writeAttemptDraft, clearAttemptDraft, type DraftStorageSnapshot } from '@/utils/attemptDraft';
+import {confirmedReceiptKey,readConfirmedReceipt,storeConfirmedReceipt} from '@/utils/confirmedAttemptReceipt';
 import { shuffleExamQuestions, validateExamAccess } from '../../../utils/examSettings';
 import { useProctoring } from '../../../hooks/useProctoring';
 import { countedViolation, shouldCollectExam } from '@/proctoring/violationPolicy';
@@ -621,6 +622,14 @@ function ExamSession() {
         const key = await draftKey(examId, identity, isRetryParam, questionsToDisplay);
         const index = await draftIndexKey(examId,identity,isRetryParam);
         draftCandidate.current = { identity, key };
+        const receiptRaw=sessionStorage.getItem(confirmedReceiptKey(index));
+        if(receiptRaw!==null){
+          setProtectedDraft(true);
+          setAccessError(readConfirmedReceipt(receiptRaw)
+            ? 'Lượt thi này đã có mã xác nhận nộp bài. Hãy kiểm tra bài đã nộp hoặc mở lượt khác trong thẻ mới.'
+            : 'Mã xác nhận nộp bài đã lưu không đọc được. Hệ thống giữ nguyên dữ liệu; hãy mở lượt khác trong thẻ mới nếu cần.');
+          return;
+        }
         const snapshot=captureDraftStorage(sessionStorage,key,index);
         const decision = inspectDraftForStart(sessionStorage, key, index, questionsToDisplay, duration, serverTime());
         if (decision.kind === 'protected') {
@@ -767,7 +776,11 @@ function ExamSession() {
         setHasStarted(false);
         return;
       }
-      if(data.alreadySubmitted===false)try { if (storageKey.current&&indexKey.current&&draftSnapshot.current) clearAttemptDraft(sessionStorage,storageKey.current,indexKey.current,draftSnapshot.current); } catch {}
+      if(!isPreview&&data.alreadySubmitted===false)try {
+        if(storageKey.current&&indexKey.current&&draftSnapshot.current&&attemptToken.current&&
+          storeConfirmedReceipt(sessionStorage,indexKey.current,{attemptId:pendingAttempt.current,examVersion:version.current,attemptToken:attemptToken.current,submissionId:submission.id}))
+          clearAttemptDraft(sessionStorage,storageKey.current,indexKey.current,draftSnapshot.current);
+      } catch {}
       if (isPreview) {
         setHasStarted(false);
         setPreviewResult(submission);
@@ -795,11 +808,15 @@ function ExamSession() {
   };
   const exportAnswers=(data:object)=>downloadFile(JSON.stringify(data,null,2),'application/json','Zenox-bai-lam-chua-nop.json');
   const downloadDraft = () => exportAnswers({examId:exam.id,examVersion:version.current,attemptId:pendingAttempt.current,answers:latestAnswers.current});
-  const lookupSavedDraft=async()=>{
+  const lookupSavedIdentity=async()=>{
     const name=user?.fullName||studentName.trim();
     if(!name)throw new Error('Nhập đúng họ tên đã dùng lúc làm bài để tìm bản nháp.');
     const identity=user?.id?'account:'+user.id:'guest:'+JSON.stringify([name,studentPhone.trim()]);
     const index=await draftIndexKey(examId,identity,isRetryParam);
+    return {identity,index};
+  };
+  const lookupSavedDraft=async()=>{
+    const {identity,index}=await lookupSavedIdentity();
     const currentKey=draftCandidate.current?.identity===identity ? draftCandidate.current.key :
       readyId===examId && !locked && displayQuestions.length ? await draftKey(examId,identity,isRetryParam,displayQuestions) : undefined;
     return findDraftBackup(sessionStorage,index,currentKey);
@@ -820,10 +837,12 @@ function ExamSession() {
     if(starting.current||recovering.current||submitInFlight.current||isPreview)return;
     recovering.current=true;setIsRecovering(true);setRecoverMessage(null);
     try{
-      const proof=hasStarted && pendingAttempt.current&&attemptToken.current&&version.current
+      const pendingProof=hasStarted && pendingAttempt.current&&attemptToken.current&&version.current
         ? {attemptId:pendingAttempt.current,attemptToken:attemptToken.current,examVersion:version.current}
         : pendingDraftProof(await lookupSavedDraft());
-      if(!proof){setRecoverMessage('Không tìm thấy bản nháp đang chờ xác nhận nộp bài có mã xác thực. Bản nháp vẫn được giữ.');return;}
+      const receipt=!pendingProof&&!hasStarted?readConfirmedReceipt(sessionStorage.getItem(confirmedReceiptKey((await lookupSavedIdentity()).index))):null;
+      const proof=pendingProof||(receipt&&{attemptId:receipt.attemptId,examVersion:receipt.examVersion,attemptToken:receipt.attemptToken});
+      if(!proof){setRecoverMessage('Không tìm thấy bản nháp đang chờ xác nhận hoặc mã xác nhận nộp bài trong thẻ này.');return;}
       const response=await fetch('/api/submissions/recover',{method:'POST',headers:{'Content-Type':'application/json'},
         body:JSON.stringify({examId,...proof,expectedUserId:hasStarted?candidate.current?.userId:user?.id??null})});
       const data=await response.json();
@@ -831,11 +850,12 @@ function ExamSession() {
       if(!response.ok||!data.success||typeof data.submissionId!=='string'||!/^sub-[a-f0-9]{64}$/.test(data.submissionId)){
         setRecoverMessage(data.error||'Chưa xác nhận được bài đã nộp. Bản nháp vẫn được giữ.');return;
       }
+      if(receipt&&data.submissionId!==receipt.submissionId){setRecoverMessage('Mã bài nộp không khớp với xác nhận đã lưu. Dữ liệu vẫn được giữ.');return;}
       // A stored official submission has been verified. Leave the draft intact
       // so a failed navigation cannot remove the only local recovery proof.
       finished.current=true;
       if(autoCollectTimer.current!==null){clearTimeout(autoCollectTimer.current);autoCollectTimer.current=null;}
-      setConfirmedReceipt({id:data.submissionId,recovered:true});
+      setConfirmedReceipt({id:data.submissionId,recovered:!receipt});
       setHasStarted(false);
       router.push(`/exam/${encodeURIComponent(examId)}/result/${encodeURIComponent(data.submissionId)}`);
     }catch(error){if(mounted.current)setRecoverMessage(error instanceof Error&&error.message.startsWith('Nhập đúng')?error.message:'Chưa thể kiểm tra bài nộp. Hãy giữ bản nháp và thử lại.');}
