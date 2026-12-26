@@ -406,6 +406,13 @@ assert.equal(dbUrl.search,'');assert.equal(dbUrl.hash,'');
    await o.reload();const siblingCard=o.locator('article').filter({has:o.getByText(revokeExam,{exact:true})});
    pending=wait(o,'start');await siblingCard.getByRole('button',{name:'Bắt đầu bài giao'}).click();r=await pending;assert.equal(r.status(),200,await r.text());
    await o.getByRole('radio',{name:'A. Chọn A'}).check();pending=wait(o,'submit');await o.getByRole('button',{name:'Nộp bài giao'}).click();r=await pending;assert.equal(r.status(),200,await r.text());assert.deepEqual((await r.json()).result,{score:10,totalScore:10});
+   // Workspace totals can be refreshed before reopening the individual gradebook.
+   // The previously open rows must not be presented as a fresh gradebook.
+   await teacherRevoke.getByText('Sổ điểm bài giao',{exact:true}).waitFor();
+   assert.equal(await teacherRevoke.getByText('10/10 điểm',{exact:true}).count(),0);
+   await t.getByRole('button',{name:'Làm mới danh sách'}).click();
+   await teacherRevoke.getByText('1/2 đã nộp',{exact:false}).waitFor();
+   assert.equal(await teacherRevoke.getByText('Sổ điểm bài giao',{exact:true}).count(),0);
    await teacherRevoke.getByRole('button',{name:'Xem sổ điểm'}).click();await teacherRevoke.getByText('10/10 điểm',{exact:true}).waitFor();
    await teacherRevoke.getByText('Đã thu hồi',{exact:true}).waitFor();
    // Export must re-confirm current gradebook, not download a stale in-memory copy after failure.
@@ -434,7 +441,7 @@ assert.equal(dbUrl.search,'');assert.equal(dbUrl.hash,'');
    for(const page of [t,s,o]){
     const dims=await page.evaluate(()=>[document.documentElement.scrollWidth,innerWidth]);assert.ok(dims[0]<=dims[1]+1,'Class page overflow '+dims);
    }
-   console.log('PASS',viewport,'stale source and roster refused before sealing; assignment acknowledgement lost, same ID and one sealed roster after reload; duplicate hidden receipt retains divergent answer downloads after reload, rotatable invitation/disable/reopen, stale teacher removal refused after learner rejoin, old attempt retained, teacher class enrollment/assignment, outsider denied, durable attempt/draft reload, frozen roster and key, score retained, hidden result policy, owner-only gradebook, cancellation, expired status, draft retention and individual extension, one makeup window and selective revocation preserving draft and sibling grade, verified CSV export, hides stale review and gradebook after 503 with recovery');
+   console.log('PASS',viewport,'stale source and roster refused before sealing; assignment acknowledgement lost, same ID and one sealed roster after reload; duplicate hidden receipt retains divergent answer downloads after reload, rotatable invitation/disable/reopen, stale teacher removal refused after learner rejoin, old attempt retained, teacher class enrollment/assignment, outsider denied, durable attempt/draft reload, frozen roster and key, score retained, hidden result policy, owner-only gradebook, cancellation, expired status, draft retention and individual extension, one makeup window and selective revocation preserving draft and sibling grade, verified CSV export, explicitly refreshing workspace hides older individual grade rows, hides stale review and gradebook after 503 with recovery');
    await Promise.all(contexts.map(c=>c.close()));
   }
  }finally{await browser.close();}

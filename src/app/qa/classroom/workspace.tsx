@@ -96,6 +96,12 @@ export default function ClassroomWorkspace(){
       invalidateWorkspace();throw e;
     }finally{if(generation===refreshGeneration.current){refreshPending.current=false;setRefreshing(false);}}
   }
+  function refreshFromUi(){
+    // A workspace refresh has current totals, not individual grade rows.
+    // Never present an older open gradebook as if refreshed with those totals.
+    setGradebook(null);setNotice('');
+    void refresh().catch(e=>setError(e.message));
+  }
   useEffect(()=>{
     setOpens(toLocalDateTime(new Date(Date.now()-60000).toISOString()));
     setCloses(toLocalDateTime(new Date(Date.now()+3600000).toISOString()));
@@ -365,7 +371,7 @@ export default function ClassroomWorkspace(){
           })}
         </section>}
         <section className={panel}>
-          <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="font-bold text-lg">Bài được giao cho tôi</h2><button disabled={busy} className="rounded-lg border px-3 py-2 text-sm" onClick={()=>refresh().catch(e=>setError(e.message))}>Làm mới danh sách</button></div>
+          <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="font-bold text-lg">Bài được giao cho tôi</h2><button disabled={busy} className="rounded-lg border px-3 py-2 text-sm" onClick={refreshFromUi}>Làm mới danh sách</button></div>
           {!data.assigned.length&&<p className="text-sm text-slate-500">Chưa có bài được giao.</p>}
           <div className="grid sm:grid-cols-2 gap-3">
             {data.assigned.map(a=><article className="min-w-0 rounded-xl border p-3 space-y-2" key={a.id}>
