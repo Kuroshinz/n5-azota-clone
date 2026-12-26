@@ -1,0 +1,3 @@
+# Classroom synchronization: same-tab official receipt + revision-protected editor draft
+Previous classroom QA 97697e8: disposable class gate 51962494991 and core gate 51962495023 both SUCCESS. Sync the exact core changes from independently green 4d781ac (51969819139) and 39446cb (51969892145), plus their browser fixtures. Combined core 51970612687 is the integration gate; receipt promoted to b2229b5.
+Classroom schema remains local/disposable and unapproved for production. Keep this entire branch QA-only. Re-run both class and core gates before any future integration; never apply schema or alter production DB/config/secrets.

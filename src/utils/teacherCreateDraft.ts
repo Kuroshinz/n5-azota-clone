@@ -23,7 +23,7 @@ export function hasTeacherCreateDraft(d:TeacherCreateDraft):boolean {
   return !!(d.title||d.rawText||d.edited||d.durationMinutes!==45||!d.isPublic||d.pinOmitted||d.settings.password||
     JSON.stringify(safeDraftSettings(d.settings))!==JSON.stringify(DEFAULT_EXAM_SETTINGS));
 }
-function validDraftQuestions(value:unknown):value is Question[]{
+export function validDraftQuestions(value:unknown):value is Question[]{
   if(!Array.isArray(value))return false;
   const ids=new Set<number>();
   for(const q of value){

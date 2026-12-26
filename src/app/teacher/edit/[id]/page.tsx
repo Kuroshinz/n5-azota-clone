@@ -2,8 +2,9 @@
 import {SessionRetryNotice} from '@/components/SessionRetryNotice';
 import { examCode, examSharePath } from '@/utils/examCode';
 import {confirmCurrentShare} from '@/utils/currentExamShare';
+import {teacherEditDraftKey,draftFromSavedExam,serializeTeacherEditDraft,readTeacherEditDraft,pinChangePending,type TeacherEditDraft} from '@/utils/teacherEditDraft';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useLayoutEffect } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { useAuth } from '../../../../context/AuthContext';
@@ -101,17 +102,84 @@ export default function EditExamPage() {
   const [dragOverIndex, setDragOverIndex] = useState<number | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
 
+  const [draftStorage,setDraftStorage]=useState<'empty'|'saved'|'unavailable'|'conflict'>('empty');
+  const [draftRestored,setDraftRestored]=useState(false);
+  const [needsPinReview,setNeedsPinReview]=useState(false);
+  const [saveNotice,setSaveNotice]=useState('');
+  const draftRaw=React.useRef<string|null>(null);
+  const editorGeneration=React.useRef(0);
+  const draft=React.useMemo<TeacherEditDraft|null>(()=>exam&&loadedActor&&exam.editRevision?{
+    actorId:loadedActor,examId:exam.id,revision:exam.editRevision,title,durationMinutes,isPublic,questions,settings,
+    pinReviewNeeded:needsPinReview||pinChangePending(settings,exam.settings),
+  }:null,[exam,loadedActor,title,durationMinutes,isPublic,questions,settings,needsPinReview]);
+  const dirty=!!(draft&&exam&&serializeTeacherEditDraft(draft)!==serializeTeacherEditDraft(draftFromSavedExam(draft.actorId,exam)));
+  const latest=React.useRef({draft,dirty,settings});
+  latest.current={draft,dirty,settings};
+
+  useLayoutEffect(()=>{
+    if(!draft||isLoading||!user||loadedActor!==user.id||draft.examId!==examId||draftStorage==='conflict')return;
+    try{
+      const key=teacherEditDraftKey(draft.actorId,draft.examId);
+      const actual=sessionStorage.getItem(key);
+      if(actual!==draftRaw.current){setDraftStorage('conflict');return;}
+      const next=dirty?serializeTeacherEditDraft(draft):null;
+      if(next!==actual){
+        if(next!==null){
+          if(!readTeacherEditDraft(next,draft.actorId,draft.examId))throw Error();
+          sessionStorage.setItem(key,next);
+        }else sessionStorage.removeItem(key);
+        draftRaw.current=next;
+      }
+      setDraftStorage(next===null?'empty':'saved');
+    }catch{setDraftStorage('unavailable');}
+  },[draft,dirty,draftStorage,isLoading,loadedActor,user?.id,examId]);
+
+  useEffect(()=>{
+    if(!dirty||!exam||(draftStorage==='saved'&&!pinChangePending(settings,exam.settings)))return;
+    const warn=(e:BeforeUnloadEvent)=>{e.preventDefault();e.returnValue='';};
+    window.addEventListener('beforeunload',warn);
+    return()=>window.removeEventListener('beforeunload',warn);
+  },[dirty,exam,settings,draftStorage]);
+
+  const resetToSaved=(saved:Exam)=>{
+    setTitle(saved.title);setDurationMinutes(saved.durationMinutes);setIsPublic(saved.isPublic!==false);
+    setSettings(saved.settings??DEFAULT_EXAM_SETTINGS);
+    setQuestionHistory(startQuestionHistory(saved.questions));
+    allocateQuestionId.current=createQuestionIdAllocator(saved.questions);
+    setNeedsPinReview(false);setDraftRestored(false);
+  };
+
+  const discardEditDraft=()=>{
+    if(!exam||!user||loadedActor!==user.id||saving.current)return;
+    if(!window.confirm('Bỏ bản nháp chỉnh sửa trong tab này? Đề trên máy chủ không bị thay đổi.'))return;
+    try{
+      sessionStorage.removeItem(teacherEditDraftKey(user.id,exam.id));draftRaw.current=null;
+      resetToSaved(exam);setDraftStorage('empty');setSaveError('');setSaveNotice('');
+    }catch{setDraftStorage('unavailable');}
+  };
+
+  const downloadConflictingDraft=()=>{
+    if(!exam||!user||loadedActor!==user.id)return;
+    try{
+      const raw=sessionStorage.getItem(teacherEditDraftKey(user.id,exam.id));
+      if(raw===null)return;
+      const url=URL.createObjectURL(new Blob([raw],{type:'application/json'}));
+      const a=document.createElement('a');a.href=url;a.download='zenox-edit-draft-'+exam.id.replace(/[^a-zA-Z0-9_-]/g,'_')+'.json';
+      a.click();window.setTimeout(()=>URL.revokeObjectURL(url),1000);
+    }catch{setSaveError('Không tải được bản nháp. Vui lòng kiểm tra bộ nhớ trình duyệt.');}
+  };
+
   // Always load the authoritative version; never edit stale or sanitized cached questions.
   useEffect(() => {
     if (!examId || authLoading || (sessionUnavailable&&!user)) return;
-    let cancelled = false;
+    let cancelled = false;editorGeneration.current++;
     shareRequest.current++;setShareManual('');setShareMessage('');setCopiedLink(false);
     const loadData = async () => {
       setIsLoading(true);
       setIsUnauthorized(false);
       setErrorMessage(null);
       setExam(null);
-      setLoadedActor(null);
+      setLoadedActor(null);setDraftStorage('empty');setDraftRestored(false);setNeedsPinReview(false);setSaveNotice('');setSaveSuccess(false);draftRaw.current=null;
       try {
         if (!user) {setIsUnauthorized(true);return;}
         const res = await fetch(`/api/exams/${examId}`, { cache: 'no-store', headers:{'x-zenox-expected-user':user.id} });
@@ -127,13 +195,22 @@ export default function EditExamPage() {
         setSaveError('');
         setLoadedActor(user.id);
         setExam(data.exam);
-        setTitle(data.exam.title);
-        setDurationMinutes(data.exam.durationMinutes);
-        const loadedQuestions = data.exam.questions || [];
-        allocateQuestionId.current = createQuestionIdAllocator(loadedQuestions);
-        setQuestionHistory(startQuestionHistory(loadedQuestions));
-        setSettings(data.exam.settings || DEFAULT_EXAM_SETTINGS);
-        setIsPublic(data.exam.isPublic !== false);
+        resetToSaved(data.exam);
+        try{
+          const raw=sessionStorage.getItem(teacherEditDraftKey(user.id,examId));
+          draftRaw.current=raw;
+          if(raw!==null){
+            const local=readTeacherEditDraft(raw,user.id,examId);
+            if(!local||local.revision!==data.exam.editRevision){setDraftStorage('conflict');}
+            else{
+              setTitle(local.title);setDurationMinutes(local.durationMinutes);setIsPublic(local.isPublic);
+              setQuestionHistory(startQuestionHistory(local.questions));
+              allocateQuestionId.current=createQuestionIdAllocator([...data.exam.questions,...local.questions]);
+              setSettings({...local.settings,password:data.exam.settings?.password});
+              setNeedsPinReview(local.pinReviewNeeded);setDraftStorage('saved');setDraftRestored(true);
+            }
+          }
+        }catch{setDraftStorage('unavailable');}
       } catch {
         if (!cancelled) setErrorMessage('Chưa tải được đề từ máy chủ. Kiểm tra kết nối và thử lại.');
       } finally {
@@ -141,8 +218,8 @@ export default function EditExamPage() {
       }
     };
     loadData();
-    return () => { cancelled = true;shareRequest.current++; };
-  }, [examId, authLoading, sessionUnavailable, user, reload]);
+    return () => { cancelled = true;shareRequest.current++;editorGeneration.current++; };
+  }, [examId, authLoading, sessionUnavailable&&!user, user?.id, user?.role, reload]);
 
   // Question editing handlers
   const handleQuestionChange = (index: number, updated: Question) => {
@@ -330,8 +407,8 @@ export default function EditExamPage() {
 
   // Save changes
   const handleSaveExam = async () => {
-    if (saving.current || saveSuccess || !exam || !user || loadedActor!==user.id) return;
-    setSaveError('');
+    if (saving.current || saveSuccess || !exam || !user || loadedActor!==user.id || draftStorage==='conflict' || needsPinReview) return;
+    setSaveError('');setSaveNotice('');
     if (!title.trim() || !Number.isInteger(durationMinutes) || durationMinutes < 1 || durationMinutes > 300) {
       setSaveError('Kiểm tra tiêu đề và thời gian làm bài (1–300 phút).');
       return;
@@ -358,6 +435,8 @@ export default function EditExamPage() {
       editRevision:exam.editRevision,
     };
 
+    const submittedDraft=draft?serializeTeacherEditDraft(draft):null,actor=user.id,generation=editorGeneration.current;
+    const submittedPin=settings.password,submittedRemove=Boolean((settings as ExamSettings&{removePin?:boolean}).removePin);
     try {
       const res = await fetch(`/api/exams/${examId}`, {
         method: 'PUT',
@@ -376,13 +455,35 @@ export default function EditExamPage() {
 
       const data = await res.json();
       if (res.ok && data.success === true && data.exam?.id === examId) {
+        if(editorGeneration.current!==generation||shareTarget.current.actor!==actor||shareTarget.current.id!==examId)return;
+        const latestDraft=latest.current.draft;
+        const sameSettings=latest.current.settings.password===submittedPin&&Boolean((latest.current.settings as ExamSettings&{removePin?:boolean}).removePin)===submittedRemove;
+        const sameCurrent=latestDraft!==null&&serializeTeacherEditDraft(latestDraft)===submittedDraft&&sameSettings;
         setExam(data.exam);
-        setSettings(data.exam.settings);
-        setSaveSuccess(true);
-        setTimeout(() => {
-          setSaveSuccess(false);
-          if (user?.role === 'ADMIN' || user?.role === 'OWNER') { router.push('/admin'); } else { router.push('/teacher/exams'); }
-        }, 1200);
+        if(!sameCurrent){
+          // This is a confirmed commit of our earlier snapshot, not an
+          // external rebase. Keep later edits and bind them to its new revision.
+          if(JSON.stringify(latest.current.settings)===JSON.stringify(settings))setSettings(data.exam.settings??DEFAULT_EXAM_SETTINGS);
+          setSaveNotice('Đã lưu phiên bản đã gửi. Các chỉnh sửa sau đó vẫn ở đây và chưa được lưu lên máy chủ.');
+        }else{
+          let cleared=true;
+          try{
+            const key=teacherEditDraftKey(actor,examId),actual=sessionStorage.getItem(key);
+            if(actual!==draftRaw.current||actual!==null&&actual!==submittedDraft){cleared=false;setDraftStorage('conflict');}
+            else{sessionStorage.removeItem(key);draftRaw.current=null;setDraftStorage('empty');}
+          }catch{cleared=false;setDraftStorage('unavailable');}
+          resetToSaved(data.exam);
+          if(!cleared){setSaveNotice('Đã lưu đề trên máy chủ, nhưng chưa thể dọn bản nháp trong tab. Hãy kiểm tra trước khi rời trang.');}
+          else{
+            setSaveSuccess(true);
+            window.setTimeout(()=>{
+              setSaveSuccess(false);
+              if(editorGeneration.current!==generation||shareTarget.current.actor!==actor||shareTarget.current.id!==examId)return;
+              if(latest.current.dirty){setSaveNotice('Đã lưu phiên bản đã gửi. Các chỉnh sửa mới vẫn chưa được lưu.');return;}
+              if(user.role==='ADMIN'||user.role==='OWNER')router.push('/admin');else router.push('/teacher/exams');
+            },1200);
+          }
+        }
       } else {
         setSaveError(res.status===401 || data.code==='EXAM_EDITOR_IDENTITY_CHANGED' ? 'Phiên đăng nhập đã thay đổi. Hãy đăng nhập lại đúng tài khoản trong thẻ khác. Các thay đổi của bạn vẫn ở đây.' : res.status===409 ? (data.error||'Đề đã thay đổi.')+' Các thay đổi của bạn vẫn ở đây. Mở đề trong thẻ khác để đối chiếu trước khi tải lại.' : data.error || 'Máy chủ chưa xác nhận lưu đề. Vui lòng thử lại.');
       }
@@ -601,7 +702,7 @@ export default function EditExamPage() {
             {/* Save Button */}
             <button
               onClick={handleSaveExam}
-              disabled={isSaving || saveSuccess}
+              disabled={isSaving || saveSuccess || draftStorage==='conflict' || needsPinReview}
               className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-semibold text-white shadow-sm transition ${
                 saveSuccess
                   ? 'bg-emerald-600 hover:bg-emerald-700'
@@ -628,6 +729,19 @@ export default function EditExamPage() {
           </div>
         </div>
 
+        {(draftStorage!=='empty'||draftRestored)&&<div className="mb-4 rounded-xl border border-slate-200 bg-white p-3 text-sm text-slate-700">
+          <p role="status">{draftStorage==='conflict'?'Bản nháp không khớp phiên bản đề hiện tại hoặc không hợp lệ. Không tự áp dụng hay ghi đè.':
+            draftStorage==='unavailable'?'Không lưu được bản nháp mới nhất. Đừng đóng tab khi chưa lưu đề.':
+            draftRestored?'Đã khôi phục bản nháp chỉnh sửa trong tab này. Lịch sử hoàn tác cũ không được lưu.':'Bản nháp chỉnh sửa đã lưu trong tab này.'}</p>
+          <div className="mt-2 flex flex-wrap gap-2">
+            {draftStorage==='conflict'&&<button type="button" onClick={downloadConflictingDraft} className="rounded-lg border border-slate-300 px-3 py-2 text-xs font-semibold">Tải bản nháp để đối chiếu</button>}
+            <button type="button" disabled={isSaving} onClick={discardEditDraft} className="rounded-lg border border-slate-300 px-3 py-2 text-xs font-semibold disabled:opacity-50">Bỏ bản nháp</button>
+          </div>
+        </div>}
+        {needsPinReview && <div role="alert" className="mb-4 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-950">
+          Thay đổi PIN cũ không được lưu trong bản nháp. <button type="button" className="font-semibold underline" onClick={()=>setIsSettingsOpen(true)}>Đặt lại PIN</button> hoặc <button type="button" className="font-semibold underline" onClick={()=>{if(window.confirm('Giữ cấu hình PIN đang có trên máy chủ?')){setSettings(current=>({...current,password:exam.settings?.password,removePin:false}));setNeedsPinReview(false);}}}>Giữ PIN máy chủ</button> trước khi lưu.
+        </div>}
+        {saveNotice&&<p role="status" className="mb-4 rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-950">{saveNotice}</p>}
         {shareMessage && <div role="status" className="mb-4 rounded-xl border border-slate-200 bg-white p-3 text-sm text-slate-700">
           <p>{shareMessage}</p>
           {shareManual && <div className="mt-2 space-y-1">
@@ -975,7 +1089,7 @@ export default function EditExamPage() {
         isOpen={isSettingsOpen}
         onClose={() => setIsSettingsOpen(false)}
         settings={settings}
-        onSaveSettings={(updated: ExamSettings) => setSettings(updated)}
+        onSaveSettings={(updated: ExamSettings) => {setSettings(updated);if(pinChangePending(updated,exam.settings))setNeedsPinReview(false);}}
       />
 
       {/* Import Questions Modal */}
