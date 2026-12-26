@@ -190,27 +190,32 @@ export function parseExamText(rawText: string, metadata?: Partial<Exam>): Exam {
     }
   }
 
-  // Step 3: Extract end-of-file answer table if present (e.g., BẢNG ĐÁP ÁN)
-  const tableAnswers = new Map<number, OptionKey>();
-  const tableMatch = text.match(/(?:^|\n)(?:BẢNG ĐÁP ÁN|BẢNG TRẢ LỜI|ANSWER KEY)[\s.:]*\n*([\s\S]*)$/i);
-  if (tableMatch && tableMatch.index !== undefined) {
-    const tableContent = tableMatch[1];
-    const pairRegex = /(\d+)[\s.:\-_]*([A-D])\b/gi;
-    let pMatch: RegExpExecArray | null;
-    while ((pMatch = pairRegex.exec(tableContent)) !== null) {
-      const qNum = parseInt(pMatch[1], 10);
-      const optKey = pMatch[2].toUpperCase() as OptionKey;
-      tableAnswers.set(qNum, optKey);
-    }
-    text = text.substring(0, tableMatch.index).trim();
-  }
+  // Answer tables can also appear between sections. Keep every question
+  // header when splitting; resolve tables by the preceding group below.
+  const tableHeading=/(?:^|\n)(?:BẢNG ĐÁP ÁN|BẢNG TRẢ LỜI|ANSWER KEY)(?=[ \t.:\r\n]|$)[ \t.:]*(?:\r?\n)?/i;
 
   // Step 4: Split into question blocks
   const questionHeaderRegex = /(?:^|\n)(?:Câu|Bài|Question)\s*(\d+)[\s.:]+/gi;
   const matches: { index: number; length: number; qNum: number }[] = [];
   let qMatch: RegExpExecArray | null;
-
+  const headings=new RegExp(tableHeading.source,'gi');
+  let nextTable=headings.exec(text),inTable=false;
   while ((qMatch = questionHeaderRegex.exec(text)) !== null) {
+    while(nextTable&&nextTable.index<qMatch.index){inTable=true;nextTable=headings.exec(text);}
+    // A common key format uses "Câu 1: B" on separate lines. Those
+    // must not become phantom questions. A real question with option
+    // lines following it still takes precedence over table mode.
+    const bodyStart=qMatch.index+qMatch[0].length;
+    let lineEnd=text.indexOf('\n',bodyStart);
+    if(lineEnd===-1)lineEnd=text.length;
+    const row=text.slice(bodyStart,lineEnd).trim();
+    if(inTable&&/^[A-D]$/i.test(row)){
+      let nextLineStart=lineEnd+1;
+      while(nextLineStart<text.length&&/[\r\n \t]/.test(text[nextLineStart]))nextLineStart++;
+      const nextLine=text.slice(nextLineStart,text.indexOf('\n',nextLineStart)===-1?text.length:text.indexOf('\n',nextLineStart));
+      if(!/^(?:\*?[A-D][.:)]|[a-d][.:)])/i.test(nextLine))continue;
+    }
+    inTable=false;
     matches.push({
       index: qMatch.index,
       length: qMatch[0].length,
@@ -246,6 +251,35 @@ export function parseExamText(rawText: string, metadata?: Partial<Exam>): Exam {
     return true;
   });
 
+  // Match a table only to unique source numbers in its preceding group.
+  // Do not borrow a different number by positional fallback, or let the
+  // last duplicate table entry silently overwrite a contradictory one.
+  const tableAnswers=new Map<number,OptionKey>();
+  const blockBodies=validBlocks.map(block=>block.rawText);
+  let groupStart=0;
+  for(let i=0;i<validBlocks.length;i++){
+    const raw=validBlocks[i].rawText;
+    const heading=tableHeading.exec(raw);
+    if(!heading)continue;
+    blockBodies[i]=raw.slice(0,heading.index).trim();
+    const entries=new Map<number,OptionKey|null>();
+    const pairs=/(\d+)[\s.:\-_]*([A-D])\b/gi;
+    const tail=raw.slice(heading.index+heading[0].length);
+    let pair:RegExpExecArray|null;
+    while((pair=pairs.exec(tail))!==null){
+      const n=Number(pair[1]),key=pair[2].toUpperCase() as OptionKey;
+      if(!entries.has(n))entries.set(n,key);
+      else if(entries.get(n)!==key)entries.set(n,null);
+    }
+    const counts=new Map<number,number>();
+    for(let j=groupStart;j<=i;j++)counts.set(validBlocks[j].qNum,(counts.get(validBlocks[j].qNum)??0)+1);
+    for(let j=groupStart;j<=i;j++){
+      const n=validBlocks[j].qNum,key=entries.get(n);
+      if(counts.get(n)===1&&key)tableAnswers.set(j,key);
+    }
+    groupStart=i+1;
+  }
+
   const totalQuestions = validBlocks.length;
   const questionScores = distributeExamScores(totalQuestions, 10);
 
@@ -267,7 +301,7 @@ export function parseExamText(rawText: string, metadata?: Partial<Exam>): Exam {
 
   // Step 5: Parse each question block
   const questions: Question[] = validBlocks.map((block, index) => {
-    let blockContent = block.rawText;
+    let blockContent = blockBodies[index];
     let explanation: string | undefined = undefined;
     let detectedAnswer: OptionKey | undefined = undefined;
     let acceptedAnswers: string[] | undefined = undefined;
@@ -452,7 +486,7 @@ if (optionMatches.length > 0) {
         if(markedCount===1&&markedOption&&options.includes(markedOption)&&(!direct||direct===markedOption.key)){
           detectedAnswer=uniqueKey(markedOption.key);
         }else if(markedCount===0){
-          detectedAnswer=uniqueKey(direct??tableAnswers.get(block.qNum)??tableAnswers.get(index+1));
+          detectedAnswer=uniqueKey(direct??tableAnswers.get(index));
         }
         // More than one marked answer, contradictory explicit evidence, a
         // discarded/blank marked option, or a duplicate label requires review.
