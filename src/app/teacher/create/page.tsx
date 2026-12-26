@@ -10,7 +10,7 @@ import Link from 'next/link';
 import { parseExamText } from '../../../parser/examParser';
 import { checkDocumentInput, checkDocumentText, checkSourceEdit, DocumentBoundaryError } from '../../../parser/documentLimits';
 import { extractDocxInBrowser } from '../../../parser/docxWorkerClient';
-import { cleanPdfExamText, normalizePdfInlineChoices, extractTextFromPdf } from '../../../parser/pdfExtractor';
+import { cleanPdfExamText, normalizePdfInlineChoices } from '../../../parser/pdfTextCleanup';
 import { ExamQuestionReview } from '../../../components/ExamQuestionReview';
 import { startQuestionHistory, recordQuestionEdit, undoQuestionEdit, redoQuestionEdit, type QuestionHistory } from '../../../utils/questionHistory';
 import { reviewExamQuestions } from '../../../utils/examReview';
@@ -263,6 +263,8 @@ export default function CreateExamPage() {
           const buffer=await file.arrayBuffer();
           if(!operation.isCurrent())return;
           if(ext==='pdf'){
+            const {extractTextFromPdf}=await import('../../../parser/pdfExtractor');
+            if(!operation.isCurrent())return;
             const result=await extractTextFromPdf(buffer,progress,operation.signal);
             if(!result.rawText?.trim())throw new Error('PDF không có lớp chữ. Hãy dùng bản Word hoặc PDF có thể chọn chữ.');
             local={text:result.rawText,info:{fileName:file.name,fileType:ext,fileSize:`${(file.size/(1024*1024)).toFixed(1)} MB`,pageCount:result.pageCount,detectedQuestions:result.questionCount}};
