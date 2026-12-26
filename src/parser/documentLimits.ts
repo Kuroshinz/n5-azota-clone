@@ -18,3 +18,8 @@ export function checkDocumentInput(bytes: number) {
 export function checkDocumentText(chars: number) {
   if (chars > MAX_DOCUMENT_TEXT_CHARS) documentTooLarge('Nội dung tài liệu sau chuyển đổi quá lớn (8 triệu ký tự).');
 }
+
+/** Old drafts can still be reduced even if they predate the source cap. */
+export function checkSourceEdit(previousChars:number,nextChars:number) {
+  if(nextChars>=previousChars)checkDocumentText(nextChars);
+}

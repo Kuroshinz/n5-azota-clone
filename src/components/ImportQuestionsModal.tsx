@@ -5,7 +5,7 @@ import {createImportSession} from '@/utils/importSession';
 import {reviewExamQuestions} from '@/utils/examReview';
 import { Question } from '../types/exam';
 import { parseExamText, normalizeExamQuestions } from '../parser/examParser';
-import { checkDocumentInput, checkDocumentText } from '../parser/documentLimits';
+import { checkDocumentInput, checkDocumentText, checkSourceEdit } from '../parser/documentLimits';
 import { extractDocxInBrowser } from '../parser/docxWorkerClient';
 import { extractTextFromPdf } from '../parser/pdfExtractor';
 import {
@@ -92,6 +92,8 @@ export function ImportQuestionsModal({
 
   const handleTextChange = (text: string) => {
     cancelRead();
+    try{checkSourceEdit(rawText.length,text.length);}
+    catch(error){setErrorMessage((error instanceof Error?error.message:'Nội dung quá lớn.')+' Nội dung trước đó vẫn được giữ.');return;}
     setRawText(text);
     setErrorMessage(null);
     setFileInfo(null);
