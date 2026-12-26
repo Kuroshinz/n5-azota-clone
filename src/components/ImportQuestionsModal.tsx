@@ -7,7 +7,7 @@ import { Question } from '../types/exam';
 import { parseExamText, normalizeExamQuestions } from '../parser/examParser';
 import { checkDocumentInput, checkDocumentText, checkSourceEdit } from '../parser/documentLimits';
 import { extractDocxInBrowser } from '../parser/docxWorkerClient';
-import {parseQuestionsInBrowser} from '../parser/questionWorkerClient';
+import {LARGE_QUESTION_SOURCE_CHARS,parseQuestionsInBrowser} from '../parser/questionWorkerClient';
 import {
   X,
   UploadCloud,
@@ -41,6 +41,7 @@ export function ImportQuestionsModal({
   const [parsedQuestions, setParsedQuestions] = useState<Question[]>([]);
   const [fileInfo, setFileInfo] = useState<{ name: string; size: string; type: string } | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [directNeedsParse,setDirectNeedsParse]=useState(false);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [importSession]=useState(createImportSession);
@@ -83,10 +84,29 @@ export function ImportQuestionsModal({
       const parsed=await parseQuestionsInBrowser(text,operation.signal);
       if(!operation.isCurrent())return;
       if(!parsed.length)throw new Error('Không nhận diện được câu hỏi.');
-      setRawText(text);setParsedQuestions(parsed);
+      setRawText(text);setParsedQuestions(parsed);setDirectNeedsParse(false);
       setFileInfo({name:file.name,size:`${(file.size/1024).toFixed(1)} KB`,type:ext.toUpperCase()});
     }catch(error){
       if(operation.isCurrent())setErrorMessage((error instanceof Error?error.message:'Không đọc được tệp.')+' Nội dung trước đó vẫn được giữ.');
+    }finally{
+      if(operation.finish()){setIsExtracting(false);setExtractMessage('');}
+    }
+  };
+
+  const parseDirectSource=async(text:string)=>{
+    const operation=importSession.start();
+    setDirectNeedsParse(true);setParsedQuestions([]);setErrorMessage(null);
+    setIsExtracting(true);setExtractMessage('Đang phân tích câu hỏi...');
+    try{
+      // Debounce successive input events without leaving a stale result
+      // eligible for import while the latest text is pending.
+      await new Promise(resolve=>setTimeout(resolve,150));
+      if(!operation.isCurrent())return;
+      const questions=await parseQuestionsInBrowser(text,operation.signal);
+      if(!operation.isCurrent())return;
+      setParsedQuestions(questions);setDirectNeedsParse(false);
+    }catch(error){
+      if(operation.isCurrent())setErrorMessage((error instanceof Error?error.message:'Không thể phân tích nội dung.')+' Văn bản nguồn vẫn được giữ.');
     }finally{
       if(operation.finish()){setIsExtracting(false);setExtractMessage('');}
     }
@@ -99,11 +119,16 @@ export function ImportQuestionsModal({
     setRawText(text);
     setErrorMessage(null);
     setFileInfo(null);
-    setParsedQuestions(text.trim()?parseExamText(text).questions:[]);
+    if(text.length>=LARGE_QUESTION_SOURCE_CHARS){
+      void parseDirectSource(text);
+    }else{
+      setDirectNeedsParse(false);
+      setParsedQuestions(text.trim()?parseExamText(text).questions:[]);
+    }
   };
 
   const handleApply = () => {
-    if(importSession.active()||errorMessage||parsedQuestions.length===0)return;
+    if(importSession.active()||directNeedsParse||errorMessage||parsedQuestions.length===0)return;
     if(importMode==='replace'&&currentCount>0&&!window.confirm(`Thay toàn bộ ${currentCount} câu hiện có bằng ${parsedQuestions.length} câu mới? Có thể hoàn tác trước khi lưu đề.`))return;
     const finalQuestions=normalizeExamQuestions(parsedQuestions);
     onApplyQuestions(finalQuestions,importMode,autoDistribute);
@@ -237,6 +262,11 @@ export function ImportQuestionsModal({
                 placeholder="Câu 1: ...&#10;A. ...&#10;B. ...&#10;C. ...&#10;D. ...&#10;Đáp án: A"
                 className="w-full rounded-xl border border-gray-200 p-3.5 text-xs font-mono text-gray-900 focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500 resize-y"
               />
+              {isExtracting&&<div role="status" className="mt-3 flex flex-wrap items-center gap-2 rounded-xl bg-indigo-50 p-3 text-xs font-semibold text-indigo-800">
+                <span>{extractMessage||'Đang phân tích câu hỏi...'}</span>
+                <button type="button" onClick={cancelRead} className="rounded border border-indigo-300 bg-white px-2 py-1">Hủy phân tích</button>
+              </div>}
+              {directNeedsParse&&!isExtracting&&<button type="button" onClick={()=>void parseDirectSource(rawText)} className="mt-3 rounded border border-indigo-300 bg-white px-3 py-2 text-xs font-semibold text-indigo-800">Phân tích lại nội dung</button>}
             </div>
           )}
 
@@ -344,7 +374,7 @@ export function ImportQuestionsModal({
           </button>
           <button
             type="button"
-            disabled={parsedQuestions.length === 0 || isExtracting || Boolean(errorMessage)}
+            disabled={parsedQuestions.length === 0 || isExtracting || directNeedsParse || Boolean(errorMessage)}
             onClick={handleApply}
             className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-5 py-2 text-xs font-bold text-white shadow-xs hover:bg-indigo-700 disabled:opacity-40 transition"
           >
