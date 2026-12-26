@@ -202,7 +202,7 @@ export async function extractTextFromPdf(
   } catch (err: any) {
     signal?.throwIfAborted();
     if (err instanceof DocumentBoundaryError) throw err;
-    console.error('Lỗi khi trích xuất PDF:', err);
+    console.error('Lỗi khi trích xuất PDF.');
     throw new Error(`Không thể trích xuất nội dung từ file PDF: ${err.message || 'Lỗi không xác định'}`);
   } finally {
     if (parser) await parser.destroy().catch(() => { /* Do not mask extraction failure. */ });

@@ -4,7 +4,7 @@ import {InvalidAuthSession,AuthPersistenceError} from '../src/server/authErrors'
 import {POST as pdf} from '../src/app/api/parser/pdf/route';
 import {POST as docx} from '../src/app/api/parser/docx/route';
 import {DocumentBoundaryError} from '../src/parser/documentLimits';
-import {MAX_PARSER_FILE_BYTES,MAX_PARSER_BODY_BYTES} from '../src/server/parserUpload';
+import {MAX_PARSER_FILE_BYTES,MAX_PARSER_BODY_BYTES,MAX_PARSER_RESPONSE_BYTES} from '../src/server/parserUpload';
 
 const mocks=vi.hoisted(()=>({auth:vi.fn(),pdf:vi.fn(),docx:vi.fn()}));
 vi.mock('@/server/authService',()=>({getAuthUser:mocks.auth}));
@@ -55,6 +55,14 @@ describe('parser fallback upload boundary',()=>{
       expect(res.status).toBe(status);expect(res.headers.get('cache-control')).toBe('private, no-store');
       expect((await res.json()).error).toBe('Tài liệu vượt giới hạn thử nghiệm.');
     }
+  });
+  it('bounds the serialized UTF-8 fallback response rather than only its character count',async()=>{
+    const contents='ấ'.repeat(Math.floor(MAX_PARSER_RESPONSE_BYTES/3));
+    expect(contents.length).toBeLessThan(MAX_PARSER_RESPONSE_BYTES);
+    mocks.pdf.mockResolvedValueOnce({rawText:contents,pageCount:1,questionCount:1});
+    const res=await pdf(request('pdf',file('paper.pdf')));
+    expect(res.status).toBe(413);expect(res.headers.get('cache-control')).toBe('private, no-store');
+    expect((await res.json()).error).toContain('Kết quả phân tích');
   });
   it('does not echo raw parser exception details',async()=>{
     mocks.pdf.mockRejectedValueOnce(new Error('private fixture content'));

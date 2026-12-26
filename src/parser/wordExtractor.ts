@@ -145,17 +145,7 @@ export function convertDocxHtmlToExamText(html: string): { text: string; imageCo
   // 6. Strip remaining HTML tags safely without affecting image URLs
   let plainText = converted.replace(/<[^>]+>/g, '');
 
-  // 7. Restore image placeholders
-  const restored = new Set<number>();
-  plainText = plainText.replace(/__IMG_(?:BLOCK|INLINE)_(\d+)__/g, (token, index) => {
-    const idx = Number(index);
-    if (idx >= imagePlaceholders.length || restored.has(idx)) return token;
-    restored.add(idx);
-    return imagePlaceholders[idx];
-  });
-  checkDocumentText(plainText.length);
-
-  // 8. Decode common HTML entities
+  // 7. Decode common HTML entities
   plainText = plainText
     .replace(/&nbsp;/g, ' ')
     .replace(/&amp;/g, '&')
@@ -164,11 +154,21 @@ export function convertDocxHtmlToExamText(html: string): { text: string; imageCo
     .replace(/&quot;/g, '"')
     .replace(/&#39;/g, "'");
 
-  // 9. Normalize inline choices split by tabs or spaces
+  // 8. Normalize inline choices split by tabs or spaces
   plainText = normalizeInlineChoices(plainText);
 
-  // 10. Run universal math and science formula normalizer
+  // 9. Run universal math and science formula normalizer
   plainText = normalizeMathFormulas(plainText);
+
+  // 10. Restore image placeholders
+  const restored = new Set<number>();
+  plainText = plainText.replace(/__IMG_(?:BLOCK|INLINE)_(\d+)__/g, (token, index) => {
+    const idx = Number(index);
+    if (idx >= imagePlaceholders.length || restored.has(idx)) return token;
+    restored.add(idx);
+    return imagePlaceholders[idx];
+  });
+  checkDocumentText(plainText.length);
 
   return {
     text: plainText,
@@ -206,7 +206,7 @@ async function preprocessDocxMath(
   } catch (err) {
     signal?.throwIfAborted();
     if (err instanceof DocumentBoundaryError) throw err;
-    console.warn('OMML preprocessing skipped due to error:', err);
+    console.warn('OMML preprocessing skipped.');
   }
 
   return buffer;
@@ -288,7 +288,7 @@ export async function extractTextAndImagesFromDocx(
         } catch (wmfErr) {
           signal?.throwIfAborted();
           if (wmfErr instanceof DocumentBoundaryError) throw wmfErr;
-          console.warn('WMF to SVG conversion failed, falling back to base64 data URL', wmfErr);
+          console.warn('WMF conversion failed; using embedded image data.');
         }
       }
 
@@ -351,7 +351,7 @@ export async function extractTextAndImagesFromDocx(
   } catch (error: any) {
     signal?.throwIfAborted();
     if (error instanceof DocumentBoundaryError) throw error;
-    console.error('Word extraction error:', error);
+    console.error('Word extraction failed.');
     throw new Error(`Không thể giải nén file Word (.docx): ${error?.message || 'Lỗi không xác định'}`);
   }
 }
