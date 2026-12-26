@@ -34,10 +34,12 @@ const url=new URL(process.env.DATABASE_URL);assert.equal(url.protocol,'postgresq
     }await intercepted.continue();
    };
    await p.route('**/api/qa/classroom',lost);
+   const failed=p.waitForEvent('requestfailed',req=>req.url().endsWith(route)&&req.method()==='POST'&&req.postDataJSON().action==='submit');
    await p.getByRole('button',{name:'Nộp bài giao',exact:true}).click();
+   await failed;
    const retry=p.getByRole('button',{name:'Thử nộp lại bài giao',exact:true});await retry.waitFor();
    assert.ok(await p.getByRole('radio',{name:'B. Receipt B'}).isDisabled());
-   await p.unroute('**/api/qa/classroom',lost);
+   await p.unrouteAll({behavior:'wait'});
    await new Promise(resolve=>setTimeout(resolve,Math.max(0,Date.parse(attempt.deadline)-Date.now()+650)));
    await p.getByText('Còn 0:00',{exact:true}).waitFor();
    assert.ok(await retry.isEnabled());assert.ok(await p.getByRole('radio',{name:'A. Receipt A'}).isDisabled());

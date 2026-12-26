@@ -14,3 +14,9 @@ Preserve both answer copies and prevent fresh late submissions. Test both
 response-loss cases (committed vs not sent), actual elapsed deadline and
 retained answers/official grade on disposable desktop/mobile; run both
 complete classroom and core gates. No schema, secrets or DB configuration changes.
+
+Gate 51942817582 failed in the new fixture: it removed the intercepted route
+while the pending button was already rendered but route.fetch/abort had not
+finished ("Route is already handled"). Wait for the actual requestfailed
+event and ongoing route handlers before unroute. No production integration;
+rerun both gates on the corrected test tree.
