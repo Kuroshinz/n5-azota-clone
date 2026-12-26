@@ -20,6 +20,13 @@ describe('PDF extraction boundaries',()=>{
     await expect(extractTextFromPdf(new Uint8Array([1]))).rejects.toMatchObject({status:413});
     expect(mocks.getText).toHaveBeenCalledTimes(1);expect(mocks.destroy).toHaveBeenCalledTimes(1);
   });
+  it('can defer browser question recognition while preserving the PDF source',async()=>{
+    mocks.getText.mockResolvedValue({total:1,pages:[{num:1}],text:'Câu 1: QA\n*A. Yes\nB. No'});
+    const deferred=await extractTextFromPdf(new Uint8Array([1]),undefined,undefined,false);
+    expect(deferred.rawText).toContain('Câu 1: QA');expect(deferred.questionCount).toBe(0);
+    const counted=await extractTextFromPdf(new Uint8Array([1]));
+    expect(counted.questionCount).toBe(1);expect(counted.rawText).toBe(deferred.rawText);
+  });
   it('stops cumulative oversized text',async()=>{
     mocks.getText.mockResolvedValueOnce({total:10,pages:[{num:1}],text:'a'.repeat(MAX_DOCUMENT_TEXT_CHARS)});
     mocks.getText.mockResolvedValueOnce({total:10,pages:Array.from({length:8}),text:'b'});

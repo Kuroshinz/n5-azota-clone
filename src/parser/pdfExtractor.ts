@@ -23,7 +23,8 @@ export function initializePdfWorker() {
 export async function extractTextFromPdf(
   buffer: ArrayBuffer | Buffer | Uint8Array,
   onProgress?: (step: string) => void,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  countQuestions=true
 ): Promise<ExtractedPdfResult> {
   let parser: PDFParse | undefined;
   try {
@@ -74,10 +75,8 @@ export async function extractTextFromPdf(
     checkDocumentText(cleanedText.length);
 
     // Estimate number of recognized questions using examParser
-    const parsed = parseExamText(cleanedText);
-    const questionCount = parsed.questions ? parsed.questions.length : 0;
-
-    if (onProgress) onProgress(`Hoàn tất nhận diện ${questionCount} câu hỏi!`);
+    const questionCount=countQuestions?parseExamText(cleanedText).questions.length:0;
+    if (onProgress&&countQuestions) onProgress(`Hoàn tất nhận diện ${questionCount} câu hỏi!`);
 
     return {
       rawText: cleanedText,

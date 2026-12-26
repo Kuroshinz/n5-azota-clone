@@ -15,7 +15,7 @@ export function useParsedExamSource(source:string,actor:string|null){
   const [result,setResult]=useState<(Result&{actor:string;retry:number})|null>(null);
   const [retry,setRetry]=useState(0);
   useEffect(()=>{
-    if(!large||!actor)return;
+    if(!large||!actor||(result?.source===source&&result.actor===actor&&result.retry===retry))return;
     const controller=new AbortController();
     // Wait briefly for successive input events before allocating a worker.
     const timer=setTimeout(()=>{
@@ -26,12 +26,13 @@ export function useParsedExamSource(source:string,actor:string|null){
       });
     },150);
     return ()=>{clearTimeout(timer);controller.abort();};
-  },[large,source,actor,retry]);
+  },[large,source,actor,retry,result]);
   const current=result?.source===source&&result.actor===actor&&result.retry===retry?result:null;
   return {
     questions:synchronous??(current?.kind==='success'?current.questions:EMPTY),
     pending:large&&!current,
     error:large&&current?.kind==='failure'?current.message:'',
     retry:()=>setRetry(value=>value+1),
+    accept:(nextSource:string,questions:Question[])=>{if(actor)setResult({actor,retry,source:nextSource,kind:'success',questions});},
   };
 }
