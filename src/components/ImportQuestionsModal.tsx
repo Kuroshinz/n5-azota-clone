@@ -71,7 +71,7 @@ export function ImportQuestionsModal({
         progress('Đang đọc tài liệu...');
         const buffer=await file.arrayBuffer();
         if(!operation.isCurrent())return;
-        const result=ext==='docx'?await extractDocxInBrowser(buffer,operation.signal):await (await import('../parser/pdfExtractor')).extractTextFromPdf(buffer,progress,operation.signal);
+        const result=ext==='docx'?await extractDocxInBrowser(buffer,operation.signal):await (await import('../parser/pdfExtractor')).extractTextFromPdf(buffer,progress,operation.signal,false);
         text=result.rawText;
       }else{
         progress('Đang đọc tệp văn bản...');
