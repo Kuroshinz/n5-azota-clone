@@ -32,7 +32,7 @@ try{for(const viewport of [{width:1280,height:800},{width:390,height:844}]){
   assert.equal(await shouldWarn(),false);
   await p.evaluate(()=>{const original=Storage.prototype.setItem;Storage.prototype.setItem=function(key,value){if(key.startsWith('zenox:attempt:'))throw new DOMException('QA storage full','QuotaExceededError');return original.call(this,key,value);};});
   await p.getByText('Exit B',{exact:true}).click();
-  await p.getByText('Không lưu được bản nháp. Hãy giữ nguyên thẻ này.',{exact:true}).waitFor();
+  await p.getByRole('status').filter({hasText:'Không lưu được bản nháp. Hãy giữ nguyên thẻ này.'}).waitFor();
   assert.equal(await shouldWarn(),true);
   dialog=p.waitForEvent('dialog');click=p.getByTitle('Quay về Trang chủ').click();d=await dialog;assert.equal(d.type(),'confirm');assert.match(d.message(),/Bài làm có thể chưa được lưu/);await d.dismiss();await click;
   assert.ok(p.url().endsWith('/exam/'+paper));
