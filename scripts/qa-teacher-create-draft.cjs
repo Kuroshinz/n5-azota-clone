@@ -60,6 +60,34 @@ const prisma=new PrismaClient();
   await p.getByRole('button',{name:'Xóa bản nháp',exact:true}).click();
   assert.equal(await titleField.inputValue(),'');assert.equal(await p.evaluate(key=>sessionStorage.getItem(key),key),null);
   assert.deepEqual(await prisma.exam.findUnique({where:{id:paper.id}}),row);
+  // A successful POST whose response arrives after a further edit must keep
+  // the later draft and receipt, not silently release a new creation ID.
+  await titleField.fill(title+' delayed');await p.getByRole('button',{name:'Soạn thảo & Chỉnh sửa'}).click();await source.fill(first);
+  let acknowledge,release;const committed=new Promise(resolve=>acknowledge=resolve),held=new Promise(resolve=>release=resolve);
+  await p.route('**/api/exams',async route=>{
+    if(route.request().method()!=='POST')return route.continue();
+    const response=await route.fetch();assert.equal(response.status(),200,await response.text());
+    acknowledge((await response.json()).exam);await held;await route.fulfill({response});
+  });
+  await p.getByRole('button',{name:'Xuất bản đề',exact:true}).click();
+  const committedPaper=await committed;
+  await titleField.fill(title+' later unsent');
+  const later=JSON.parse(await p.evaluate(key=>sessionStorage.getItem(key),key));assert.equal(later.title,title+' later unsent');
+  release();await p.getByText('Đã tìm thấy đề đã lưu:',{exact:false}).waitFor();
+  const receiptKey='zenox:publish-receipt:1:'+actor.id;
+  assert.equal(JSON.parse(await p.evaluate(key=>sessionStorage.getItem(key),receiptKey)).id,committedPaper.id);
+  assert.equal(JSON.parse(await p.evaluate(key=>sessionStorage.getItem(key),key)).title,later.title);
+  assert.equal((await prisma.exam.findUnique({where:{id:committedPaper.id}})).title,title+' delayed');
+  await p.unrouteAll({behavior:'wait'});await p.reload();await p.getByRole('button',{name:'Kiểm tra đề đã lưu'}).waitFor();
+  assert.equal(await titleField.inputValue(),later.title);
+  await p.getByRole('button',{name:'Kiểm tra đề đã lưu'}).click();
+  await p.getByText('Đã tìm thấy đề đã lưu:',{exact:false}).waitFor();
+  assert.ok(await p.getByRole('button',{name:'Xuất bản đề',exact:true}).isDisabled());
+  assert.ok(await p.evaluate(key=>sessionStorage.getItem(key),receiptKey));
+  await p.getByRole('button',{name:'Dùng bản nháp cho đề mới'}).click();
+  assert.equal(await p.evaluate(key=>sessionStorage.getItem(key),receiptKey),null);
+  assert.equal(await titleField.inputValue(),later.title);
+  assert.equal(await prisma.exam.count({where:{authorId:actor.id}}),2);
   const [sw,w]=await p.evaluate(()=>[document.documentElement.scrollWidth,innerWidth]);assert.ok(sw<=w+1);
   console.log('PASS',viewport,'same-tab draft resumes edited IDs and source conflict, privacy and duration; PIN omitted and explicitly replaced; exact publish clears draft, corrupt draft not overwritten');
   await ctx.close();
