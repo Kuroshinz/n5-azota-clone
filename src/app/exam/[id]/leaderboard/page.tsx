@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import Link from 'next/link';
 import { useParams, useSearchParams } from 'next/navigation';
 import {
@@ -49,6 +49,10 @@ export default function ExamLeaderboardPage() {
   const [refresh,setRefresh]=useState(0);
   const [resolvedScope,setResolvedScope]=useState('');
   const currentScope=JSON.stringify([examId,highlightSubId,user?.id,refresh]);
+  const [exporting,setExporting]=useState(false);
+  const exportPending=useRef(false),mounted=useRef(false),scopeRef=useRef(currentScope);
+  scopeRef.current=currentScope;
+  useEffect(()=>{mounted.current=true;return()=>{mounted.current=false;};},[]);
   const confirmed=!authLoading&&resolvedScope===currentScope&&!loadingData;
   const loading=!confirmed;
   const exam=confirmed?loadedExam:null;
@@ -81,23 +85,43 @@ export default function ExamLeaderboardPage() {
     return ()=>controller.abort();
   }, [examId, highlightSubId, authLoading,user?.id,currentScope,refresh]);
 
-  const handleExportLeaderboardCSV = () => {
-    if (!confirmed || unavailable || leaderboard.length === 0) return;
-    const headers = ['Hạng', 'Họ và tên thí sinh', 'Điểm số', 'Thang điểm', 'Thời gian nộp'];
-    const rows = leaderboard.map(item => [
-      item.rank,item.studentName || 'Ẩn danh',item.score,item.totalScore,
-      new Date(item.submittedAt).toLocaleString('vi-VN',{timeZone:'Asia/Ho_Chi_Minh'})
-    ]);
-    const csvContent = csvDocument([headers,...rows]);
-    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = `Bang_Xep_Hang_${(exam?.title || 'De_thi').replace(/[^a-zA-Z0-9_-]/g, '_')}.csv`;
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    URL.revokeObjectURL(url);
+  const handleExportLeaderboardCSV = async () => {
+    if (!confirmed || unavailable || leaderboard.length === 0 || exportPending.current) return;
+    const scope=currentScope;
+    exportPending.current=true;setExporting(true);
+    const reject=(message:string)=>{
+      setExam(null);setLeaderboard([]);setTotalParticipants(0);setUnavailable(message);
+    };
+    try{
+      const res=await fetch(`/api/exams/${encodeURIComponent(examId)}/leaderboard?highlight=${encodeURIComponent(highlightSubId)}`,{cache:'no-store',headers:{'x-zenox-expected-user':user?.id??''}});
+      const data=await res.json();
+      if(!mounted.current||scopeRef.current!==scope)return;
+      if(!res.ok||!data.success||data.exam?.id!==examId||!Array.isArray(data.leaderboard)){
+        reject(data.error||'Chưa xác nhận được bảng xếp hạng. Hãy làm mới.');return;
+      }
+      if(data.hidden){reject('Giáo viên chưa công bố điểm số.');return;}
+      // Export only the fresh server-authorized rows, including changes since
+      // the original screen loaded. Never export the stale browser snapshot.
+      const fresh:LeaderboardEntry[]=data.leaderboard;
+      setExam(data.exam);setLeaderboard(fresh);setTotalParticipants(data.totalParticipants||0);
+      if(!fresh.length)return;
+      const headers = ['Hạng', 'Họ và tên thí sinh', 'Điểm số', 'Thang điểm', 'Thời gian nộp'];
+      const rows = fresh.map(item => [
+        item.rank,item.studentName || 'Ẩn danh',item.score,item.totalScore,
+        new Date(item.submittedAt).toLocaleString('vi-VN',{timeZone:'Asia/Ho_Chi_Minh'})
+      ]);
+      const csvContent = csvDocument([headers,...rows]);
+      const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `Bang_Xep_Hang_${(data.exam.title || 'De_thi').replace(/[^a-zA-Z0-9_-]/g, '_')}.csv`;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      URL.revokeObjectURL(url);
+    }catch{if(mounted.current&&scopeRef.current===scope)reject('Chưa xác nhận được bảng xếp hạng. Hãy làm mới.');}
+    finally{exportPending.current=false;if(mounted.current)setExporting(false);}
   };
 
   const filteredLeaderboard = leaderboard.filter(item =>
@@ -122,7 +146,7 @@ export default function ExamLeaderboardPage() {
               <button
                 type="button"
                 onClick={handleExportLeaderboardCSV}
-                disabled={loading||!!unavailable||!leaderboard.length}
+                disabled={loading||exporting||!!unavailable||!leaderboard.length}
                 className="flex items-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-bold text-emerald-800 hover:bg-emerald-100 transition shadow-2xs active:scale-95 cursor-pointer"
                 title="Tải bảng xếp hạng về máy định dạng Excel/CSV"
                 aria-label="Xuất Excel/CSV"
