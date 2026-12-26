@@ -1,0 +1,4 @@
+# P0 – isolate complete browser PDF extraction
+Extend the one-shot Word worker lifecycle to PDF, with progress messages and validated result fields. The actual PDF engine is same-origin only (no CDN), and both page extraction and synchronous text normalization/question count run in the worker. Cancel and 45-second deadline terminate the worker; policy failures do not fall back to server. Pure PDF cleanup helpers no longer pull the PDF engine into the teacher page's initial JS.
+Acceptance: real PDF with a synthetic question, local extraction and cancellation; next import, reload, edit append without saving; valid Word import, file policies, authenticated PDF/Word fallback and whole desktop/mobile gate. Unit progress, invalid message, cancellation and deadline. No production data/schema/config changes.
+Limit: Web Workers isolate UI execution, not total browser memory nor server parser CPU. Manual source parsing/render still runs in the UI.

@@ -1,6 +1,8 @@
 import { PDFParse } from 'pdf-parse';
 import { checkDocumentInput, checkDocumentText, DocumentBoundaryError, documentTooLarge, MAX_PDF_PAGES } from './documentLimits';
 import { parseExamText } from './examParser';
+import {cleanPdfExamText} from './pdfTextCleanup';
+export {cleanPdfExamText,normalizePdfInlineChoices} from './pdfTextCleanup';
 
 export interface ExtractedPdfResult {
   rawText: string;
@@ -8,127 +10,10 @@ export interface ExtractedPdfResult {
   questionCount: number;
 }
 
-/**
- * Configure worker for browser environment with multiple CDN and local fallbacks.
- */
+// The browser worker URL is configured explicitly by the dedicated import
+// worker. Node retains its packaged worker (traced by Next).
 export function initializePdfWorker() {
-  if (typeof window !== 'undefined') {
-    try {
-      const origin = window.location.origin || '';
-      PDFParse.setWorker(`${origin}/pdf.worker.min.mjs`);
-    } catch {
-      try {
-        PDFParse.setWorker('/pdf.worker.min.mjs');
-      } catch {
-        try {
-          PDFParse.setWorker('https://unpkg.com/pdfjs-dist@5.4.296/build/pdf.worker.min.mjs');
-        } catch {
-          try {
-            PDFParse.setWorker('https://cdn.jsdelivr.net/npm/pdfjs-dist@5.4.296/build/pdf.worker.min.mjs');
-          } catch (e) {
-            console.warn('Could not set PDF worker URL:', e);
-          }
-        }
-      }
-    }
-  }
-}
-
-// Pre-initialize on module load
-initializePdfWorker();
-
-/**
- * Normalizes inline options (e.g., "A. 1   B. 2   C. 3   D. 4" or "*A. 1  B. 2" or "A) ... B) ...")
- * into distinct newlines so that line-based question parsers can reliably match them.
- */
-export function normalizePdfInlineChoices(text: string): string {
-  if (!text) return '';
-
-  return text
-    .split(/\r?\n/)
-    .map((line) => {
-      // Guard: Only split if the line contains at least 2 distinct choice markers
-      const optionCount = (line.match(/(?:^|\t+|\s{2,})(\*?[A-D][.:\)]|\*?\[[A-D]\]|\*?\([A-D]\))(?=\s+)/g) || []).length;
-      if (optionCount < 2) {
-        return line;
-      }
-
-      // 1. Split on 2+ spaces or tabs followed by standard options: A., B., C., D. or *A., *B., *C., *D.
-      let result = line
-        .replace(/(?:\t+|\s{2,})(\*?[A-D][.:\)])(?=\s+)/g, '\n$1')
-        .replace(/(?:\t+|\s{2,})(\*?[a-d][.:\)])(?=\s+)/g, '\n$1');
-
-      // 2. Split on brackets e.g. "(A)", "[A]"
-      result = result
-        .replace(/(?:\t+|\s{2,})(\*?\[[A-D]\]|\*?\([A-D]\))(?=\s+)/gi, '\n$1');
-
-      return result;
-    })
-    .join('\n');
-}
-
-/**
- * Cleans PDF text artifacts such as headers, footers, page numbering,
- * standalone pagination, ligatures, and extra whitespace.
- */
-export function cleanPdfExamText(rawText: string): string {
-  if (!rawText) return '';
-
-  let text = rawText;
-
-  // 1. Normalize unicode ligatures and special quotes/dashes
-  text = text
-    .replace(/\uFB01/g, 'fi')
-    .replace(/\uFB02/g, 'fl')
-    .replace(/\uFB00/g, 'ff')
-    .replace(/\uFB03/g, 'ffi')
-    .replace(/\uFB04/g, 'ffl')
-    .replace(/[“”]/g, '"')
-    .replace(/[‘’]/g, "'")
-    .replace(/[–—]/g, '-');
-
-  // 2. Remove common PDF header/footer and page number patterns
-  const lines = text.split(/\r?\n/);
-  const filteredLines = lines.filter((line) => {
-    const trimmed = line.trim();
-    if (!trimmed) return true;
-
-    // Filter out: "Trang 1/5", "Trang 1", "Page 1 of 5", "- 1 -"
-    if (/^Trang\s+\d+(\s*\/\s*\d+)?$/i.test(trimmed)) return false;
-    if (/^Page\s+\d+(\s+of\s+\d+)?$/i.test(trimmed)) return false;
-    if (/^-\s*\d+\s*-$/.test(trimmed)) return false;
-
-    // Filter out lone "--- HẾT ---" or "BỘ GIÁO DỤC VÀ ĐÀO TẠO" if standalone
-    if (/^[-=*~_\s]*H[EẾ]T[-=*~_\s]*$/i.test(trimmed)) return false;
-
-    // Filter out exam metadata noise lines if they appear alone
-    if (/^(?:MÃ ĐỀ|Mã đề thi|Mã đề)[\s.:]*\d+$/i.test(trimmed)) return false;
-    if (/^Họ,?\s*tên\s*thí\s*sinh[\s.:_]+.*$/i.test(trimmed)) return false;
-    if (/^Số\s*báo\s*danh[\s.:_]+.*$/i.test(trimmed)) return false;
-    if (/^Thí sinh không được sử dụng tài liệu/i.test(trimmed)) return false;
-    if (/^Cán bộ coi thi không giải thích gì thêm/i.test(trimmed)) return false;
-
-    return true;
-  });
-
-  text = filteredLines.join('\n');
-
-  // 3. Normalize Câu / Bài headers (e.g. "CÂU 1.", "Câu 1 :", "Bài 1.", "[Câu 1]", "Câu 1 -")
-  text = text
-    .replace(/(?:^|\n)\[?(?:C[AÂ]U|B[AÀ]I|QUESTION)\s*(\d+)\]?[\s.:\-–—\/]+/gi, '\nCâu $1: ')
-    .replace(/(?:^|\n)(?:C[AÂ]U|B[AÀ]I|QUESTION)\s*(\d+)(?=\s+[A-Z0-9À-Ỹ])/gi, '\nCâu $1: ');
-
-  // 4. Normalize standalone numbers at start of line followed by dot/dash (e.g. "1. Cho hàm số...")
-  // Only convert if it looks like a question number (1 to 200) followed by space and text
-  text = text.replace(/(?:^|\n)(\d{1,3})[\.|\)]\s+(?=[A-ZÀ-Ỹ\$\"\(])/g, '\nCâu $1: ');
-
-  // 5. Normalize inline options (A, B, C, D on the same line)
-  text = normalizePdfInlineChoices(text);
-
-  // 6. Clean up excessive consecutive blank lines (limit to max 2)
-  text = text.replace(/\n{3,}/g, '\n\n').trim();
-
-  return text;
+  if (typeof window !== 'undefined') PDFParse.setWorker(new URL('/pdf.worker.min.mjs',window.location.origin).href);
 }
 
 /**
