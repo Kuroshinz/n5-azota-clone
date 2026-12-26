@@ -1,5 +1,5 @@
 import { expect,it } from 'vitest';
-import { attempts, matchesSubmission, csvDocument, gradeRows } from '../src/utils/submissionAnalysis';
+import { attempts, matchesSubmission, csvDocument, gradeRows, filteredGrades } from '../src/utils/submissionAnalysis';
 import type { Submission } from '../src/types/exam';
 function row(id:string, score:number, date:string, userId?:string, totalScore=10): Submission {
   return { id, examId:'exam', studentName:'Nguyễn Văn An',studentPhone:'0912345678',
@@ -28,4 +28,12 @@ it('exports Unicode and neutralizes spreadsheet formulas, quotes and newlines',(
   const csv = csvDocument([['=1+1','\t=2','x,"y"','Nguyễn\nAn',8]]);
   expect(csv).toBe('\uFEFF"\'=1+1","\'\t=2","x,""y""","Nguyễn\nAn",8');
   expect(gradeRows([row('f',7,'2026-12-16','u',14)])[1][6]).toBe(5);
+});
+
+it('applies the same attempt selection before filtering and sorting fresh grades without mutating the rows',()=>{
+  const rows=[first,recent,guest1,guest2];
+  expect(filteredGrades(rows,'latest','nguyen','high_score','score_desc')).toEqual([]);
+  expect(filteredGrades(rows,'best','nguyen','high_score','score_desc').map(r=>r.id)).toEqual(['a']);
+  expect(filteredGrades(rows,'all','','low_score','score_desc').map(r=>r.id)).toEqual(['d','c']);
+  expect(rows.map(r=>r.id)).toEqual(['a','b','c','d']);
 });

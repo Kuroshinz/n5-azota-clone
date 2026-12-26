@@ -1,0 +1,41 @@
+// Synthetic data in a guarded disposable PostgreSQL instance only.
+const {chromium}=require(process.env.PLAYWRIGHT_MODULE||'playwright');
+const assert=require('node:assert/strict');
+const fs=require('node:fs');
+const {PrismaClient}=require('@prisma/client');
+const base='http://127.0.0.1:'+Number(process.env.QA_PORT||3108);
+assert.equal(process.env.ZENOX_QA_LOCAL_DB,'1');const url=new URL(process.env.DATABASE_URL);assert.equal(url.protocol,'postgresql:');assert.equal(url.hostname,'127.0.0.1');assert.ok(url.port);assert.equal(url.pathname,'/zenox_qa_delete');assert.equal(url.search,'');assert.equal(url.hash,'');
+const prisma=new PrismaClient(),password='QA-GradebookExport-12345';
+(async()=>{const browser=await chromium.launch({headless:true,args:['--no-sandbox']});
+try{for(const viewport of [{width:1280,height:800},{width:390,height:844}]){
+ const a=await browser.newContext({viewport,serviceWorkers:'block'}),b=await browser.newContext({viewport,serviceWorkers:'block'}),tag=String(viewport.width).padStart(5,'0'),id='qa-gradebook-export-'+tag;
+ const reg=async(ctx,phone,name)=>{const r=await ctx.request.post(base+'/api/auth/register',{data:{phone,fullName:name,password}});assert.equal(r.status(),200,await r.text());return (await r.json()).user};
+ const actor=await reg(a,'09740'+tag,'QA Export Teacher'),other=await reg(b,'09741'+tag,'QA Export Other');
+ const cookieA=(await a.cookies(base)).find(c=>c.name==='azota_token'),cookieB=(await b.cookies(base)).find(c=>c.name==='azota_token');assert.ok(cookieA&&cookieB);
+ const exam={id,title:id,durationMinutes:20,totalQuestions:1,isPublic:false,createdAt:new Date().toISOString(),questions:[{id:1,type:'multiple_choice',content:'QA fresh question',rawText:'QA',score:10,options:[{key:'A',content:'A'},{key:'B',content:'B'}],correctAnswer:'A'}]};
+ let r=await a.request.post(base+'/api/exams',{data:{publish:true,exam}});assert.equal(r.status(),200,await r.text());
+ const create=(key,name,score,answer,date,userId)=>prisma.submission.create({data:{id:id+'-'+key,examId:id,userId,studentName:name,answersJson:JSON.stringify({'1':answer}),proctoringReportJson:'{}',score,totalScore:10,submittedAt:new Date(date)}});
+ await create('first','QA Old Attempt',10,'A','2026-01-01',other.id);
+ const page=await a.newPage(),path='/api/submissions?examId='+id+'&includePaper=true';
+ await page.goto(base+'/teacher/submissions/'+id);await page.getByRole('heading',{name:'Bảng điểm & Giám sát thi: '+id}).waitFor();
+ await page.getByLabel('Lần thi theo tài khoản').selectOption('latest');
+ await create('later','QA Fresh Attempt',0,'B','2026-01-02',other.id);
+ await create('guest','QA Fresh Guest',10,'A','2026-01-03');
+ const download=async(button)=>{const promise=page.waitForEvent('download');await button.click();return fs.readFileSync(await (await promise).path(),'utf8')};
+ const csv=await download(page.getByRole('button',{name:/Xuất CSV/}));assert.ok(csv.includes('QA Fresh Attempt')&&csv.includes('QA Fresh Guest'));assert.ok(!csv.includes('QA Old Attempt'));
+ await page.getByRole('button',{name:'Xem thống kê từng câu'}).click();
+ const questionCsv=await download(page.getByRole('button',{name:'Xuất thống kê câu hỏi CSV'}));assert.ok(questionCsv.includes('QA fresh question'));assert.match(questionCsv,/"QA fresh question",2,1,1,0,50/);
+ const before=await prisma.submission.findMany({where:{examId:id},orderBy:{id:'asc'}});
+ let extra=0;page.on('download',()=>extra++);
+ await a.addCookies([cookieB]);const pending=page.waitForResponse(res=>res.url().endsWith(path));await page.getByRole('button',{name:'Xuất thống kê câu hỏi CSV'}).click();r=await pending;assert.equal(r.status(),409);assert.equal(r.request().headers()['x-zenox-expected-user'],actor.id);
+ await page.getByText('Phiên đăng nhập đã thay đổi.',{exact:false}).waitFor();assert.equal(extra,0);assert.equal(await page.getByRole('button',{name:/Xuất CSV/}).count(),0);
+ await a.addCookies([cookieA]);await page.getByRole('button',{name:'Thử lại'}).click();await page.getByRole('heading',{name:'Bảng điểm & Giám sát thi: '+id}).waitFor();
+ // A failed revalidation must not export the already rendered marks.
+ await page.route('**/api/submissions?**',route=>route.fulfill({status:503,contentType:'application/json',body:'{"success":false}'}));
+ await page.getByRole('button',{name:/Xuất CSV/}).click();await page.getByText('Không tải được bảng điểm.',{exact:false}).waitFor();assert.equal(extra,0);assert.equal(await page.getByRole('button',{name:/Xuất CSV/}).count(),0);
+ await page.unroute('**/api/submissions?**');await page.getByRole('button',{name:'Thử lại'}).click();await page.getByRole('heading',{name:'Bảng điểm & Giám sát thi: '+id}).waitFor();
+ const [sw,w]=await page.evaluate(()=>[document.documentElement.scrollWidth,innerWidth]);assert.ok(sw<=w+1,'overflow '+sw+'/'+w);
+ assert.deepEqual(await prisma.submission.findMany({where:{examId:id},orderBy:{id:'asc'}}),before);
+ console.log('PASS',viewport,'fresh teacher grade CSV with latest attempts, matching question statistics, switched identity and 503 deny stale export; retry preserves grades');
+ await a.close();await b.close();
+}}finally{await browser.close();await prisma.$disconnect()}})().catch(e=>{console.error(e);process.exitCode=1});

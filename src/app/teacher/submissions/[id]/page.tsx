@@ -3,7 +3,7 @@ import {SessionRetryNotice} from '@/components/SessionRetryNotice';
 import { examCode, examSharePath, examEntryPath, normalizeExamCode } from '@/utils/examCode';
 import { submissionCode } from '@/utils/submissionCode';
 
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { useAuth } from '../../../../context/AuthContext';
@@ -35,7 +35,7 @@ import {
   FileSpreadsheet,
 } from 'lucide-react';
 
-import { attempts, scaled, matchesSubmission, csvDocument, gradeRows, type AttemptMode } from '@/utils/submissionAnalysis';
+import { filteredGrades, scaled, csvDocument, gradeRows, type AttemptMode, type GradeFilter, type GradeSort } from '@/utils/submissionAnalysis';
 
 function breakdown(exam: Exam, rows: Submission[]) {
   return exam.questions.map((q, index) => {
@@ -63,8 +63,8 @@ export default function TeacherSubmissionsPage() {
   const [picked, setSelectedSub] = useState<Submission | null>(null);
   const [isLoading, setIsLoading] = useState(false);
   const [searchTerm, setSearchTerm] = useState('');
-  const [filterType, setFilterType] = useState<'all' | 'violations' | 'high_score' | 'low_score'>('all');
-  const [sortBy, setSortBy] = useState<'date_desc' | 'score_desc' | 'score_asc'>('date_desc');
+  const [filterType, setFilterType] = useState<GradeFilter>('all');
+  const [sortBy, setSortBy] = useState<GradeSort>('date_desc');
   const [isUnauthorized, setIsUnauthorized] = useState(false);
 
   const [mode, setMode] = useState<AttemptMode>('all');
@@ -75,12 +75,21 @@ export default function TeacherSubmissionsPage() {
   const [scope, setScope] = useState('');
   const currentScope = JSON.stringify([examId, user?.id, refresh]);
 
+  const [exporting,setExporting]=useState(false);
+  const [exportNotice,setExportNotice]=useState('');
+  const pendingExport=useRef(false),mounted=useRef(false),scopeRef=useRef(currentScope);
+  const filterScope=JSON.stringify([mode,searchTerm,filterType,sortBy,showQuestions]);
+  const filterRef=useRef(filterScope);
+  scopeRef.current=currentScope;filterRef.current=filterScope;
+  useEffect(()=>{mounted.current=true;return()=>{mounted.current=false;};},[]);
+
   useEffect(() => {
     if (authLoading || !user || !examId) return;
     const controller = new AbortController();
     const options = { signal: controller.signal, cache: 'no-store' as const, headers: {'x-zenox-expected-user':user.id} };
     setIsLoading(true);
     setFailed(false);
+    setExportNotice('');
     setIdentityChanged(false);
     setIsUnauthorized(false);
     // One authorized read snapshot: never pair a previous paper with newer grades.
@@ -112,32 +121,9 @@ export default function TeacherSubmissionsPage() {
     return () => controller.abort();
   }, [authLoading, user?.id, examId, refresh, currentScope]);
 
-  const cohort = useMemo(() => attempts(submissions, mode), [submissions, mode]);
-  // Filtered and sorted submissions
-  const filteredSubmissions = useMemo(() => {
-    let result = [...cohort];
-
-    result = result.filter(row => matchesSubmission(row, searchTerm));
-
-    if (filterType === 'violations') {
-      result = result.filter(s => {
-        const r = s.proctoringReport;
-        return (r?.outScreenCount || 0) > 0 || (r?.fullscreenExitCount || 0) > 0;
-      });
-    } else if (filterType === 'high_score') {
-      result = result.filter(s => (s.score / (s.totalScore || 10)) >= 0.8);
-    } else if (filterType === 'low_score') {
-      result = result.filter(s => (s.score / (s.totalScore || 10)) < 0.5);
-    }
-
-    result.sort((a, b) => {
-      if (sortBy === 'score_desc') return scaled(b) - scaled(a);
-      if (sortBy === 'score_asc') return scaled(a) - scaled(b);
-      return new Date(b.submittedAt).getTime() - new Date(a.submittedAt).getTime();
-    });
-
-    return result;
-  }, [cohort, searchTerm, filterType, sortBy]);
+  // Use identical selection for the displayed and freshly exported snapshot.
+  const filteredSubmissions=useMemo(()=>filteredGrades(submissions,mode,searchTerm,filterType,sortBy),
+    [submissions,mode,searchTerm,filterType,sortBy]);
 
   // Summary Metrics
   const stats = useMemo(() => {
@@ -178,10 +164,10 @@ export default function TeacherSubmissionsPage() {
   }
   const questions = useMemo(() => showQuestions && exam?.questions ? breakdown(exam, filteredSubmissions) : [], [showQuestions, exam, filteredSubmissions]);
 
-  const downloadCSV = (rows: (string | number)[][], suffix: string) => {
+  const downloadCSV = (rows: (string | number)[][], suffix: string, paper: Exam) => {
     const url = URL.createObjectURL(new Blob([csvDocument(rows)], { type: 'text/csv;charset=utf-8;' }));
     const link = document.createElement('a');
-    const safeTitle = (exam?.title || 'bang_diem').replace(/[^\p{L}\p{N}_-]/gu, '_');
+    const safeTitle = (paper.title || 'bang_diem').replace(/[^\p{L}\p{N}_-]/gu, '_');
     link.href = url;
     link.download = safeTitle + '_' + suffix + '.csv';
     document.body.appendChild(link);
@@ -189,18 +175,41 @@ export default function TeacherSubmissionsPage() {
     link.remove();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
-  const handleExportCSV = () => {
-    if (scope===currentScope && !isLoading && !failed && !isUnauthorized && filteredSubmissions.length) downloadCSV(gradeRows(filteredSubmissions), 'bang_diem');
+  const exportFresh=async(kind:'grades'|'questions')=>{
+    if(!user||authLoading||scope!==currentScope||isLoading||failed||isUnauthorized||!filteredSubmissions.length||pendingExport.current)return;
+    const requestScope=currentScope,requestFilter=filterScope;
+    pendingExport.current=true;setExporting(true);setExportNotice('');
+    const reject=(status:number)=>{
+      setExam(null);setSubmissions([]);setSelectedSub(null);
+      if(status===401||status===403){setIsUnauthorized(true);}
+      else{setIdentityChanged(status===409);setFailed(true);}
+    };
+    try{
+      const res=await fetch('/api/submissions?examId='+encodeURIComponent(examId)+'&includePaper=true',
+        {cache:'no-store',headers:{'x-zenox-expected-user':user.id}});
+      if(!mounted.current||scopeRef.current!==requestScope)return;
+      if(!res.ok){reject(res.status);return;}
+      const data=await res.json();
+      if(!mounted.current||scopeRef.current!==requestScope)return;
+      if(!data.success||data.exam?.id!==examId||!Array.isArray(data.submissions)){reject(500);return;}
+      if(data.isAuthor!==true){reject(403);return;}
+      const paper:Exam=data.exam,rows:Submission[]=data.submissions;
+      setExam(paper);setSubmissions(rows);
+      if(filterRef.current!==requestFilter){setExportNotice('Bộ lọc đã thay đổi. Hãy kiểm tra dữ liệu mới và xuất lại.');return;}
+      const fresh=filteredGrades(rows,mode,searchTerm,filterType,sortBy);
+      if(!fresh.length){setExportNotice('Không còn bài nộp phù hợp để xuất.');return;}
+      if(kind==='grades')downloadCSV(gradeRows(fresh),'bang_diem',paper);
+      else downloadCSV([
+        ['Câu','Nội dung','Số bài','Đúng hoàn toàn','Chưa đúng hoàn toàn','Bỏ trống','Tỉ lệ đúng (%)'],
+        ...breakdown(paper,fresh).map(q=>[q.index+1,q.label,fresh.length,q.keyed?q.correct:'',
+          q.keyed?fresh.length-q.correct-q.blank:'',q.blank,
+          q.keyed?Number((100*q.correct/fresh.length).toFixed(1)):''])
+      ],'thong_ke_cau',paper);
+    }catch{if(mounted.current&&scopeRef.current===requestScope)reject(500);}
+    finally{pendingExport.current=false;if(mounted.current)setExporting(false);}
   };
-  const exportQuestions = () => {
-    if (scope!==currentScope || isLoading || failed || isUnauthorized || !stats.total) return;
-    downloadCSV([
-      ['Câu','Nội dung','Số bài','Đúng hoàn toàn','Chưa đúng hoàn toàn','Bỏ trống','Tỉ lệ đúng (%)'],
-      ...questions.map(q => [q.index + 1, q.label, stats.total, q.keyed ? q.correct : '',
-        q.keyed ? stats.total - q.correct - q.blank : '', q.blank,
-        q.keyed ? Number((100 * q.correct / stats.total).toFixed(1)) : ''])
-    ], 'thong_ke_cau');
-  };
+  const handleExportCSV=()=>void exportFresh('grades');
+  const exportQuestions=()=>void exportFresh('questions');
 
   if (authLoading) {
     return (
@@ -283,7 +292,7 @@ export default function TeacherSubmissionsPage() {
             <button className="text-sm font-bold text-emerald-800 p-2" onClick={() => setRefresh(v => v + 1)}>Làm mới</button>
             <button
               type="button"
-              disabled={!filteredSubmissions.length} onClick={handleExportCSV}
+              disabled={exporting||!filteredSubmissions.length} onClick={handleExportCSV}
               className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-300 bg-emerald-50 px-3.5 py-2 text-xs font-bold text-emerald-800 shadow-xs hover:bg-emerald-100 active:scale-95 transition cursor-pointer"
             >
               <FileSpreadsheet className="h-4 w-4 text-emerald-600" />
@@ -304,6 +313,7 @@ export default function TeacherSubmissionsPage() {
 
       {/* Main Container */}
       <main className="mx-auto max-w-7xl px-4 sm:px-6 pt-6 space-y-6">
+        {exportNotice&&<p role="status" className="rounded-xl bg-amber-50 p-3 text-sm text-amber-900">{exportNotice}</p>}
         {submissions.length > 0 && (
           <section className="rounded-2xl border border-emerald-100 bg-white p-4 sm:p-5 shadow-sm space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-3">
@@ -341,7 +351,7 @@ export default function TeacherSubmissionsPage() {
               <button aria-expanded={showQuestions} className="rounded-xl bg-emerald-800 text-white px-3 py-2" onClick={() => setShowQuestions(v => !v)}>{showQuestions ? 'Thu gọn' : 'Xem thống kê từng câu'}</button>
             </div>
             {showQuestions && <div>
-              <button type="button" disabled={!stats.total} onClick={exportQuestions} className="mb-2 rounded-xl border border-emerald-200 px-3 py-2 text-xs font-bold text-emerald-800 disabled:opacity-50">Xuất thống kê câu hỏi CSV</button>
+              <button type="button" disabled={exporting||!stats.total} onClick={exportQuestions} className="mb-2 rounded-xl border border-emerald-200 px-3 py-2 text-xs font-bold text-emerald-800 disabled:opacity-50">Xuất thống kê câu hỏi CSV</button>
               <p className="text-xs text-slate-600 mb-2">Ưu tiên câu ít bài đúng nhất theo đáp án hiện tại. Câu đúng/sai cần đúng cả 4 ý. Điểm bài nộp được giữ nguyên.</p>
               <div className="max-h-72 overflow-auto">
                 {questions.map(q => <div key={q.index} className="border-t border-slate-100 py-3 text-sm">
