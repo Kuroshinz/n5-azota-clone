@@ -1,8 +1,9 @@
 'use client';
 import {SessionRetryNotice} from '@/components/SessionRetryNotice';
+import {teacherCreateDraftKey,serializeTeacherCreateDraft,readTeacherCreateDraft,hasTeacherCreateDraft,type TeacherCreateDraft} from '@/utils/teacherCreateDraft';
 import {publishReceiptKey,readPublishReceipt,serializePublishReceipt,matchesPublishReceipt,type PublishIdentity} from '@/utils/publishReceipt';
 
-import React, { useState, useMemo, useRef, useEffect } from 'react';
+import React, { useState, useMemo, useRef, useEffect, useLayoutEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { parseExamText } from '../../../parser/examParser';
@@ -141,6 +142,85 @@ export default function CreateExamPage() {
   const questions = edited?.history.current ?? parsedQuestions;
   const sourceChanged = edited !== null && edited.source !== rawText;
   const review = useMemo(() => reviewExamQuestions(questions), [questions]);
+  const [draftReady,setDraftReady]=useState(false);
+  const [draftStorage,setDraftStorage]=useState<'empty'|'saved'|'unavailable'|'conflict'>('empty');
+  const [draftRestored,setDraftRestored]=useState(false);
+  const [needsPinReview,setNeedsPinReview]=useState(false);
+  const lastDraftRaw=useRef<string|null>(null);
+  const frozenDraft=useMemo<TeacherCreateDraft|null>(()=>draftActor?{
+    actorId:draftActor,title,rawText,durationMinutes,isPublic,inputMode,settings,pinOmitted:needsPinReview,
+    edited:edited?{source:edited.source,questions:edited.history.current}:null,
+  }:null,[draftActor,title,rawText,durationMinutes,isPublic,inputMode,settings,needsPinReview,edited]);
+  const latestDraft=useRef(frozenDraft);
+  latestDraft.current=frozenDraft;
+  // Restore exactly once for the current editor's originating account; never
+  // seed storage with blank defaults before the read is complete.
+  useEffect(()=>{
+    if(!draftActor)return;
+    try{
+      const raw=sessionStorage.getItem(teacherCreateDraftKey(draftActor));
+      lastDraftRaw.current=raw;
+      if(raw!==null){
+        const draft=readTeacherCreateDraft(raw,draftActor);
+        if(!draft){setDraftStorage('conflict');return;}
+        setTitle(draft.title);setRawText(draft.rawText);setDurationMinutes(draft.durationMinutes);
+        setIsPublic(draft.isPublic);setInputMode(draft.inputMode);setSettings(draft.settings);
+        setEdited(draft.edited?{source:draft.edited.source,history:startQuestionHistory(draft.edited.questions)}:null);
+        setNeedsPinReview(draft.pinOmitted);setDraftRestored(true);setDraftStorage('saved');
+      }
+    }catch{setDraftStorage('unavailable');}
+    finally{setDraftReady(true);}
+  },[draftActor]);
+
+  // Save the committed current snapshot synchronously after each UI change.
+  // Compare against the exact previously observed value; never overwrite a
+  // corrupt or externally replaced draft or claim the latest data was stored.
+  useLayoutEffect(()=>{
+    if(!draftReady||!frozenDraft||user?.id!==draftActor||publishedExam||draftStorage==='conflict')return;
+    try{
+      const key=teacherCreateDraftKey(frozenDraft.actorId);
+      const actual=sessionStorage.getItem(key);
+      if(actual!==lastDraftRaw.current){setDraftStorage('conflict');return;}
+      const next=hasTeacherCreateDraft(frozenDraft)?serializeTeacherCreateDraft(frozenDraft):null;
+      if(next!==actual){
+        if(next!==null){
+          if(!readTeacherCreateDraft(next,frozenDraft.actorId))throw new Error();
+          sessionStorage.setItem(key,next);
+        }else sessionStorage.removeItem(key);
+        lastDraftRaw.current=next;
+      }
+      setDraftStorage(next===null?'empty':'saved');
+    }catch{setDraftStorage('unavailable');}
+  },[draftReady,frozenDraft,user?.id,draftActor,publishedExam,draftStorage]);
+
+  useEffect(()=>{
+    if(!frozenDraft||publishedExam||!hasTeacherCreateDraft(frozenDraft)||
+      (draftStorage==='saved'&&!frozenDraft.settings.password))return;
+    const warn=(e:BeforeUnloadEvent)=>{e.preventDefault();e.returnValue='';};
+    window.addEventListener('beforeunload',warn);
+    return ()=>window.removeEventListener('beforeunload',warn);
+  },[frozenDraft,publishedExam,draftStorage,needsPinReview]);
+
+  const discardCreateDraft=()=>{
+    if(!draftActor||user?.id!==draftActor||saving.current||extracting.current)return;
+    if(!window.confirm('Xóa nội dung bản nháp trong tab này? Đề đã lưu không bị xóa. Mã xác nhận chỉ được dọn nếu đã đối chiếu đề trên máy chủ.'))return;
+    try{
+      const key=teacherCreateDraftKey(draftActor);
+      sessionStorage.removeItem(key);lastDraftRaw.current=null;
+      setTitle('');setRawText('');setDurationMinutes(45);setIsPublic(true);setInputMode('upload');
+      setSettings(DEFAULT_EXAM_SETTINGS);setEdited(null);setExtractedInfo(null);
+      setNeedsPinReview(false);setDraftRestored(false);setDraftStorage('empty');setPublishError('');
+      // A confirmed receipt can be released only by this deliberate discard;
+      // otherwise keep the same creation ID with the retained unsent draft.
+      if(confirmedReceipt&&publishIdentity.current&&matchesPublishReceipt(confirmedReceipt,draftActor,publishIdentity.current)){
+        try{
+          if(sessionStorage.getItem(publishReceiptKey(draftActor))!==null)clearPublishReceipt(draftActor,publishIdentity.current);
+          publishIdentity.current=null;setConfirmedReceipt(null);setPendingReceipt(false);
+        }catch{setReceiptBlocked(true);}
+      }
+    }catch{setDraftStorage('unavailable');}
+  };
+
 
   // Unified File Processor (Handles PDF, Word DOCX, and TXT)
   const handleProcessFile = async (file: File) => {
@@ -381,14 +461,29 @@ export default function CreateExamPage() {
       const res=await fetch('/api/exams/'+encodeURIComponent(identity.id),{cache:'no-store',headers:{'x-zenox-expected-user':draftActor}});
       const data=await res.json();
       if(res.ok&&data.success&&data.isAuthor===true&&matchesPublishReceipt(data.exam,draftActor,identity)){
-        clearPublishReceipt(draftActor,identity);setConfirmedReceipt(data.exam);
+        const localDraft=sessionStorage.getItem(teacherCreateDraftKey(draftActor));
+        // A retained draft may differ from the committed paper. Keep its
+        // receipt so a later visit cannot allocate a new ID by accident.
+        if(localDraft===null&&(!latestDraft.current||!hasTeacherCreateDraft(latestDraft.current)))
+          clearPublishReceipt(draftActor,identity);
+        setConfirmedReceipt(data.exam);
       }else if(res.status===404){
-        setPublishError('Chưa tìm thấy đề theo mã đã lưu. Có thể thử lưu lại cùng mã; bản nháp cũ không được phục hồi sau khi tải lại.');
+        setPublishError('Chưa tìm thấy đề theo mã đã lưu. Kiểm tra bản nháp hiện tại rồi thử lưu lại cùng mã.');
       }else{
         setPublishError('Chưa xác nhận được đề đã lưu của tài khoản này. Hãy kiểm tra phiên đăng nhập và thử lại.');
       }
     }catch{setPublishError('Chưa xác nhận được đề đã lưu. Hãy kiểm tra kết nối và thử lại.');}
     finally{saving.current=false;setIsSaving(false);}
+  };
+
+  const reuseConfirmedDraft=()=>{
+    if(!user||draftActor!==user.id||!confirmedReceipt||!publishIdentity.current||
+      !matchesPublishReceipt(confirmedReceipt,draftActor,publishIdentity.current)||saving.current)return;
+    if(!window.confirm('Giữ đề đã lưu nguyên vẹn và dùng bản nháp hiện tại để tạo một đề khác?'))return;
+    try{
+      if(sessionStorage.getItem(publishReceiptKey(draftActor))!==null)clearPublishReceipt(draftActor,publishIdentity.current);
+      publishIdentity.current=null;setConfirmedReceipt(null);setPendingReceipt(false);setPublishError('');
+    }catch{setReceiptBlocked(true);}
   };
 
   const handleSaveExam = async () => {
@@ -398,6 +493,7 @@ export default function CreateExamPage() {
       setPublishError('Đăng nhập để xuất bản đề thi.');
       return;
     }
+    if(needsPinReview){setPublishError('Đặt lại PIN trong cấu hình hoặc xác nhận lưu đề không PIN trước khi xuất bản.');return;}
     if (!title.trim()) {
       setPublishError('Nhập tên đề thi.');
       return;
@@ -439,6 +535,7 @@ export default function CreateExamPage() {
       settings,
       isPublic,
     };
+    const submittedDraft=frozenDraft?serializeTeacherCreateDraft(frozenDraft):null;
     saving.current = true;
     setIsSaving(true);
     try {
@@ -452,10 +549,29 @@ export default function CreateExamPage() {
         setPublishError(typeof result.error === 'string' ? result.error : 'Không thể xác nhận đề đã được lưu. Hãy thử lại.');
         return;
       }
-      try{clearPublishReceipt(draftActor,publishIdentity.current!);}
-      catch{setReceiptBlocked(true);}
-      setSettings(result.exam.settings || DEFAULT_EXAM_SETTINGS);
-      setPublishedExam(result.exam);
+      // Clear the receipt only when the exact submitted draft is no longer
+      // retained. In-flight edits, quota errors or a changed stored snapshot
+      // require read-only reconciliation on the next visit.
+      const currentDraft=latestDraft.current?serializeTeacherCreateDraft(latestDraft.current):null;
+      // PIN is excluded from stored snapshots; compare it in memory only.
+      const sameCurrent=currentDraft===submittedDraft&&latestDraft.current?.settings.password===settings.password;
+      try{
+        const key=teacherCreateDraftKey(draftActor);
+        if(submittedDraft!==null&&sameCurrent&&lastDraftRaw.current===submittedDraft&&sessionStorage.getItem(key)===submittedDraft){
+          sessionStorage.removeItem(key);lastDraftRaw.current=null;setDraftStorage('empty');setDraftRestored(false);
+          clearPublishReceipt(draftActor,publishIdentity.current!);
+        }else if(sameCurrent&&sessionStorage.getItem(key)===null){
+          clearPublishReceipt(draftActor,publishIdentity.current!);
+        }
+      }catch{setDraftStorage('unavailable');}
+      if(!sameCurrent){
+        // Do not cover a newer unsaved form with the share modal or replace
+        // its settings with the older saved paper's masked PIN.
+        setConfirmedReceipt(result.exam);
+      }else{
+        setSettings(result.exam.settings || DEFAULT_EXAM_SETTINGS);
+        setPublishedExam(result.exam);
+      }
     } catch {
       setPublishError('Không thể xác nhận đề đã được lưu. Kiểm tra kết nối rồi thử lại.');
     } finally {
@@ -464,7 +580,7 @@ export default function CreateExamPage() {
     }
   };
 
-  if(authLoading||user&&draftActor===null)return <><Navbar/><p role="status" className="p-6">Đang xác nhận tài khoản…</p></>;
+  if(authLoading||user&&(draftActor===null||!draftReady))return <><Navbar/><p role="status" className="p-6">Đang xác nhận tài khoản…</p></>;
   if(sessionUnavailable&&!user)return <SessionRetryNotice onRetry={()=>void refreshUser()}/>;
   if(!user||draftActor!==user.id)return <><Navbar/><p role="alert" className="p-6">Phiên đăng nhập đã thay đổi. Hãy đăng nhập lại đúng tài khoản để tiếp tục bản nháp. <Link href="/login" className="font-bold underline" target="_blank" rel="noopener">Đăng nhập</Link></p></>;
   return (
@@ -513,7 +629,7 @@ export default function CreateExamPage() {
             {/* Save Button */}
             <button
               onClick={handleSaveExam}
-              disabled={isSaving || isExtracting || Boolean(publishedExam) || Boolean(confirmedReceipt) || !receiptReady || receiptBlocked}
+              disabled={isSaving || isExtracting || Boolean(publishedExam) || Boolean(confirmedReceipt) || !receiptReady || receiptBlocked || needsPinReview}
               className="zenox-primary flex items-center gap-2 rounded-xl px-5 py-2 text-sm font-semibold disabled:opacity-50"
             >
               {isSaving ? (
@@ -536,14 +652,27 @@ export default function CreateExamPage() {
         {publishError && (
           <p role="alert" className="mb-4 rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm text-rose-900">{publishError}</p>
         )}
+        {!publishedExam && (draftStorage!=='empty'||draftRestored) && <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white p-3 text-sm text-slate-700">
+          <div role="status">
+            {draftStorage==='saved'?(draftRestored?'Đã khôi phục bản nháp trong tab này.':'Bản nháp đã lưu trong tab này.'):
+              draftStorage==='conflict'?'Bản nháp đã lưu không hợp lệ hoặc đã thay đổi bên ngoài. Nội dung cũ không bị ghi đè.':
+              'Không lưu được bản nháp mới nhất trong trình duyệt. Đừng đóng hoặc tải lại tab khi chưa lưu đề.'}
+            {draftRestored&&draftStorage==='saved'&&<p className="text-xs text-slate-500">Lịch sử hoàn tác trước khi tải lại không được lưu.</p>}
+          </div>
+          <button type="button" disabled={isSaving||isExtracting} onClick={discardCreateDraft} className="rounded-lg border border-slate-300 px-3 py-2 text-xs font-semibold disabled:opacity-50">Xóa bản nháp</button>
+        </div>}
+        {needsPinReview && <div role="alert" className="mb-4 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-950">
+          PIN không được lưu trong bản nháp. <button type="button" className="font-semibold underline" onClick={()=>setIsSettingsModalOpen(true)}>Đặt lại PIN</button> hoặc <button type="button" className="font-semibold underline" onClick={()=>{if(window.confirm('Xác nhận đề mới không dùng PIN?')){setSettings(current=>({...current,password:undefined}));setNeedsPinReview(false);}}}>Xác nhận không dùng PIN</button> trước khi xuất bản.
+        </div>}
         {receiptBlocked && <p role="alert" className="mb-4 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-950">Không thể xác nhận mã lưu đề trong trình duyệt. Kiểm tra kho đề trước khi thử tạo lại.</p>}
-        {pendingReceipt && !publishedExam && !receiptBlocked && <div className="mb-4 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-950 space-y-2">
+        {pendingReceipt && !publishedExam && !confirmedReceipt && !receiptBlocked && <div className="mb-4 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-950 space-y-2">
           <p>Mã yêu cầu lưu đề được giữ lại. Kiểm tra xem đề đã lưu hay chưa trước khi tạo đề khác.</p>
           <button type="button" disabled={isSaving} onClick={()=>void checkPublishReceipt()} className="rounded-lg bg-indigo-600 px-3 py-2 font-semibold text-white disabled:opacity-50">Kiểm tra đề đã lưu</button>
         </div>}
         {confirmedReceipt && <div role="status" className="mb-4 rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-900">
-          Đã tìm thấy đề đã lưu: <strong>{confirmedReceipt.title}</strong>. Không ghi đè đề hoặc xác nhận nội dung bản nháp chưa gửi.
+          Đã tìm thấy đề đã lưu: <strong>{confirmedReceipt.title}</strong>. Không ghi đè đề hoặc xác nhận nội dung bản nháp chưa gửi. Nếu còn bản nháp, hãy đối chiếu và quyết định trước khi tạo đề khác.
           {' '}<Link className="font-semibold underline" href={'/teacher/edit/'+confirmedReceipt.id}>Mở đề đã lưu</Link>
+          {frozenDraft&&hasTeacherCreateDraft(frozenDraft)&&<button type="button" disabled={receiptBlocked} className="ml-3 font-semibold underline disabled:opacity-50" onClick={reuseConfirmedDraft}>Dùng bản nháp cho đề mới</button>}
         </div>}
         {publishedExam?.isPublic === false && (
           <div role="status" className="mb-4 rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-900">
@@ -898,7 +1027,7 @@ export default function CreateExamPage() {
         isOpen={isSettingsModalOpen}
         onClose={() => setIsSettingsModalOpen(false)}
         settings={settings}
-        onSaveSettings={(updated: ExamSettings) => setSettings(updated)}
+        onSaveSettings={(updated: ExamSettings) => {setSettings(updated);if(updated.password?.trim())setNeedsPinReview(false);}}
       />
     </div>
   );

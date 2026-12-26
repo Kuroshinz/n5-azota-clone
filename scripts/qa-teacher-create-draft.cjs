@@ -1,0 +1,95 @@
+// Synthetic disposable localhost only. Browser storage and one fake private paper.
+const {chromium}=require(process.env.PLAYWRIGHT_MODULE||'playwright');
+const {PrismaClient}=require('@prisma/client');
+const assert=require('node:assert/strict');
+const base='http://127.0.0.1:'+Number(process.env.QA_PORT||3108);
+assert.equal(process.env.ZENOX_QA_LOCAL_DB,'1');
+const url=new URL(process.env.DATABASE_URL);
+assert.equal(url.protocol,'postgresql:');assert.equal(url.hostname,'127.0.0.1');assert.ok(url.port);assert.equal(url.pathname,'/zenox_qa_delete');assert.equal(url.search,'');assert.equal(url.hash,'');
+const prisma=new PrismaClient();
+(async()=>{const browser=await chromium.launch({headless:true,args:['--no-sandbox']});try{
+ for(const viewport of [{width:1280,height:800},{width:390,height:844}]){
+  const ctx=await browser.newContext({viewport}),tag=String(viewport.width).padStart(5,'0'),phone='09757'+tag,title='QA Teacher Draft '+tag;
+  let r=await ctx.request.post(base+'/api/auth/register',{data:{phone,fullName:'QA Draft Teacher',password:'LocalFake-98765'}});assert.equal(r.status(),200,await r.text());
+  const actor=await prisma.user.findUnique({where:{phone}}),key='zenox:teacher-create:1:'+actor.id;
+  const p=await ctx.newPage();p.on('dialog',d=>d.accept());await p.goto(base+'/teacher/create');
+  const titleField=p.getByPlaceholder('Ví dụ: Đề kiểm tra giữa học kỳ 1 môn Toán 12'),duration=p.locator('input[type=number][max="300"]');
+  await titleField.fill(title);await duration.fill('32');await p.getByRole('button',{name:/Công khai \(Public\)/}).click();
+  await p.getByRole('button',{name:'Soạn thảo & Chỉnh sửa'}).click();
+  const source=p.getByLabel('Văn bản nguồn của đề thi'),first='Câu 1: QA draft question?\nA. Sai\n*B. Đúng';
+  await source.fill(first);await p.getByRole('button',{name:'Nhân bản câu 1'}).click();
+  const next=first+'\n\nCâu 2: New source question?\n*A. Yes\nB. No';
+  await source.fill(next);
+  await p.getByText('Nguồn đã thay đổi. Chọn bộ câu hỏi sẽ dùng cho đề thi.').waitFor();
+  await p.getByRole('button',{name:'Cấu hình đề thi',exact:true}).click();
+  const dlg=p.getByRole('dialog',{name:'Cấu hình đề thi'});await dlg.getByLabel('Đảo thứ tự câu hỏi').check();
+  await dlg.getByPlaceholder('Nhập PIN mới').fill('QA_PIN_NEVER_STORE');
+  await dlg.getByRole('button',{name:'Lưu cấu hình'}).click();
+  await p.getByText('Bản nháp đã lưu trong tab này.',{exact:true}).waitFor();
+  const raw=await p.evaluate(key=>sessionStorage.getItem(key),key),draft=JSON.parse(raw);
+  assert.equal(draft.title,title);assert.equal(draft.rawText,next);assert.equal(draft.edited.source,first);assert.equal(draft.edited.questions.length,2);
+  assert.notEqual(draft.edited.questions[0].id,draft.edited.questions[1].id);
+  assert.equal(draft.isPublic,false);assert.equal(draft.durationMinutes,32);assert.equal(draft.settings.shuffleQuestions,true);assert.equal(draft.pinOmitted,true);
+  assert.ok(!raw.includes('QA_PIN_NEVER_STORE')&&!raw.includes('"password"'));
+  assert.equal(await prisma.exam.count({where:{authorId:actor.id}}),0);
+  await p.reload();await p.getByText('Đã khôi phục bản nháp trong tab này.',{exact:false}).waitFor();
+  assert.equal(await titleField.inputValue(),title);assert.equal(await duration.inputValue(),'32');assert.equal(await source.inputValue(),next);
+  assert.deepEqual(JSON.parse(await p.evaluate(key=>sessionStorage.getItem(key),key)),draft);
+  await p.getByText('Nguồn đã thay đổi. Chọn bộ câu hỏi sẽ dùng cho đề thi.').waitFor();
+  const save=p.getByRole('button',{name:'Lưu đề riêng tư',exact:true});
+  assert.ok(await save.isDisabled());
+  await p.getByRole('button',{name:'Giữ câu đã chỉnh'}).click();
+  assert.ok(await save.isDisabled(),'Restored PIN must still be explicitly reviewed');
+  await p.getByRole('button',{name:'Đặt lại PIN',exact:true}).click();
+  assert.equal(await dlg.getByPlaceholder('Nhập PIN mới').inputValue(),'');
+  await dlg.getByRole('button',{name:'Lưu cấu hình'}).click();assert.ok(await save.isDisabled(),'Blank settings save cannot silently remove PIN');
+  await p.getByRole('button',{name:'Đặt lại PIN',exact:true}).click();await dlg.getByPlaceholder('Nhập PIN mới').fill('QA_NEW_PIN');await dlg.getByRole('button',{name:'Lưu cấu hình'}).click();
+  const saved=p.waitForResponse(resp=>resp.url().endsWith('/api/exams')&&resp.request().method()==='POST');
+  await save.click();r=await saved;assert.equal(r.status(),200,await r.text());
+  const paper=(await r.json()).exam;assert.equal(paper.title,title);assert.equal(paper.isPublic,false);
+  await p.getByText('Đã lưu đề riêng tư.',{exact:false}).waitFor();
+  const row=await prisma.exam.findUnique({where:{id:paper.id}});assert.equal(row.isPublic,false);assert.equal(row.durationMinutes,32);
+  assert.deepEqual(JSON.parse(row.questionsJson),draft.edited.questions);
+  assert.ok(JSON.parse(row.settingsJson).pinDigest);assert.ok(!row.settingsJson.includes('QA_NEW_PIN'));
+  assert.equal(await p.evaluate(key=>sessionStorage.getItem(key),key),null);
+  // Malformed draft is not overwritten by subsequent typing; explicit discard resets only the tab.
+  await p.goto(base+'/teacher/create');await titleField.waitFor();
+  await p.evaluate(key=>sessionStorage.setItem(key,'{corrupt'),key);await p.reload();
+  await p.getByText(/Bản nháp đã lưu không hợp lệ/).waitFor();await titleField.fill('New unsaved work');
+  assert.equal(await p.evaluate(key=>sessionStorage.getItem(key),key),'{corrupt');
+  await p.getByRole('button',{name:'Xóa bản nháp',exact:true}).click();
+  assert.equal(await titleField.inputValue(),'');assert.equal(await p.evaluate(key=>sessionStorage.getItem(key),key),null);
+  assert.deepEqual(await prisma.exam.findUnique({where:{id:paper.id}}),row);
+  // A successful POST whose response arrives after a further edit must keep
+  // the later draft and receipt, not silently release a new creation ID.
+  await titleField.fill(title+' delayed');await p.getByRole('button',{name:'Soạn thảo & Chỉnh sửa'}).click();await source.fill(first);
+  let acknowledge,release;const committed=new Promise(resolve=>acknowledge=resolve),held=new Promise(resolve=>release=resolve);
+  await p.route('**/api/exams',async route=>{
+    if(route.request().method()!=='POST')return route.continue();
+    const response=await route.fetch();assert.equal(response.status(),200,await response.text());
+    acknowledge((await response.json()).exam);await held;await route.fulfill({response});
+  });
+  await p.getByRole('button',{name:'Xuất bản đề',exact:true}).click();
+  const committedPaper=await committed;
+  await titleField.fill(title+' later unsent');
+  const later=JSON.parse(await p.evaluate(key=>sessionStorage.getItem(key),key));assert.equal(later.title,title+' later unsent');
+  release();await p.getByText('Đã tìm thấy đề đã lưu:',{exact:false}).waitFor();
+  const receiptKey='zenox:publish-receipt:1:'+actor.id;
+  assert.equal(JSON.parse(await p.evaluate(key=>sessionStorage.getItem(key),receiptKey)).id,committedPaper.id);
+  assert.equal(JSON.parse(await p.evaluate(key=>sessionStorage.getItem(key),key)).title,later.title);
+  assert.equal((await prisma.exam.findUnique({where:{id:committedPaper.id}})).title,title+' delayed');
+  await p.unrouteAll({behavior:'wait'});await p.reload();await p.getByRole('button',{name:'Kiểm tra đề đã lưu'}).waitFor();
+  assert.equal(await titleField.inputValue(),later.title);
+  await p.getByRole('button',{name:'Kiểm tra đề đã lưu'}).click();
+  await p.getByText('Đã tìm thấy đề đã lưu:',{exact:false}).waitFor();
+  assert.ok(await p.getByRole('button',{name:'Xuất bản đề',exact:true}).isDisabled());
+  assert.ok(await p.evaluate(key=>sessionStorage.getItem(key),receiptKey));
+  await p.getByRole('button',{name:'Dùng bản nháp cho đề mới'}).click();
+  assert.equal(await p.evaluate(key=>sessionStorage.getItem(key),receiptKey),null);
+  assert.equal(await titleField.inputValue(),later.title);
+  assert.equal(await prisma.exam.count({where:{authorId:actor.id}}),2);
+  const [sw,w]=await p.evaluate(()=>[document.documentElement.scrollWidth,innerWidth]);assert.ok(sw<=w+1);
+  console.log('PASS',viewport,'same-tab draft resumes edited IDs and source conflict, privacy and duration; PIN omitted and explicitly replaced; exact publish clears draft, corrupt draft not overwritten');
+  await ctx.close();
+ }
+}finally{await browser.close();await prisma.$disconnect()}})().catch(e=>{console.error(e);process.exitCode=1});
