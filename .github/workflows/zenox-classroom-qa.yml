@@ -1,13 +1,13 @@
 name: Zenox classroom disposable localhost QA
 on:
   push:
-    branches: [qa/classroom-monotonic-clock-20261227]
+    branches: [qa/classroom-lifecycle-receipt-20261227]
 permissions:
   contents: read
 jobs:
   localhost-gate:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     services:
       postgres:
         image: postgres:17-alpine
@@ -86,6 +86,7 @@ jobs:
             sleep 1
           done
           curl -fsS --noproxy '*' "http://127.0.0.1:$QA_PORT/login" >/dev/null
+          timeout 120s node scripts/qa-classroom-lifecycle-receipt.cjs
           timeout 120s node scripts/qa-classroom-monotonic-clock.cjs
           timeout 120s node scripts/qa-classroom-ack-timeout.cjs
           timeout 120s node scripts/qa-classroom-answer-boundary.cjs

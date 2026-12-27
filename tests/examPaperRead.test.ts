@@ -32,3 +32,21 @@ describe('exam read and time sample binding',()=>{
     expect(validAttemptQuestionIds(Array.from({length:5001},(_,i)=>({id:i+1})))).toBe(true);
   });
 });
+
+it('only shortens an active cutoff from the requested, valid schedule; never applies foreign versions or malformed dates',async()=>{
+  const {deadlineAfterPaperRead}=await import('../src/utils/examPaperRead');
+  const deadline=Date.parse('2026-12-27T13:00:00Z'),earlier='2026-12-27T12:30:00Z';
+  const paper={...data,exam:{...exam,settings:{endTime:earlier}}};
+  const reconcile=(value:unknown)=>deadlineAfterPaperRead(value,'paper',data.examVersion,deadline,Date.parse('2026-12-27T12:00:00Z'));
+  expect(reconcile(paper)).toBe(Date.parse(earlier));
+  expect(reconcile({...paper,exam:{...paper.exam,questions:[]},examVersion:undefined,scheduleBlocked:'EXAM_ENDED'})).toBe(Date.parse(earlier));
+  for(const value of [{...paper,examVersion:'b'.repeat(64)},{...paper,exam:{...paper.exam,id:'foreign'}},
+    {...paper,exam:{...paper.exam,settings:{endTime:'2026-02-30T08:00Z'}}},
+    {...paper,exam:{...paper.exam,settings:{startTime:'2026-12-27T14:00Z',endTime:earlier}}},
+    {...paper,exam:{...paper.exam,settings:{endTime:'2026-12-27T15:00Z'}}},
+    {...paper,exam:{...paper.exam,settings:{endTime:'2026-12-27T11:59:00Z'}}},
+    {...paper,exam:{...paper.exam,settings:{startTime:'2026-12-27T12:15:00Z',endTime:earlier}}},
+    {...paper,exam:{...paper.exam,settings:{endTime:''}}}]){
+    expect(reconcile(value)).toBe(deadline);
+  }
+});

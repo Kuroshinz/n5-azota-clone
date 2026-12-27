@@ -1,6 +1,7 @@
 'use client';
 import {CLASSROOM_MAX_ANSWER_TEXT,classroomAnswerTooLong,classroomSheetTooLarge} from '../../../../qa/classroom/answerLimits';
 import {withAnswer} from '@/utils/answerLimits';
+import {isLifecycleAction,matchesLifecycleReceipt} from '../../../../qa/classroom/lifecycleReceipt';
 import {examRequestJson} from '@/utils/examRequest';
 import {createExamClock} from '@/utils/examClock';
 import {matchesClassroomStart,matchesClassroomSubmission,matchesClassroomReview,matchesClassroomGradebook} from '../../../../qa/classroom/attemptReceipt';
@@ -182,15 +183,17 @@ export default function ClassroomWorkspace(){
         throw new Error(body.error||'Thao tác thất bại.');
       }
       if(confirmedActor.current!==actor)throw new Error('Phiên đăng nhập đã thay đổi; hãy tải lại để xác nhận thao tác.');
+      if('action' in payload&&isLifecycleAction(payload.action)&&!matchesLifecycleReceipt(body,{...payload,actorId:actor}))
+        throw new Error('Mã xác nhận thao tác không khớp với bài giao. Hãy làm mới danh sách và mở lại sổ điểm.');
       await after?.(body);
     }catch(e){
       // Do not leave an old answer key or gradebook open after a failed
       // authoritative read. This never discards attempts, local drafts or receipts.
       if('action' in payload){
         if(payload.action==='review')setReview(null);
-        if(payload.action==='gradebook')setGradebook(null);
+        if(payload.action==='gradebook'||isLifecycleAction(payload.action))setGradebook(null);
       }
-      setError(e instanceof DOMException&&e.name==='TimeoutError'?'Chưa nhận được xác nhận từ máy chủ. Hãy giữ bản nháp và thử lại cùng yêu cầu.':e instanceof Error?e.message:'Không kết nối được máy chủ.');
+      setError(e instanceof DOMException&&e.name==='TimeoutError'?('action' in payload&&isLifecycleAction(payload.action)?'Chưa xác nhận được thao tác. Hãy làm mới danh sách và mở lại sổ điểm trước khi thử lại.':'Chưa nhận được xác nhận từ máy chủ. Hãy giữ bản nháp và thử lại cùng yêu cầu.'):e instanceof Error?e.message:'Không kết nối được máy chủ.');
     }
     finally{busyRef.current=false;setBusy(false);}
   }
@@ -339,6 +342,16 @@ export default function ClassroomWorkspace(){
       if(!matchesClassroomReview(body.review,{actorId,assignmentId:assignment.id,version:assignment.version}))throw new Error('Đáp án nhận được không khớp với bài giao. Hãy thử lại.');
       setReview({actorId,paper:body.review});
     });
+  }
+  // Lifecycle changes are authoritative only after a current bound re-read.
+  // Never synthesize row status from a timestamp in a mutation response.
+  async function reloadGradebookAfterMutation(assignmentId:string){
+    const actorId=confirmedActor.current;
+    if(!actorId)throw new Error('Phiên đăng nhập đã thay đổi. Hãy mở lại sổ điểm.');
+    const {response,data:body}=await examRequestJson(api,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'gradebook',assignmentId,expectedActorId:actorId})});
+    if(response.status===401||['ATTEMPT_IDENTITY_CHANGED','AUTH_SESSION_INVALID'].includes(body?.code))invalidateWorkspace();
+    if(confirmedActor.current!==actorId||!response.ok||!matchesClassroomGradebook(body,{actorId,assignmentId}))throw new Error('Đã nhận xác nhận thao tác nhưng chưa xác minh được sổ điểm. Hãy mở lại sổ điểm.');
+    setGradebook({id:assignmentId,rows:body.rows});
   }
   function openGradebook(assignment:Assignment){
     if(!data)return;
@@ -548,7 +561,7 @@ export default function ClassroomWorkspace(){
               <button disabled={busy} className="rounded-lg border px-3 py-2" onClick={()=>openGradebook(a)}>Xem sổ điểm</button>
               {!a.cancelled_at&&<button disabled={busy} className="rounded-lg border px-3 py-2 text-rose-700" onClick={()=>{
                 if(window.confirm('Hủy bài giao này? Học sinh không thể bắt đầu hoặc nộp lượt chưa hoàn thành. Bài đã nộp vẫn giữ nguyên. Không thể hoàn tác.'))
-                  void action({action:'cancel_assignment',assignmentId:a.id},async()=>{await refresh();setNotice('Đã hủy bài giao; bài đã nộp vẫn được giữ.');});
+                  void action({action:'cancel_assignment',assignmentId:a.id},async()=>{setGradebook(null);await refresh();setNotice('Đã hủy bài giao; bài đã nộp vẫn được giữ.');});
               }}>Hủy bài giao</button>}
             </div>
             {gradebook?.id===a.id&&<div className="mt-2 rounded-xl border p-3 space-y-2"><div className="flex justify-between items-center"><h3 className="font-semibold">Sổ điểm bài giao</h3><div className="flex flex-wrap gap-2"><button disabled={busy} className="rounded-lg border px-3 py-1.5 text-sm" onClick={()=>exportGradebook(a)}>Xuất sổ điểm (CSV)</button><button className="underline" onClick={()=>setGradebook(null)}>Đóng</button></div></div>
@@ -560,8 +573,8 @@ export default function ClassroomWorkspace(){
                 {row.revoked_at&&<p className="text-xs text-rose-700">Thu hồi lúc {display(row.revoked_at)}</p>}
                 {row.can_revoke&&!a.cancelled_at&&<button disabled={busy} className="rounded-lg border px-3 py-2 font-semibold text-rose-700" onClick={()=>{
                   if(window.confirm('Thu hồi riêng bài giao của '+row.full_name+'? Không thể bắt đầu hoặc nộp lượt chưa hoàn thành. Bản nháp và các bài đã nộp khác vẫn được giữ. Không thể hoàn tác.'))
-                    void action({action:'revoke_student',assignmentId:a.id,studentId:row.user_id},async body=>{
-                      setGradebook(previous=>previous?.id===a.id?{...previous,rows:previous.rows.map(item=>item.user_id===row.user_id?{...item,revoked_at:body.revokedAt,status:'revoked',can_revoke:false,can_makeup:false,can_extend:false}:item)}:previous);
+                    void action({action:'revoke_student',assignmentId:a.id,studentId:row.user_id},async()=>{
+                      await reloadGradebookAfterMutation(a.id);
                       await refresh();setNotice('Đã thu hồi riêng bài giao; không xóa lượt hoặc bản nháp.');
                     });
                 }}>Thu hồi bài giao</button>}
@@ -569,15 +582,15 @@ export default function ClassroomWorkspace(){
                 {row.deadline&&<p className="text-xs text-slate-600">Hạn lượt: {display(row.deadline)}{row.extended_minutes?' · Đã gia hạn '+row.extended_minutes+' phút':''}</p>}
                 {row.can_makeup&&!a.cancelled_at&&<button disabled={busy} className="rounded-lg border px-3 py-2 font-semibold text-indigo-700" onClick={()=>{
                   if(window.confirm('Mở cửa sổ làm bù '+makeupMinutes+' phút cho '+row.full_name+' từ giờ máy chủ? Chỉ một lượt, vẫn giới hạn thời gian theo đề.'))
-                    void action({action:'grant_makeup',assignmentId:a.id,studentId:row.user_id,minutes:makeupMinutes},body=>{
-                      setGradebook(previous=>previous?.id===a.id?{...previous,rows:previous.rows.map(item=>item.user_id===row.user_id?{...item,makeup_closes_at:body.closesAt,status:'available',can_makeup:false}:item)}:previous);
+                    void action({action:'grant_makeup',assignmentId:a.id,studentId:row.user_id,minutes:makeupMinutes},async()=>{
+                      await reloadGradebookAfterMutation(a.id);
                       setNotice('Đã mở cửa sổ làm bù cho học sinh.');
                     });
                 }}>Mở làm bù</button>}
                 {row.can_extend&&!a.cancelled_at&&row.attempt_id&&<button disabled={busy} className="rounded-lg border px-3 py-2 font-semibold text-indigo-700" onClick={()=>{
                   if(window.confirm('Gia hạn '+extensionMinutes+' phút cho '+row.full_name+'? Lượt hết hạn sẽ được mở lại từ giờ máy chủ. Mỗi lượt chỉ được gia hạn một lần.'))
-                    void action({action:'extend_attempt',assignmentId:a.id,attemptId:row.attempt_id,minutes:extensionMinutes},body=>{
-                      setGradebook(previous=>previous?.id===a.id?{...previous,rows:previous.rows.map(item=>item.attempt_id===row.attempt_id?{...item,deadline:body.deadline,status:'in_progress',extended_minutes:extensionMinutes,can_extend:false}:item)}:previous);
+                    void action({action:'extend_attempt',assignmentId:a.id,attemptId:row.attempt_id,minutes:extensionMinutes},async()=>{
+                      await reloadGradebookAfterMutation(a.id);
                       setNotice('Đã gia hạn lượt thi. Học sinh có thể làm mới và tiếp tục.');
                     });
                 }}>Gia hạn lượt thi</button>}

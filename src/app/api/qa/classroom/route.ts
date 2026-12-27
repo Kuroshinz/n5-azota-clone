@@ -121,16 +121,16 @@ export async function POST(req:NextRequest){
       }
       case 'cancel_assignment':
         if(!id(body.assignmentId))return bad();
-        await service.cancel(actorId,body.assignmentId);return reply({success:true});
+        await service.cancel(actorId,body.assignmentId);return reply({success:true,receipt:{actorId,action:body.action,assignmentId:body.assignmentId}});
       case 'revoke_student':
         if(!id(body.assignmentId)||!id(body.studentId))return bad();
-        return reply({success:true,revokedAt:await service.revokeStudent(actorId,body.assignmentId,body.studentId)});
+        return reply({success:true,revokedAt:await service.revokeStudent(actorId,body.assignmentId,body.studentId),receipt:{actorId,action:body.action,assignmentId:body.assignmentId,studentId:body.studentId}});
       case 'grant_makeup':
         if(!id(body.assignmentId)||!id(body.studentId)||!Number.isInteger(body.minutes)||body.minutes<5||body.minutes>120)return bad();
-        return reply({success:true,closesAt:await service.grantMakeup(actorId,body.assignmentId,body.studentId,body.minutes)});
+        return reply({success:true,closesAt:await service.grantMakeup(actorId,body.assignmentId,body.studentId,body.minutes),receipt:{actorId,action:body.action,assignmentId:body.assignmentId,studentId:body.studentId,minutes:body.minutes}});
       case 'extend_attempt':
         if(!id(body.assignmentId)||!id(body.attemptId)||!Number.isInteger(body.minutes)||body.minutes<5||body.minutes>120)return bad();
-        return reply({success:true,deadline:await service.extend(actorId,body.assignmentId,body.attemptId,body.minutes)});
+        return reply({success:true,deadline:await service.extend(actorId,body.assignmentId,body.attemptId,body.minutes),receipt:{actorId,action:body.action,assignmentId:body.assignmentId,attemptId:body.attemptId,minutes:body.minutes}});
       case 'review':
         if(!id(body.assignmentId))return bad();
         return reply({success:true,review:{actorId,...await service.review(actorId,body.assignmentId)}});
