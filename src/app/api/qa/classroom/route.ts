@@ -105,15 +105,20 @@ export async function POST(req:NextRequest){
       case 'remove_member':
         if(!id(body.classId)||!id(body.studentId)||(body.expectedApprovalId!==undefined&&body.expectedApprovalId!==null&&!id(body.expectedApprovalId)))return bad();
         await service.removeMember(actorId,body.classId,body.studentId,body.expectedApprovalId);return reply({success:true});
-      case 'assign':
+      case 'assign': {
         if(!id(body.classId)||!id(body.examId)||typeof body.opensAt!=='string'||typeof body.closesAt!=='string'||
           !body.opensAt||!body.closesAt||examScheduleError({startTime:body.opensAt,endTime:body.closesAt})||
           (body.requestId!==undefined&&!joinCode(body.requestId))||
           (body.recoverOnly!==undefined&&(body.recoverOnly!==true||!joinCode(body.requestId)))||
           ((body.sourceRevision!==undefined||body.rosterRevision!==undefined)&&(!validAssignmentRevision(body.sourceRevision)||!validAssignmentRevision(body.rosterRevision))))
           return reply({success:false,code:'INVALID_ASSIGNMENT_REQUEST',error:'Thông tin giao đề không hợp lệ.'},400);
-        return reply({success:true,id:await service.assign(actorId,body.classId,body.examId,new Date(body.opensAt),new Date(body.closesAt),body.requestId,
-          body.sourceRevision===undefined?undefined:{sourceRevision:body.sourceRevision,rosterRevision:body.rosterRevision},body.recoverOnly===true)});
+        const opens=new Date(body.opensAt),closes=new Date(body.closesAt);
+        const assignmentId=await service.assign(actorId,body.classId,body.examId,opens,closes,body.requestId,
+          body.sourceRevision===undefined?undefined:{sourceRevision:body.sourceRevision,rosterRevision:body.rosterRevision},body.recoverOnly===true);
+        // The service has committed a new row or confirmed the exact stored
+        // owner, class, source and schedule of the prior idempotent request.
+        return reply({success:true,id:assignmentId,...body.requestId===undefined?{}:{receipt:{actorId,requestId:body.requestId.toLowerCase(),classId:body.classId,examId:body.examId,opensAt:opens.toISOString(),closesAt:closes.toISOString()}}});
+      }
       case 'cancel_assignment':
         if(!id(body.assignmentId))return bad();
         await service.cancel(actorId,body.assignmentId);return reply({success:true});

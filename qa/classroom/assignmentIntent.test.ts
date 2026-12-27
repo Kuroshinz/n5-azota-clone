@@ -23,3 +23,17 @@ describe('assignment request recovery',()=>{
    for(const code of [undefined,'ATTEMPT_IDENTITY_CHANGED','ASSIGNMENT_REQUEST_CHANGED','CLASS_ACCESS_DENIED'])expect(definiteAssignmentRefusal(code)).toBe(false);
  });
 });
+
+it('accepts only the assignment receipt for the exact pending teacher request',async()=>{
+  const {matchesAssignmentReceipt}=await import('./assignmentIntent');
+  const {createHash}=await import('node:crypto');
+  const id='assignment-'+createHash('sha256').update(JSON.stringify(['qa-assignment-v1',intent.actorId,intent.requestId])).digest('hex');
+  const receipt={actorId:intent.actorId,requestId:intent.requestId,classId:intent.classId,examId:intent.examId,opensAt:new Date(intent.opensAt).toISOString(),closesAt:new Date(intent.closesAt).toISOString()};
+  const reply={success:true,id,receipt};
+  expect(await matchesAssignmentReceipt(reply,intent)).toBe(true);
+  expect(await matchesAssignmentReceipt({...reply,id:'assignment-'+'f'.repeat(64)},intent)).toBe(false);
+  expect(await matchesAssignmentReceipt({success:true,id},intent)).toBe(false);
+  for(const patch of [{actorId:'other'},{requestId:'other'},{classId:'other'},{examId:'other'},{opensAt:intent.closesAt},{closesAt:'bad'}]){
+    expect(await matchesAssignmentReceipt({...reply,receipt:{...receipt,...patch}},intent)).toBe(false);
+  }
+});

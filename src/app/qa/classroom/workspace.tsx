@@ -2,7 +2,7 @@
 import {CLASSROOM_MAX_ANSWER_TEXT,classroomAnswerTooLong,classroomSheetTooLarge} from '../../../../qa/classroom/answerLimits';
 import {withAnswer} from '@/utils/answerLimits';
 import {matchesClassroomStart,matchesClassroomSubmission} from '../../../../qa/classroom/attemptReceipt';
-import {assignmentIntentKey,readAssignmentIntent,definiteAssignmentRefusal,validAssignmentRevision,type AssignmentIntent} from '../../../../qa/classroom/assignmentIntent';
+import {assignmentIntentKey,readAssignmentIntent,definiteAssignmentRefusal,validAssignmentRevision,matchesAssignmentReceipt,type AssignmentIntent} from '../../../../qa/classroom/assignmentIntent';
 import {classroomGradeCsv,gradeStatusLabel,type GradeStatus} from '../../../../qa/classroom/gradeExport';
 import {inspectClassroomDraft,parseClassroomDraft,writeClassroomDraft,removeClassroomDraft} from '../../../../qa/classroom/draft';
 import { useEffect,useRef,useState } from 'react';
@@ -210,7 +210,7 @@ export default function ClassroomWorkspace(){
     };
     const {actorId:expectedActorId,...payload}=intent;
     void action({action:'assign',...payload,expectedActorId,...intent.sourceRevision===undefined?{recoverOnly:true}:{}},async body=>{
-      if(typeof body.id!=='string'||!body.id)throw new Error('Chưa xác nhận được mã bài giao; hãy kiểm tra lại cùng yêu cầu.');
+      if(!await matchesAssignmentReceipt(body,intent))throw new Error('Mã xác nhận giao đề không khớp với yêu cầu. Hãy kiểm tra lại cùng yêu cầu.');
       clear();await refresh();setNotice('Đã giao đề và lưu phiên bản cố định.');
     },body=>{if(definiteAssignmentRefusal(body.code))clear();});
   }

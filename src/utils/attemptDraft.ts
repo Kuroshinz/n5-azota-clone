@@ -1,5 +1,6 @@
 import type { Question, StudentAnswerValue } from '../types/exam';
 import {restoreAudioPlays,type AudioPlays} from './audioPlayback';
+import {readLeaseWindow} from './attemptLease';
 
 const attemptIdPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const draftKeyPattern = /^zenox:attempt:1:[a-f0-9]{64}$/;
@@ -46,12 +47,18 @@ export function readAttempt(raw: string | null, questions: Question[], maxSecond
     if (!saved || typeof saved.attemptId !== 'string' || !attemptIdPattern.test(saved.attemptId) ||
         (saved.submitted !== undefined && typeof saved.submitted !== 'boolean') ||
         (saved.examVersion !== undefined && (typeof saved.examVersion !== 'string' || !/^[a-f0-9]{64}$/.test(saved.examVersion))) ||
-        (saved.attemptToken!==undefined&&(typeof saved.attemptToken!=='string'||!/^\d{13}\.\d{13}\.[a-f0-9]{64}$/.test(saved.attemptToken))) ||
         !Number.isFinite(saved.deadline) || saved.deadline < now - 86400000 ||
         !Array.isArray(saved.order) || saved.order.length !== questions.length ||
         !Array.isArray(saved.flags) || !saved.answers || typeof saved.answers !== 'object' ||
         Array.isArray(saved.answers) || !Number.isInteger(saved.current) || saved.current < 0 ||
         saved.current >= questions.length || !['all','single'].includes(saved.mode)) return null;
+    // A signed grant survives a duration edit. Bound restored local time to the
+    // grant without extending an earlier cutoff (e.g. a shortened schedule).
+    // Unsigned legacy drafts still use the current duration as a safety cap.
+    const lease = readLeaseWindow(saved.attemptToken);
+    if (saved.attemptToken !== undefined && !lease) return null;
+    saved.deadline = Math.min(saved.deadline, lease ? lease.end : now + maxSeconds * 1000);
+    if (saved.deadline < now - 86400000) return null;
     const byId = new Map(questions.map(q => [q.id, q]));
     if (new Set(saved.order.map(entry => entry.id)).size !== questions.length ||
         saved.flags.some(id => !byId.has(id)) || Object.keys(saved.answers).some(id => String(Number(id)) !== id || !byId.has(Number(id)))) return null;
@@ -75,7 +82,6 @@ export function readAttempt(raw: string | null, questions: Question[], maxSecond
     });
     // Optional local playback metadata must not invalidate an existing sheet.
     if(saved.audioPlays!==undefined)saved.audioPlays=restoreAudioPlays(saved.audioPlays,questions);
-    saved.deadline = Math.min(saved.deadline, now + maxSeconds * 1000);
     return { saved, ordered };
   } catch { return null; }
 }

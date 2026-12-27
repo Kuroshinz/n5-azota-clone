@@ -354,12 +354,13 @@ describe.skipIf(!enabled)('Classroom API permissions (disposable localhost only)
     expect((await post(teacher.token,{...intent,sourceRevision:confirm.sourceRevision})).status).toBe(400);
     response=await post(teacher.token,{...intent,recoverOnly:true});expect(response.status).toBe(409);expect((await response.json()).code).toBe('ASSIGNMENT_CONFIRMATION_REQUIRED');
     const fresh={...intent,...await selection()};
-    response=await post(teacher.token,fresh);expect(response.status).toBe(200);const {id}=await response.json();
+    response=await post(teacher.token,fresh);expect(response.status).toBe(200);const acknowledged=await response.json(),{id}=acknowledged;
+    expect(acknowledged.receipt).toEqual({actorId:teacher.user.id,requestId:intent.requestId,classId,examId:exam.id,opensAt:intent.opensAt,closesAt:intent.closesAt});
     // An acknowledgement replay returns the immutable original, not new source/roster.
     await db.exam.update({where:{id:exam.id},data:{title:'Changed after sealing'}});
     await post(teacher.token,{action:'remove_member',classId,studentId:sibling.user.id});
     for(const replay of [fresh,{...intent,recoverOnly:true}]){
-      response=await post(teacher.token,replay);expect(response.status).toBe(200);expect((await response.json()).id).toBe(id);
+      response=await post(teacher.token,replay);expect(response.status).toBe(200);expect(await response.json()).toEqual(acknowledged);
     }
     const owned=(await (await get(teacher.token)).json()).owned;
     expect(owned).toHaveLength(1);expect(owned[0]).toMatchObject({id,title:'Changed source',assigned_count:2});

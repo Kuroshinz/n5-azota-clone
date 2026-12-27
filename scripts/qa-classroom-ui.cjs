@@ -110,6 +110,20 @@ assert.equal(dbUrl.search,'');assert.equal(dbUrl.hash,'');
    assert.equal((await (await teacher.request.get(base+route)).json()).owned.length,1);
    await t.unroute('**/api/qa/classroom',lostAssign);
    await t.reload();await t.getByRole('button',{name:'Kiểm tra lại giao đề',exact:true}).waitFor();
+   // A later stale success must not clear the already committed exact intent.
+   const foreignReceipt=async intercepted=>{
+    if(intercepted.request().method()==='POST'&&intercepted.request().postDataJSON().action==='assign'){
+     const actual=await intercepted.fetch();assert.equal(actual.status(),200,await actual.text());const body=await actual.json();assert.equal(body.id,committedAssignment);
+     return intercepted.fulfill({status:200,json:{...body,id:'assignment-'+'f'.repeat(64)}});
+    }
+    return intercepted.continue();
+   };
+   const storedIntent=await t.evaluate(()=>{const key=Object.keys(sessionStorage).find(k=>k.startsWith('zenox:qa-assignment-intent:1:'));return {key,raw:sessionStorage.getItem(key)};});
+   await t.route('**/api/qa/classroom',foreignReceipt);
+   pending=wait(t,'assign');await t.getByRole('button',{name:'Kiểm tra lại giao đề',exact:true}).click();
+   r=await pending;assert.equal(r.status(),200);await t.getByText('Mã xác nhận giao đề không khớp với yêu cầu. Hãy kiểm tra lại cùng yêu cầu.',{exact:true}).waitFor();
+   assert.equal(await t.evaluate(k=>sessionStorage.getItem(k),storedIntent.key),storedIntent.raw);assert.ok(await t.getByRole('button',{name:'Giao đề',exact:true}).isDisabled());
+   await t.unroute('**/api/qa/classroom',foreignReceipt);
    pending=wait(t,'assign');await t.getByRole('button',{name:'Kiểm tra lại giao đề',exact:true}).click();
    r=await pending;assert.equal(r.status(),200,await r.text());const assignmentId=(await r.json()).id;
    assert.equal(assignmentId,committedAssignment);assert.deepEqual(r.request().postDataJSON(),originalIntent);

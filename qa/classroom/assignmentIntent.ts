@@ -18,3 +18,19 @@ export function definiteAssignmentRefusal(code:unknown){
   return ['INVALID_ASSIGNMENT_REQUEST','ASSIGNMENT_SOURCE_CHANGED','ASSIGNMENT_ROSTER_CHANGED','ASSIGNMENT_CONFIRMATION_REQUIRED','EMPTY_ASSIGNMENT_ROSTER','INVALID_EXAM','INVALID_CLASSROOM_SETTINGS',
     'CLASSROOM_PROCTORING_UNSUPPORTED','CLASSROOM_SHUFFLE_UNSUPPORTED','CLASSROOM_AUDIO_UNSUPPORTED','CLASSROOM_QUESTION_LIMIT'].includes(String(code));
 }
+
+/** A success for a different request cannot authorize dropping this intent.
+ * The owner-scoped ID is independently derived with the same v1 namespace
+ * as the immutable server row. The server validates the stored time bounds. */
+export async function matchesAssignmentReceipt(value:unknown,expected:AssignmentIntent) {
+  if(!value||typeof value!=='object'||Array.isArray(value))return false;
+  const reply=value as Record<string,unknown>;
+  if(reply.success!==true||typeof reply.id!=='string'||!reply.receipt||typeof reply.receipt!=='object'||Array.isArray(reply.receipt))return false;
+  const receipt=reply.receipt as Record<string,unknown>;
+  if(receipt.actorId!==expected.actorId||receipt.requestId!==expected.requestId.toLowerCase()||receipt.classId!==expected.classId||receipt.examId!==expected.examId||
+    typeof receipt.opensAt!=='string'||typeof receipt.closesAt!=='string'||Date.parse(receipt.opensAt)!==Date.parse(expected.opensAt)||Date.parse(receipt.closesAt)!==Date.parse(expected.closesAt))return false;
+  const bytes=new TextEncoder().encode(JSON.stringify(['qa-assignment-v1',expected.actorId,expected.requestId.toLowerCase()]));
+  const hash=await crypto.subtle.digest('SHA-256',bytes);
+  const id='assignment-'+Array.from(new Uint8Array(hash),byte=>byte.toString(16).padStart(2,'0')).join('');
+  return reply.id===id;
+}
