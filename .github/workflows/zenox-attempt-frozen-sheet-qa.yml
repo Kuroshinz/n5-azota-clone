@@ -1,7 +1,7 @@
-name: Zenox disposable localhost QA
+name: Zenox exact runtime commit localhost QA
 on:
   push:
-    branches: [qa/attempt-frozen-sheet-20261227]
+    branches: [qa/verify-frozen-runtime-20261227]
 permissions:
   contents: read
 jobs:
@@ -27,6 +27,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+          ref: 8d4eeb11ef69ad114e86d67c961fdeb1dc938cbd
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
@@ -34,6 +35,9 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          test "$(git rev-parse HEAD)" = '8d4eeb11ef69ad114e86d67c961fdeb1dc938cbd'
+          test "$(git rev-parse HEAD^{tree})" = '34bd26650e28b5e3de131b7bc01d6e4e7ee9d55d'
+          echo 'Verified exact runtime commit and tree'
           unset DATABASE_URL DIRECT_URL SHADOW_DATABASE_URL ZENOX_QA_LOCAL_DB ZENOX_CLASSROOM_QA_URL JWT_SECRET EXAM_PIN_SECRET
           for f in .env .env.local .env.test .env.test.local .env.production .env.production.local prisma/.env; do
             test ! -e "$f" || { echo 'Refused dotenv in clean CI checkout'; exit 1; }
