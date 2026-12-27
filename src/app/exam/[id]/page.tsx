@@ -1,4 +1,5 @@
 'use client';
+import {examRequestJson} from '../../../utils/examRequest';
 import {SessionRetryNotice} from '@/components/SessionRetryNotice';
 
 import React, { useState, useEffect, useRef } from 'react';
@@ -741,7 +742,7 @@ function ExamSession() {
     setIdentityError(null);
     try {
       const finalReport = getReport();
-      const response = await fetch('/api/submissions', {
+      const {response,data} = await examRequestJson('/api/submissions', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -758,7 +759,7 @@ function ExamSession() {
           isPreview,
         }),
       });
-      const data = await response.json();
+      if(!mounted.current)return;
       const submission: Submission | undefined = data.submission;
       if (!response.ok || !data.success || typeof submission?.id!=='string' || !submission.id) {
         if(['ATTEMPT_IDENTITY_CHANGED','AUTH_SESSION_INVALID'].includes(data.code))setIdentityError(data.error||'Phiên đăng nhập đã thay đổi. Hãy dùng lại đúng tài khoản ban đầu.');
@@ -792,10 +793,10 @@ function ExamSession() {
       setHasStarted(false);
       router.push(`/exam/${encodeURIComponent(examId)}/result/${encodeURIComponent(submission.id)}`);
     } catch {
-      setSubmitError(true);
+      if(mounted.current)setSubmitError(true);
     } finally {
       submitInFlight.current = false;
-      setIsSubmitting(false);
+      if(mounted.current)setIsSubmitting(false);
     }
   };
 
@@ -843,9 +844,8 @@ function ExamSession() {
       const receipt=!pendingProof&&!hasStarted?readConfirmedReceipt(sessionStorage.getItem(confirmedReceiptKey((await lookupSavedIdentity()).index))):null;
       const proof=pendingProof||(receipt&&{attemptId:receipt.attemptId,examVersion:receipt.examVersion,attemptToken:receipt.attemptToken});
       if(!proof){setRecoverMessage('Không tìm thấy bản nháp đang chờ xác nhận hoặc mã xác nhận nộp bài trong thẻ này.');return;}
-      const response=await fetch('/api/submissions/recover',{method:'POST',headers:{'Content-Type':'application/json'},
+      const {response,data}=await examRequestJson('/api/submissions/recover',{method:'POST',headers:{'Content-Type':'application/json'},
         body:JSON.stringify({examId,...proof,expectedUserId:hasStarted?candidate.current?.userId:user?.id??null})});
-      const data=await response.json();
       if(!mounted.current)return;
       if(!response.ok||!data.success||typeof data.submissionId!=='string'||!/^sub-[a-f0-9]{64}$/.test(data.submissionId)){
         setRecoverMessage(data.error||'Chưa xác nhận được bài đã nộp. Bản nháp vẫn được giữ.');return;
