@@ -1,7 +1,7 @@
 'use client';
 import {CLASSROOM_MAX_ANSWER_TEXT,classroomAnswerTooLong,classroomSheetTooLarge} from '../../../../qa/classroom/answerLimits';
 import {withAnswer} from '@/utils/answerLimits';
-import {matchesClassroomStart,matchesClassroomSubmission} from '../../../../qa/classroom/attemptReceipt';
+import {matchesClassroomStart,matchesClassroomSubmission,matchesClassroomReview,matchesClassroomGradebook} from '../../../../qa/classroom/attemptReceipt';
 import {assignmentIntentKey,readAssignmentIntent,definiteAssignmentRefusal,validAssignmentRevision,matchesAssignmentReceipt,type AssignmentIntent} from '../../../../qa/classroom/assignmentIntent';
 import {classroomGradeCsv,gradeStatusLabel,type GradeStatus} from '../../../../qa/classroom/gradeExport';
 import {inspectClassroomDraft,parseClassroomDraft,writeClassroomDraft,removeClassroomDraft} from '../../../../qa/classroom/draft';
@@ -85,7 +85,7 @@ export default function ClassroomWorkspace(){
       if(lastActor.current!==null&&lastActor.current!==body.actorId){setName('');setJoinCode('');}
       lastActor.current=body.actorId;
       confirmedActor.current=body.actorId;
-      setReview(last=>last&&last.actorId===body.actorId&&body.assigned.some((a:Assignment)=>a.id===last.paper.assignmentId&&a.can_review)?last:null);
+      setReview(last=>last&&last.actorId===body.actorId&&body.assigned.some((a:Assignment)=>a.id===last.paper.assignmentId&&a.version===last.paper.version&&a.can_review)?last:null);
       setGradebook(last=>sameActor&&body.owned.some((a:Assignment)=>a.id===last?.id)?last:null);
       if(!sameActor)setResult(null);
       setDuplicateReceipt(last=>last?.actorId===body.actorId?last:null);
@@ -252,8 +252,9 @@ export default function ClassroomWorkspace(){
     if(identityChanged){setError('Hãy dùng lại tài khoản của lượt thi cũ trước khi mở bài khác.');return;}
     if(draft.current&&draft.current.assignmentId!==assignmentId&&!confirmLeaveDraft())return;
     const selectedAssignment=data.assigned.find(a=>a.id===assignmentId);
-    if(!selectedAssignment){setError('Chưa xác nhận được bài giao. Hãy tải lại danh sách.');return;}
-    const expected={actorId:data.actorId,assignmentId,version:draft.current?.assignmentId===assignmentId?attempt?.version:undefined,attemptId:selectedAssignment.attempt_id};
+    if(!selectedAssignment||!validAssignmentRevision(selectedAssignment.version)){setError('Chưa xác nhận được phiên bản bài giao. Hãy tải lại danh sách.');return;}
+    if(draft.current?.assignmentId===assignmentId&&attempt?.version!==selectedAssignment.version){setError('Phiên bản bài giao không khớp với lượt đang làm. Bản nháp vẫn được giữ.');return;}
+    const expected={actorId:data.actorId,assignmentId,version:selectedAssignment.version,attemptId:selectedAssignment.attempt_id};
     void action({action:'start',assignmentId},body=>{
       if(!matchesClassroomStart(body.attempt,expected))throw new Error('Mã xác nhận mở bài không khớp với bài giao. Bản nháp vẫn được giữ.');
       setReview(null);setResult(null);setDuplicateReceipt(null);
@@ -316,11 +317,25 @@ export default function ClassroomWorkspace(){
   function openReview(assignment:Assignment){
     if(!data)return;
     const actorId=data.actorId;
-    void action({action:'review',assignmentId:assignment.id},body=>setReview({actorId,paper:body.review}));
+    void action({action:'review',assignmentId:assignment.id},body=>{
+      if(!matchesClassroomReview(body.review,{actorId,assignmentId:assignment.id,version:assignment.version}))throw new Error('Đáp án nhận được không khớp với bài giao. Hãy thử lại.');
+      setReview({actorId,paper:body.review});
+    });
+  }
+  function openGradebook(assignment:Assignment){
+    if(!data)return;
+    const actorId=data.actorId;
+    void action({action:'gradebook',assignmentId:assignment.id},body=>{
+      if(!matchesClassroomGradebook(body,{actorId,assignmentId:assignment.id}))throw new Error('Sổ điểm nhận được không khớp với bài giao. Hãy thử lại.');
+      setGradebook({id:assignment.id,rows:body.rows});
+    });
   }
   function exportGradebook(assignment:Assignment){
-    if(!assignment.version){setError('Chưa xác nhận được phiên bản đề đã giao. Hãy tải lại danh sách.');return;}
+    if(!data)return;
+    if(!validAssignmentRevision(assignment.version)){setError('Chưa xác nhận được phiên bản đề đã giao. Hãy tải lại danh sách.');return;}
+    const actorId=data.actorId;
     void action({action:'gradebook',assignmentId:assignment.id},body=>{
+      if(!matchesClassroomGradebook(body,{actorId,assignmentId:assignment.id}))throw new Error('Sổ điểm nhận được không khớp với bài giao. Hãy thử lại.');
       const rows:GradeRow[]=body.rows;setGradebook({id:assignment.id,rows});
       const csv=classroomGradeCsv({...assignment,version:assignment.version!},rows);
       const url=URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8;'}));
@@ -512,7 +527,7 @@ export default function ClassroomWorkspace(){
           <ul className="divide-y text-sm">{data.owned.filter(a=>a.class_id===selected).map(a=><li key={a.id} className="py-3"><p className="font-bold break-words">{a.title}</p><p className="text-slate-600">{a.submitted_count}/{a.assigned_count} đã nộp{Boolean(a.revoked_count)&&' · '+a.revoked_count+' đã thu hồi'} · Hạn {display(a.closes_at)}</p>
             {a.cancelled_at&&<p className="text-rose-700 font-semibold">Đã hủy · {display(a.cancelled_at)}</p>}
             <div className="flex flex-wrap gap-2 mt-2">
-              <button disabled={busy} className="rounded-lg border px-3 py-2" onClick={()=>void action({action:'gradebook',assignmentId:a.id},body=>setGradebook({id:a.id,rows:body.rows}))}>Xem sổ điểm</button>
+              <button disabled={busy} className="rounded-lg border px-3 py-2" onClick={()=>openGradebook(a)}>Xem sổ điểm</button>
               {!a.cancelled_at&&<button disabled={busy} className="rounded-lg border px-3 py-2 text-rose-700" onClick={()=>{
                 if(window.confirm('Hủy bài giao này? Học sinh không thể bắt đầu hoặc nộp lượt chưa hoàn thành. Bài đã nộp vẫn giữ nguyên. Không thể hoàn tác.'))
                   void action({action:'cancel_assignment',assignmentId:a.id},async()=>{await refresh();setNotice('Đã hủy bài giao; bài đã nộp vẫn được giữ.');});

@@ -20,3 +20,16 @@ export function matchesClassroomSubmission(value:unknown,expected:Binding&{attem
   return score===null&&totalScore===null||typeof score==='number'&&typeof totalScore==='number'&&
     Number.isFinite(score)&&Number.isFinite(totalScore)&&score>=0&&totalScore>0&&score<=totalScore;
 }
+
+/** Read receipts are private data, not just a successful HTTP response. */
+export function matchesClassroomReview(value:unknown,expected:Binding):boolean {
+  if(!expected.version||!record(value)||!bound(value,expected)||typeof value.title!=='string'||
+    !validAttemptQuestionIds(value.questions)||!record(value.answers)||typeof value.submittedAt!=='string'||!Number.isFinite(Date.parse(value.submittedAt)))return false;
+  const {score,totalScore}=value;
+  return typeof score==='number'&&typeof totalScore==='number'&&Number.isFinite(score)&&Number.isFinite(totalScore)&&score>=0&&totalScore>0&&score<=totalScore;
+}
+export function matchesClassroomGradebook(value:unknown,expected:Pick<Binding,'actorId'|'assignmentId'>):boolean {
+  return record(value)&&value.success===true&&value.actorId===expected.actorId&&value.assignmentId===expected.assignmentId&&
+    Array.isArray(value.rows)&&value.rows.every(row=>record(row)&&typeof row.user_id==='string'&&typeof row.full_name==='string'&&
+      typeof row.status==='string'&&['submitted','cancelled','revoked','expired','in_progress','not_open','closed','available'].includes(row.status));
+}

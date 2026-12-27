@@ -438,12 +438,12 @@ describe.skipIf(!enabled)('Classroom API permissions (disposable localhost only)
     expect((await post(student.token,{action:'submit',attemptId:attempt.id,answers:{1:'A'}})).status).toBe(200);
     const res=await review(student.token);expect(res.status).toBe(200);expect(res.headers.get('cache-control')).toContain('no-store');
     const body=(await res.json()).review;
-    expect(body).toMatchObject({assignmentId,version:attempt.version,answers:{1:'A'},score:10,totalScore:10,questions:[{correctAnswer:'A',explanation:'Frozen explanation',rawText:'Review?'}]});
+    expect(body).toMatchObject({actorId:student.user.id,assignmentId,version:attempt.version,answers:{1:'A'},score:10,totalScore:10,questions:[{correctAnswer:'A',explanation:'Frozen explanation',rawText:'Review?'}]});
     expect(JSON.stringify(body)).not.toContain('PRIVATE_');
     const [sealed]=await db.$queryRaw<{questions:unknown}[]>`SELECT questions FROM qa_assignments WHERE id=${assignmentId}`;
     expect(JSON.stringify(sealed.questions)).toContain('PRIVATE_IMPORT_METADATA');
     for(const actor of [sibling,outsider,teacher])expect((await review(actor.token)).status).toBe(403);
-    expect((await (await get(student.token)).json()).assigned[0].can_review).toBe(true);
+    expect((await (await get(student.token)).json()).assigned[0]).toMatchObject({version:attempt.version,can_review:true});
     expect((await (await get(sibling.token)).json()).assigned[0].can_review).toBe(false);
     expect((await post(teacher.token,{action:'cancel_assignment',assignmentId})).status).toBe(200);
     expect((await review(student.token)).status).toBe(200);

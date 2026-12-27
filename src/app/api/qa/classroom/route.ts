@@ -133,10 +133,10 @@ export async function POST(req:NextRequest){
         return reply({success:true,deadline:await service.extend(actorId,body.assignmentId,body.attemptId,body.minutes)});
       case 'review':
         if(!id(body.assignmentId))return bad();
-        return reply({success:true,review:await service.review(actorId,body.assignmentId)});
+        return reply({success:true,review:{actorId,...await service.review(actorId,body.assignmentId)}});
       case 'gradebook':
         if(!id(body.assignmentId))return bad();
-        return reply({success:true,rows:await service.gradebook(actorId,body.assignmentId)});
+        return reply({success:true,actorId,assignmentId:body.assignmentId,rows:await service.gradebook(actorId,body.assignmentId)});
       case 'start':
         if(!id(body.assignmentId))return bad();
         return reply({success:true,attempt:await service.start(actorId,body.assignmentId)});

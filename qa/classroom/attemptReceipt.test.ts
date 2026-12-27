@@ -17,3 +17,17 @@ describe('classroom exact receipt correlation',()=>{
     expect(matchesClassroomSubmission({...receipt,result:{score:11,totalScore:10}},binding)).toBe(false);
   });
 });
+
+it('rejects foreign review or gradebook receipts before displaying or exporting private records',async()=>{
+  const {matchesClassroomReview,matchesClassroomGradebook}=await import('./attemptReceipt');
+  const review={...binding,title:'QA',questions:[{id:1}],answers:{1:'A'},score:10,totalScore:10,submittedAt:'2026-12-27T03:00:00.000Z'};
+  expect(matchesClassroomReview(review,binding)).toBe(true);
+  for(const patch of [{actorId:'other'},{assignmentId:'other'},{version:'f'.repeat(64)},{questions:[]},{answers:null},{score:11}]){
+    expect(matchesClassroomReview({...review,...patch},binding)).toBe(false);
+  }
+  expect(matchesClassroomReview(review,{...binding,version:undefined})).toBe(false);
+  const gradebook={success:true,actorId:'teacher',assignmentId:binding.assignmentId,rows:[]};
+  const expected={actorId:'teacher',assignmentId:binding.assignmentId};
+  expect(matchesClassroomGradebook(gradebook,expected)).toBe(true);
+  for(const patch of [{actorId:'other'},{assignmentId:'other'},{rows:null},{success:false}])expect(matchesClassroomGradebook({...gradebook,...patch},expected)).toBe(false);
+});

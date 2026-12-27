@@ -1,7 +1,7 @@
 'use client';
 import {oversizedAnswerIds,MAX_ANSWER_TEXT_CHARS,answerTextTooLong,answerCountTooHigh,MAX_ANSWER_COUNT,withAnswer} from '../../../utils/answerLimits';
 import {matchesPaperRead,matchesPaperClock} from '../../../utils/examPaperRead';
-import {matchesAttemptLease} from '../../../utils/attemptLease';
+import {deadlineForIssuedLease,matchesAttemptLease} from '../../../utils/attemptLease';
 import {matchesSubmissionReceipt} from '../../../utils/submissionReceipt';
 import {guestIdentityError} from '../../../utils/guestIdentity';
 import {examRequestJson} from '../../../utils/examRequest';
@@ -680,6 +680,7 @@ function ExamSession() {
         version.current = saved.examVersion!;
       }
     }
+    let issuedLease=false;
     if(!isPreview && !attemptToken.current && !resumedDifferentVersion){
       setChecking(true);
       try{
@@ -696,11 +697,14 @@ function ExamSession() {
         }
         serverClock.sync(data.serverNow);
         attemptToken.current=data.attemptToken;
-        deadline.current=Math.min(resume?.saved.deadline??(serverTime()+duration*1000),data.deadline);
+        issuedLease=true;
+        deadline.current=deadlineForIssuedLease(data.deadline,resume?.saved.deadline,isRetryParam?serverTime()+duration*1000:undefined);
       }catch{setAccessError('Không thể kết nối để bắt đầu. Bản nháp vẫn được giữ.');return;}
       finally{setChecking(false);}
     }
-    const endTime=!isPreview&&activeExam.settings?.endTime?Date.parse(activeExam.settings.endTime):NaN;
+    // A fresh grant has already checked the latest server schedule. Only use
+    // the loaded absolute boundary for a restored lease, not stale lobby data.
+    const endTime=!isPreview&&!issuedLease&&activeExam.settings?.endTime?Date.parse(activeExam.settings.endTime):NaN;
     if(Number.isFinite(endTime))deadline.current=Math.min(deadline.current,endTime);
     setTimeLeftSeconds(secondsLeft(deadline.current,serverTime()));
     // Apply shuffling
