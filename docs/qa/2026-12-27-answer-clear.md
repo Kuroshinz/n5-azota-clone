@@ -1,0 +1,5 @@
+# P0 — Explicit clear and legacy answer-count boundary
+- Student may clear one selected multiple-choice, a partial or full true/false response, or a short answer. An empty short-answer input removes the entry too. Preserve flags, order, clocks and attempt ID. Persist the exact change synchronously from the accepted event.
+- Clearing is disabled on a sealed sheet, expired session, or storage conflict; no automatic deletion/truncation. Existing oversized historical papers can exceed the API count ceiling; warn and offer draft export before manual submission instead of making a known-invalid payload immutable. Newly edited/published papers already enforce the count cap.
+- No schema, production config, production data, secrets or grading changes.
+- QA: focused limit/immutability tests, real desktop/mobile clear and reload with one grade, full TypeScript/Vitest/disposable PostgreSQL/build/localhost suite. Historical 5001-entry behavior checked at shared transport helper boundary; browser exercises clearing, not a 5001-question paper.

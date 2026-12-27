@@ -1,3 +1,4 @@
+import {MAX_ANSWER_COUNT,answerTextTooLong} from './answerLimits';
 import { representableScoreTotal } from './scoreWeights';
 import type { Question } from '../types/exam';
 
@@ -36,11 +37,15 @@ export function reviewExamQuestions(questions: Question[]) {
       case 'short_answer':
         if (!question.acceptedAnswers?.some((answer) => answer.trim())) {
           messages.push('Thiếu đáp án được chấp nhận.');
+        } else if(!question.acceptedAnswers.some(answer=>answer.trim()&&!answerTextTooLong(answer.trim()))) {
+          messages.push('Cần ít nhất một đáp án chấp nhận không vượt quá 16.384 ký tự để học sinh có thể nộp bài.');
         }
         break;
     }
     return messages;
   });
+
+  if(questions.length>MAX_ANSWER_COUNT)issues[0].push('Đề vượt quá 5.000 câu hỏi — giới hạn hiện tại của bài nộp. Hãy chia thành các đề nhỏ hơn.');
 
   if (questions.length && questions.every(q=>Number.isFinite(q.score)&&q.score>0) && !representableScoreTotal(questions)) {
     issues[0].push('Tổng điểm đề không thể biểu diễn an toàn với 2 chữ số thập phân. Hãy điều chỉnh điểm.');
@@ -55,7 +60,7 @@ export function reviewExamQuestions(questions: Question[]) {
 
 /** Validate untrusted question-set payloads before publishing or replacing saved questions. */
 export function validExamQuestionSet(value: unknown): value is Question[] {
-  if (!Array.isArray(value) || value.length === 0) return false;
+  if (!Array.isArray(value) || value.length === 0 || value.length>MAX_ANSWER_COUNT) return false;
   const ids = new Set<number>();
   try {
     for (const q of value) {
