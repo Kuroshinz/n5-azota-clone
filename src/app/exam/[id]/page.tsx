@@ -1,4 +1,6 @@
 'use client';
+import {guestIdentityError} from '../../../utils/guestIdentity';
+import {examRequestJson} from '../../../utils/examRequest';
 import {SessionRetryNotice} from '@/components/SessionRetryNotice';
 
 import React, { useState, useEffect, useRef } from 'react';
@@ -334,9 +336,8 @@ function ExamSession() {
     setScheduleBlocked(null);
     setAccessError(null);
     // 2. Fetch official exam from server database
-    fetch(`/api/exams/${encodeURIComponent(examId)}`, {cache:'no-store',headers:{'x-zenox-expected-user':expectedActor}})
-      .then(res => res.json())
-      .then(data => {
+    examRequestJson(`/api/exams/${encodeURIComponent(examId)}`, {cache:'no-store',headers:{'x-zenox-expected-user':expectedActor}})
+      .then(({data}) => {
         if (!active) return;
         if (data.success && data.exam) {
           if (isPreview && !data.isAuthor) {
@@ -533,10 +534,12 @@ function ExamSession() {
   };
 
   const startExam = async () => {
-    // Validate candidate name if not logged in
+    // Validate the same guest label boundary used by the server before a
+    // signed lease is allocated. Never silently shorten a learner's identity.
     const activeName = user?.fullName || studentName.trim();
-    if (!activeName) {
-      setAccessError('Vui lòng nhập họ và tên của bạn trước khi bắt đầu làm bài thi!');
+    const identityIssue = !user ? guestIdentityError(activeName,studentPhone) : null;
+    if (identityIssue || !activeName) {
+      setAccessError(identityIssue || 'Vui lòng nhập họ và tên của bạn trước khi bắt đầu làm bài thi!');
       return;
     }
 
@@ -563,19 +566,19 @@ function ExamSession() {
     if (locked) {
       setChecking(true);
       try {
-        const response = await fetch('/api/auth/exam-access', {
+        const {response,data:access} = await examRequestJson('/api/auth/exam-access', {
           method:'POST',headers:{'Content-Type':'application/json','x-zenox-expected-user':expectedActor},
           body:JSON.stringify({id:examId,pin:passwordInput})
         });
+        if(!mounted.current)return;
         if (!response.ok) {
-          const error=await response.json().catch(()=>null);
-          setAccessError(identityConflict(error)?identityChangedMessage:response.status === 429 ? 'Thử lại sau một phút.' : response.status === 403 ? 'PIN chưa đúng.' : 'Không xác thực được PIN.');
+          setAccessError(identityConflict(access)?identityChangedMessage:response.status === 429 ? 'Thử lại sau một phút.' : response.status === 403 ? 'PIN chưa đúng.' : 'Không xác thực được PIN.');
           return;
         }
-        const access = await response.json();
-        const data = await fetch('/api/exams/' + encodeURIComponent(examId), {
+        const {data} = await examRequestJson('/api/exams/' + encodeURIComponent(examId), {
           cache:'no-store',headers:{'x-exam-ticket':access.ticket,'x-zenox-expected-user':expectedActor}
-        }).then(r=>r.json());
+        });
+        if(!mounted.current)return;
         if(identityConflict(data)){setAccessError(identityChangedMessage);return;}
         serverClock.sync(data.serverNow);
         if(data.scheduleBlocked){setScheduleBlocked(data.scheduleBlocked);setAccessError('Đề thi không còn trong thời gian mở.');return;}
@@ -654,6 +657,7 @@ function ExamSession() {
       }
       finally { setChecking(false); }
     }
+    if(!mounted.current)return;
     const resumedDifferentVersion=Boolean(resume?.saved.examVersion&&resume.saved.examVersion!==version.current);
     if (resume) {
       const { saved } = resume;
@@ -668,8 +672,8 @@ function ExamSession() {
     if(!isPreview && !attemptToken.current && !resumedDifferentVersion){
       setChecking(true);
       try{
-        const response=await fetch('/api/exams/'+encodeURIComponent(examId)+'/attempt',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({attemptId:pendingAttempt.current,examVersion:version.current,ticket:ticket.current,expectedUserId:startingCandidate.userId})});
-        const data=await response.json();
+        const {response,data}=await examRequestJson('/api/exams/'+encodeURIComponent(examId)+'/attempt',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({attemptId:pendingAttempt.current,examVersion:version.current,ticket:ticket.current,expectedUserId:startingCandidate.userId})});
+        if(!mounted.current)return;
         if(!response.ok||!data.success||typeof data.attemptToken!=='string'||!Number.isFinite(data.deadline)||!Number.isFinite(data.serverNow)){
           setAccessError(data.error||'Máy chủ chưa xác nhận bắt đầu bài thi. Hãy thử lại.');
           if(data.code==='EXAM_NOT_STARTED'||data.code==='EXAM_ENDED')setScheduleBlocked(data.code);
@@ -687,8 +691,8 @@ function ExamSession() {
     // Apply shuffling
     const shuffled = shuffleExamQuestions(
       questionsToDisplay,
-      exam.settings?.shuffleQuestions ?? false,
-      exam.settings?.shuffleOptions ?? false
+      activeExam.settings?.shuffleQuestions ?? false,
+      activeExam.settings?.shuffleOptions ?? false
     );
     const ordered=resume?.ordered ?? shuffled;
     if(!mounted.current)return;
@@ -741,7 +745,7 @@ function ExamSession() {
     setIdentityError(null);
     try {
       const finalReport = getReport();
-      const response = await fetch('/api/submissions', {
+      const {response,data} = await examRequestJson('/api/submissions', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -758,7 +762,7 @@ function ExamSession() {
           isPreview,
         }),
       });
-      const data = await response.json();
+      if(!mounted.current)return;
       const submission: Submission | undefined = data.submission;
       if (!response.ok || !data.success || typeof submission?.id!=='string' || !submission.id) {
         if(['ATTEMPT_IDENTITY_CHANGED','AUTH_SESSION_INVALID'].includes(data.code))setIdentityError(data.error||'Phiên đăng nhập đã thay đổi. Hãy dùng lại đúng tài khoản ban đầu.');
@@ -792,10 +796,10 @@ function ExamSession() {
       setHasStarted(false);
       router.push(`/exam/${encodeURIComponent(examId)}/result/${encodeURIComponent(submission.id)}`);
     } catch {
-      setSubmitError(true);
+      if(mounted.current)setSubmitError(true);
     } finally {
       submitInFlight.current = false;
-      setIsSubmitting(false);
+      if(mounted.current)setIsSubmitting(false);
     }
   };
 
@@ -843,9 +847,8 @@ function ExamSession() {
       const receipt=!pendingProof&&!hasStarted?readConfirmedReceipt(sessionStorage.getItem(confirmedReceiptKey((await lookupSavedIdentity()).index))):null;
       const proof=pendingProof||(receipt&&{attemptId:receipt.attemptId,examVersion:receipt.examVersion,attemptToken:receipt.attemptToken});
       if(!proof){setRecoverMessage('Không tìm thấy bản nháp đang chờ xác nhận hoặc mã xác nhận nộp bài trong thẻ này.');return;}
-      const response=await fetch('/api/submissions/recover',{method:'POST',headers:{'Content-Type':'application/json'},
+      const {response,data}=await examRequestJson('/api/submissions/recover',{method:'POST',headers:{'Content-Type':'application/json'},
         body:JSON.stringify({examId,...proof,expectedUserId:hasStarted?candidate.current?.userId:user?.id??null})});
-      const data=await response.json();
       if(!mounted.current)return;
       if(!response.ok||!data.success||typeof data.submissionId!=='string'||!/^sub-[a-f0-9]{64}$/.test(data.submissionId)){
         setRecoverMessage(data.error||'Chưa xác nhận được bài đã nộp. Bản nháp vẫn được giữ.');return;
@@ -1240,7 +1243,7 @@ function ExamSession() {
 
             <div className="min-w-0">
               <h1 className="text-xs sm:text-sm font-bold text-gray-900 truncate max-w-[140px] xs:max-w-[180px] sm:max-w-md">{exam.title}</h1>
-              <p className="text-[11px] sm:text-xs text-gray-500 truncate">
+              <p className="text-[11px] sm:text-xs text-gray-500 truncate max-w-[140px] xs:max-w-[180px] sm:max-w-md" title={candidate.current?.name}>
                 Thí sinh: <strong>{candidate.current?.name || 'Học sinh'}</strong>
               </p>
             </div>
