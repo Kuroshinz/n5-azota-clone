@@ -20,6 +20,7 @@ interface QuestionCardProps {
   readOnly?: boolean;
   // Teacher read-only previews may still listen; a frozen attempt must not.
   audioDisabled?: boolean;
+  answerTooLong?: boolean;
   fontSize?: 'normal' | 'large' | 'xlarge';
 }
 
@@ -36,6 +37,7 @@ export const QuestionCard: React.FC<QuestionCardProps> = ({
   showAnswer = false,
   readOnly = false,
   audioDisabled = false,
+  answerTooLong = false,
   fontSize = 'normal',
 }) => {
   const qType = question.type || 'multiple_choice';
@@ -309,6 +311,8 @@ export const QuestionCard: React.FC<QuestionCardProps> = ({
             <input
               type="text"
               disabled={readOnly}
+              aria-invalid={answerTooLong || undefined}
+              aria-describedby={answerTooLong ? `answer-limit-${question.id}` : undefined}
               value={typeof selectedOption === 'string' ? selectedOption : ''}
               onChange={e => onSelectOption?.(e.target.value)}
               placeholder="Nhập kết quả số hoặc phân số (ví dụ: 12.5 hoặc -3/4)..."
@@ -326,8 +330,9 @@ export const QuestionCard: React.FC<QuestionCardProps> = ({
             )}
           </div>
 
-          {/* Real-time Math Preview for Short Answer */}
-          {typeof selectedOption === 'string' && selectedOption.trim() && (
+          {answerTooLong&&<p id={`answer-limit-${question.id}`} className="break-words text-xs font-semibold text-amber-800">Câu trả lời quá dài. Hãy rút gọn; nội dung gốc không bị cắt.</p>}
+          {/* Do not render an expensive preview of an already invalid answer. */}
+          {!answerTooLong && typeof selectedOption === 'string' && selectedOption.trim() && (
             <div className="flex flex-wrap items-center gap-2 rounded-lg bg-indigo-50/70 border border-indigo-100 px-3 py-1.5 text-xs text-indigo-800">
               <span className="font-semibold text-slate-500">Xem trước hiển thị:</span>
               <div className="font-medium">

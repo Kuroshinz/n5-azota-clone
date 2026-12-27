@@ -1,4 +1,5 @@
 'use client';
+import {oversizedAnswerIds,MAX_ANSWER_TEXT_CHARS,answerTextTooLong} from '../../../utils/answerLimits';
 import {matchesSubmissionReceipt} from '../../../utils/submissionReceipt';
 import {guestIdentityError} from '../../../utils/guestIdentity';
 import {examRequestJson} from '../../../utils/examRequest';
@@ -235,6 +236,7 @@ function ExamSession() {
   const latestAnswers=useRef<Record<number, StudentAnswerValue>>({});
   const unfinished = displayQuestions.filter(q => !isComplete(q, answers[q.id]));
   const completedCount = displayQuestions.length - unfinished.length;
+  const oversizedIds=oversizedAnswerIds(answers);
   const [flaggedIds, setFlaggedIds] = useState<Set<number>>(new Set());
   const latestFlags=useRef<Set<number>>(new Set());
   const [audioPlays,setAudioPlays]=useState<AudioPlays>({});
@@ -733,6 +735,10 @@ function ExamSession() {
   const handleSubmitExam = async () => {
     if (isRetryParam || !exam || storageConflictRef.current || versionConflict || deadlineConflict || submitInFlight.current || recovering.current || finished.current) return;
     setShowConfirmSubmit(false);
+    // Manual submit must not seal an editable, invalid answer sheet. At
+    // expiry/auto-collection preserve the original bytes and let the existing
+    // server rejection/export path handle the immutable draft.
+    if(!draftPending.current&&!autoCollect.current&&serverTime()<deadline.current&&oversizedAnswerIds(latestAnswers.current).length)return;
     if (autoCollectTimer.current !== null) {
       clearTimeout(autoCollectTimer.current);
       autoCollectTimer.current = null;
@@ -1231,6 +1237,11 @@ function ExamSession() {
         </div>
       )}
       {answerSheetFrozen&&!storageConflict&&!submitError&&<div role="status" className="mx-auto max-w-7xl border-b border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-950">Bài làm đã được khóa để nộp. Vui lòng chờ máy chủ xác nhận.</div>}
+      {oversizedIds.length>0&&!answerSheetFrozen&&<div role="alert" className="mx-auto flex max-w-7xl flex-wrap items-center gap-2 border-b border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-950">
+        <p className="min-w-0">{oversizedIds.length} câu trả lời vượt quá {MAX_ANSWER_TEXT_CHARS.toLocaleString('vi-VN')} ký tự. Nội dung vẫn được giữ nguyên; hãy rút gọn trước khi nộp.</p>
+        <button type="button" onClick={()=>handleJumpToQuestion(oversizedIds[0])} className="rounded-lg border border-amber-300 bg-white px-3 py-2 text-xs font-semibold">Đến câu cần sửa</button>
+        {!isPreview&&<button type="button" onClick={downloadDraft} className="rounded-lg border border-amber-300 bg-white px-3 py-2 text-xs font-semibold">Tải bản nháp hiện tại</button>}
+      </div>}
       {sessionWarning&&!submitError&&<div role="status" className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-2 border-b border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-950">
         <p className="min-w-0">Phiên đăng nhập đã thay đổi. Bài làm và giờ thi vẫn được giữ nguyên. {isProctoringEnabled?'Hãy báo giáo viên; chuyển thẻ có thể bị tính vi phạm.':'Hãy đăng nhập lại đúng tài khoản trong thẻ khác trước khi nộp bài.'}</p>
         <button type="button" onClick={downloadDraft} className="rounded-lg border border-amber-300 px-3 py-2 text-xs font-semibold">Tải bản nháp hiện tại</button>
@@ -1311,7 +1322,7 @@ function ExamSession() {
 
             <button
               type="button"
-              disabled={answerSheetFrozen}
+              disabled={answerSheetFrozen || oversizedIds.length>0}
               onClick={() => {if(!storageConflictRef.current)setShowConfirmSubmit(true);}}
               className="rounded-xl bg-indigo-600 px-3 sm:px-4 py-1.5 sm:py-2 text-xs font-bold text-white shadow-md hover:bg-indigo-700 active:scale-95 transition disabled:opacity-50 touch-manipulation cursor-pointer"
             >
@@ -1452,6 +1463,7 @@ function ExamSession() {
                   question={q}
                   displayNumber={index + 1}
                   selectedOption={answers[q.id]}
+                  answerTooLong={answerTextTooLong(answers[q.id])}
                   isFlagged={flaggedIds.has(q.id)}
                   onSelectOption={val => handleSelectOption(q.id, val)}
                   onSelectTrueFalse={(key, value) => handleSelectTrueFalse(q.id, key, value)}
@@ -1472,6 +1484,7 @@ function ExamSession() {
                     question={displayQuestions[currentQuestionIndex]}
                     displayNumber={currentQuestionIndex + 1}
                     selectedOption={answers[displayQuestions[currentQuestionIndex].id]}
+                    answerTooLong={answerTextTooLong(answers[displayQuestions[currentQuestionIndex].id])}
                     isFlagged={flaggedIds.has(displayQuestions[currentQuestionIndex].id)}
                     onSelectOption={val => handleSelectOption(displayQuestions[currentQuestionIndex].id, val)}
                     onSelectTrueFalse={(key, value) => handleSelectTrueFalse(displayQuestions[currentQuestionIndex].id, key, value)}
