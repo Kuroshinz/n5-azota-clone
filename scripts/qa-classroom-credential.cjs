@@ -37,7 +37,7 @@ const password='LocalFake-12345',newPassword='LocalReset-67890';
    await writer;let r=await pending;assert.equal(r.status(),401,await r.text());assert.equal((await r.json()).code,'AUTH_SESSION_INVALID');
    assert.deepEqual(await prisma.$queryRaw`SELECT id FROM qa_classrooms WHERE owner_id=${actor.id}`,[]);
    const login=await ctx.request.post(base+'/api/auth/login',{data:{identifier:phone,password:newPassword}});assert.equal(login.status(),200,await login.text());
-   await p.reload();await fill();pending=response();await click();r=await pending;assert.equal(r.status(),200,await r.text());
+   await p.reload();await p.getByRole('button',{name:'Kiểm tra lại yêu cầu tạo lớp'}).waitFor();assert.equal(await p.getByLabel('Tên lớp',{exact:true}).inputValue(),'QA credential safe class');assert.ok(await p.getByLabel('Tên lớp',{exact:true}).isDisabled());pending=response();await p.getByRole('button',{name:'Kiểm tra lại yêu cầu tạo lớp'}).click();r=await pending;assert.equal(r.status(),200,await r.text());
    await p.getByText('Đã tạo lớp.',{exact:true}).waitFor();
    assert.equal((await prisma.$queryRaw`SELECT id FROM qa_classrooms WHERE owner_id=${actor.id}`).length,1);
    // Race the live class refresh against a second credential reset. The

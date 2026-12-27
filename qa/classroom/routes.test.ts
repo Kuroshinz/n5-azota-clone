@@ -33,6 +33,19 @@ describe.skipIf(!enabled)('Classroom API permissions (disposable localhost only)
     expect(requestId).toBeTruthy();
     return post(teacher.token,{action:'approve_join',requestId});
   };
+  it('serializes concurrent exact class creation and scopes the intent to its authenticated owner',async()=>{
+    const [teacher,other]=await Promise.all([account(),account()]);
+    const payload={action:'create_class',name:'QA concurrent class',requestId:crypto.randomUUID()};
+    const replies=await Promise.all([post(teacher.token,payload),post(teacher.token,payload),post(other.token,payload)]);
+    for(const r of replies)expect(r.status).toBe(200);
+    const [one,retry,foreign]=await Promise.all(replies.map(r=>r.json()));
+    expect(retry).toEqual(one);expect(foreign.id).not.toBe(one.id);
+    const rows=await db.$queryRaw<{owner_id:string;join_code:string}[]>`SELECT owner_id,join_code FROM qa_classrooms WHERE id=${one.id}`;
+    expect(rows).toHaveLength(1);expect(rows[0].owner_id).toBe(teacher.user.id);
+    const conflict=await post(teacher.token,{...payload,name:'QA different name'});expect(conflict.status).toBe(409);
+    expect((await conflict.json()).code).toBe('CLASS_CREATION_REQUEST_CHANGED');
+    expect(await classCode(teacher.token,one.id)).toBe(rows[0].join_code);
+  });
   it('refuses classroom creation and grading when authenticated credentials change before commit',async()=>{
     const [teacher,student]=await Promise.all([account(),account()]);
     const race=async(actorId:string,action:()=>Promise<Response>)=>{
