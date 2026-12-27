@@ -13,7 +13,8 @@ const prisma=new PrismaClient();
   for(const leave of [false,true]){
     const id='qa-ack-timeout-'+tag+(leave?'-leave':'-wait'),name='QA Ack '+tag;
     r=await teacher.request.post(base+'/api/exams',{data:{publish:true,exam:{id,title:id,durationMinutes:20,totalQuestions:1,isPublic:true,createdAt:new Date().toISOString(),questions}}});assert.equal(r.status(),200,await r.text());
-    await p.goto(base+'/exam/'+id);await p.getByPlaceholder('Nhập họ và tên của bạn để nộp bài...').fill(name);await p.getByRole('button',{name:'Bắt đầu làm bài thi'}).click();await p.getByText('Ack A',{exact:true}).click();
+    if(leave){const reg=await guest.request.post(base+'/api/auth/register',{data:{phone:'09385'+tag,fullName:name,password:'QA-Ack-12345'}});assert.equal(reg.status(),200,await reg.text());}
+    await p.goto(base+'/exam/'+id);if(!leave)await p.getByPlaceholder('Nhập họ và tên của bạn để nộp bài...').fill(name);await p.getByRole('button',{name:'Bắt đầu làm bài thi'}).click();await p.getByText('Ack A',{exact:true}).click();
     const key=await p.evaluate(id=>Object.keys(sessionStorage).find(k=>k.startsWith('zenox:attempt:1:')&&JSON.parse(sessionStorage.getItem(k)).answers?.[1]==='A'&&!JSON.parse(sessionStorage.getItem(k)).submitted),id);
     const read=()=>p.evaluate(k=>JSON.parse(sessionStorage.getItem(k)),key);
     const original=await read();let officialId,posts=0,release,seen,done;
@@ -35,7 +36,7 @@ const prisma=new PrismaClient();
     }finally{release();await routeDone;}
     await p.unroute('**/api/submissions');
     if(leave){await p.waitForTimeout(600);assert.equal(p.url(),base+'/','late acknowledgement must not navigate after leaving');assert.equal((await read()).submitted,true);
-      await p.goto(base+'/exam/'+id);await p.getByPlaceholder('Nhập họ và tên của bạn để nộp bài...').fill(name);}
+      await p.goto(base+'/exam/'+id);await p.getByRole('button',{name:'Kiểm tra bài đã nộp'}).waitFor();}
     else{
       // A stalled read-only recovery request must also release its busy state,
       // without unlocking answers or losing the original signed sheet.

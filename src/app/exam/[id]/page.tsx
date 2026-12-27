@@ -1,4 +1,5 @@
 'use client';
+import {guestIdentityError} from '../../../utils/guestIdentity';
 import {examRequestJson} from '../../../utils/examRequest';
 import {SessionRetryNotice} from '@/components/SessionRetryNotice';
 
@@ -533,10 +534,12 @@ function ExamSession() {
   };
 
   const startExam = async () => {
-    // Validate candidate name if not logged in
+    // Validate the same guest label boundary used by the server before a
+    // signed lease is allocated. Never silently shorten a learner's identity.
     const activeName = user?.fullName || studentName.trim();
-    if (!activeName) {
-      setAccessError('Vui lòng nhập họ và tên của bạn trước khi bắt đầu làm bài thi!');
+    const identityIssue = !user ? guestIdentityError(activeName,studentPhone) : null;
+    if (identityIssue || !activeName) {
+      setAccessError(identityIssue || 'Vui lòng nhập họ và tên của bạn trước khi bắt đầu làm bài thi!');
       return;
     }
 
@@ -1240,7 +1243,7 @@ function ExamSession() {
 
             <div className="min-w-0">
               <h1 className="text-xs sm:text-sm font-bold text-gray-900 truncate max-w-[140px] xs:max-w-[180px] sm:max-w-md">{exam.title}</h1>
-              <p className="text-[11px] sm:text-xs text-gray-500 truncate">
+              <p className="text-[11px] sm:text-xs text-gray-500 truncate max-w-[140px] xs:max-w-[180px] sm:max-w-md" title={candidate.current?.name}>
                 Thí sinh: <strong>{candidate.current?.name || 'Học sinh'}</strong>
               </p>
             </div>
