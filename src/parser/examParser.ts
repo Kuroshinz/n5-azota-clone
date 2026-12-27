@@ -241,8 +241,8 @@ export function parseExamText(rawText: string, metadata?: Partial<Exam>): Exam {
   const validBlocks = rawBlocks.filter((block, i) => {
     const next = rawBlocks[i + 1];
     if (!/^Bài\s*\d+/i.test(block.rawText) || next?.qNum !== 1) return true;
-    const hasOptions = /(?:^|\n|\t|\s{2,}|(?<=[.!?,\)\]])\s+|\s+(?=[A-D][.:\)]))(\*?)[A-D][\s.:\)]+/i.test(block.rawText);
-    const hasSubItems = /(?:^|\n|\t|\s{2,})[a-d][\s.:\)]+/i.test(block.rawText);
+    const hasOptions = /(?:^|\n|\t|(?<!\s)\s{2,}|(?<=[.!?,\)\]])\s+|(?<!\s)\s+(?=[A-D][.:\)]))(\*?)[A-D][\s.:\)]+/i.test(block.rawText);
+    const hasSubItems = /(?:^|\n|\t|(?<!\s)\s{2,})[a-d][\s.:\)]+/i.test(block.rawText);
     const hasAnswer = /(?:^|\n)(?:Đáp án|Đáp số|Chọn|Key|Kết quả|ĐA)[\s.:]+/i.test(block.rawText);
 
     if (!hasOptions && !hasSubItems && !hasAnswer) {
@@ -317,7 +317,7 @@ export function parseExamText(rawText: string, metadata?: Partial<Exam>): Exam {
     }
 
     // Step A: Check for Part II True/False sub-items BEFORE slicing out explanations!
-    const subItemRegex = /(?:^|\n|\t|\s{2,})([a-d])[\s.:\)]+\s*/g;
+    const subItemRegex = /(?:^|\n|\t|(?<!\s)\s{2,})([a-d])[\s.:\)]+\s*/g;
     const collectSubMatches = () => {
       const found: { index: number; length: number; key: 'a' | 'b' | 'c' | 'd' }[] = [];
       const re = new RegExp(subItemRegex.source, 'g');
@@ -426,7 +426,7 @@ export function parseExamText(rawText: string, metadata?: Partial<Exam>): Exam {
       }
 
       // Check for MC options A, B, C, D
-      const optionRegex = /(?:^|\n|\t+|(?<=[^\n])\s{2,})(\*?)([A-D])[\s.:)\-]+\s*/g;
+      const optionRegex = /(?:^|\n|(?<!\t)\t+|(?<=[^\n])(?<!\s)\s{2,})(\*?)([A-D])[\s.:)\-]+\s*/g;
       const optionMatches: { index: number; length: number; isAsterisk: boolean; key: OptionKey }[] = [];
       let optMatch: RegExpExecArray | null;
 

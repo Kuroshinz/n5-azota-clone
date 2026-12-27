@@ -8,6 +8,7 @@ import React, { useState, useMemo, useRef, useEffect, useLayoutEffect } from 're
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import {useParsedExamSource} from '../../../hooks/useParsedExamSource';
+import {parseQuestionsInBrowser} from '../../../parser/questionWorkerClient';
 import { checkDocumentInput, checkDocumentText, checkSourceEdit, DocumentBoundaryError } from '../../../parser/documentLimits';
 import { extractDocxInBrowser } from '../../../parser/docxWorkerClient';
 import { cleanPdfExamText, normalizePdfInlineChoices } from '../../../parser/pdfTextCleanup';
@@ -267,7 +268,7 @@ export default function CreateExamPage() {
           if(ext==='pdf'){
             const {extractTextFromPdf}=await import('../../../parser/pdfExtractor');
             if(!operation.isCurrent())return;
-            const result=await extractTextFromPdf(buffer,progress,operation.signal);
+            const result=await extractTextFromPdf(buffer,progress,operation.signal,false);
             if(!result.rawText?.trim())throw new Error('PDF không có lớp chữ. Hãy dùng bản Word hoặc PDF có thể chọn chữ.');
             local={text:result.rawText,info:{fileName:file.name,fileType:ext,fileSize:`${(file.size/(1024*1024)).toFixed(1)} MB`,pageCount:result.pageCount,detectedQuestions:result.questionCount}};
           }else{
@@ -313,6 +314,11 @@ export default function CreateExamPage() {
       }
       if(!operation.isCurrent())return;
       checkDocumentText(text.length);
+      progress('Đang phân tích câu hỏi...');
+      const parsed=await parseQuestionsInBrowser(text,operation.signal);
+      if(!operation.isCurrent())return;
+      parsedSource.accept(text,parsed);
+      info={...info,detectedQuestions:parsed.length};
       setRawText(text);setExtractedInfo(info);
       setTitle(current=>current.trim()?current:file.name.replace(/\.[^/.]+$/,'').trim());
       setInputMode('text');
