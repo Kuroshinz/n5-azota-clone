@@ -158,6 +158,7 @@ function ExamSession() {
   const draftCandidate = useRef<{ identity: string; key: string } | null>(null);
   const [protectedDraft, setProtectedDraft] = useState(false);
   const [scheduleBlocked,setScheduleBlocked]=useState<string|null>(null);
+  const [scheduleRecheckNeeded,setScheduleRecheckNeeded]=useState(false);
   const [deadlineConflict,setDeadlineConflict]=useState<string|null>(null);
   const [deadlineTightened,setDeadlineTightened]=useState(false);
   const serverTime=()=>serverClock.now();
@@ -341,6 +342,7 @@ function ExamSession() {
     version.current = '';
     attemptToken.current=undefined;
     setScheduleBlocked(null);
+    setScheduleRecheckNeeded(false);
     setDeadlineTightened(false);
     setAccessError(null);
     // 2. Fetch official exam from server database
@@ -568,23 +570,35 @@ function ExamSession() {
     const startingCandidate = {userId:user?.id??null,name:activeName,phone:user?.phone||studentPhone.trim()||null};
     // Validate access (password / time limits)
     if (readyId !== examId || checking) return;
-    const check = validateExamAccess(exam.settings ? {...exam.settings,password:undefined} : undefined, '',new Date(serverTime()));
-    if (!isPreview && !check.allowed) {
-      if (check.reason === 'invalid_password') {
-        setAccessError('Mật khẩu đề thi không đúng. Vui lòng kiểm tra lại!');
-      } else if (check.reason === 'not_started') {
-        setAccessError('Chưa đến thời gian mở đề thi!');
-      } else if (check.reason === 'ended') {
-        setAccessError('Đề thi đã quá hạn chốt nộp bài!');
-      }
-      return;
-    }
-
     setAccessError(null);
     setProtectedDraft(false);
+    setScheduleRecheckNeeded(false);
 
     let questionsToDisplay = displayQuestions;
     let activeExam=exam;
+    const check = validateExamAccess(exam.settings ? {...exam.settings,password:undefined} : undefined, '',new Date(serverTime()));
+    if (!isPreview && !check.allowed) {
+      // A cached lobby reaching its old closing time is not proof that the
+      // teacher has not reopened it. Verify before allocating a new lease or
+      // restoring a saved one. Never silently switch paper or access mode.
+      setChecking(true);
+      try {
+        const {response,data}=await examRequestJson('/api/exams/'+encodeURIComponent(examId),{cache:'no-store',headers:{'x-zenox-expected-user':expectedActor}});
+        if(!mounted.current)return;
+        if(identityConflict(data)){setAccessError(identityChangedMessage);return;}
+        if(!response.ok||!matchesPaperRead(data,examId)){setAccessError('Chưa xác nhận được lịch thi hiện tại. Hãy thử lại; bản nháp vẫn được giữ.');return;}
+        serverClock.sync(data.serverNow);
+        if(data.scheduleBlocked){setScheduleBlocked(data.scheduleBlocked);return;}
+        if(Boolean(data.locked)!==locked||(!locked&&data.examVersion!==version.current)){
+          setScheduleRecheckNeeded(true);
+          setAccessError('Quyền truy cập hoặc phiên bản đề đã thay đổi. Hãy tải lại trước khi làm bài; bản nháp vẫn được giữ.');
+          return;
+        }
+        activeExam=data.exam;
+        setExam(activeExam);
+      }catch{setAccessError('Chưa xác nhận được lịch thi hiện tại. Hãy thử lại; bản nháp vẫn được giữ.');return;}
+      finally{setChecking(false);}
+    }
     if (locked) {
       setChecking(true);
       try {
@@ -1212,7 +1226,7 @@ function ExamSession() {
               <ArrowRight className="h-4 w-4" />
             </button>
 
-            {scheduleBlocked && <button type="button" onClick={()=>window.location.reload()} className="w-full rounded-xl border border-gray-300 py-2.5 text-sm font-semibold">Kiểm tra lại giờ mở đề</button>}
+            {(scheduleBlocked||scheduleRecheckNeeded) && <button type="button" onClick={()=>window.location.reload()} className="w-full rounded-xl border border-gray-300 py-2.5 text-sm font-semibold">Kiểm tra lại giờ mở đề</button>}
             {!isPreview && <><button type="button" onClick={downloadSavedDraft} className="w-full rounded-xl border border-gray-300 py-2.5 text-sm font-semibold">Tải bản nháp đã lưu</button>
               <button type="button" onClick={recoverSubmission} disabled={isRecovering} className="w-full rounded-xl border border-indigo-300 py-2.5 text-sm font-semibold text-indigo-800">Kiểm tra bài đã nộp</button>
               {recoverMessage&&<p role="status" className="text-sm text-amber-900">{recoverMessage}</p>}</>}
