@@ -470,7 +470,7 @@ describe.skipIf(!enabled)('Classroom API permissions (disposable localhost only)
     const retry=await (await post(student.token,{action:'submit',attemptId:attempt.id,answers:{1:'B'}})).json();
     expect(retry.result).toEqual(first.result);expect(first.alreadySubmitted).toBe(false);expect(retry.alreadySubmitted).toBe(true);
     const assigned=(await (await get(student.token)).json()).assigned[0];
-    expect(assigned.score).toBeNull();expect(assigned.total_score).toBeNull();expect(assigned.submitted_at).not.toBeNull();expect(assigned.can_review).toBe(false);
+    expect(assigned.score).toBeNull();expect(assigned.total_score).toBeNull();expect(assigned.submitted_at).not.toBeNull();expect(assigned.can_review).toBe(false);expect(assigned).not.toHaveProperty('version');
     expect((await post(student.token,{action:'review',assignmentId})).status).toBe(403);
     for(const actor of [student,outsider])expect((await post(actor.token,{action:'gradebook',assignmentId})).status).toBe(403);
     const report=await (await post(teacher.token,{action:'gradebook',assignmentId})).json();
@@ -519,12 +519,14 @@ describe.skipIf(!enabled)('Classroom API permissions (disposable localhost only)
     expect(rows.find(r=>r.id===future).status).toBe('not_open');
     expect(rows.find(r=>r.id===closed).status).toBe('closed');
     expect(rows.find(r=>r.id===active).status).toBe('available');
+    expect(rows.find(r=>r.id===future)).not.toHaveProperty('version');expect(rows.find(r=>r.id===closed)).not.toHaveProperty('version');
+    expect(rows.find(r=>r.id===active).version).toMatch(/^[a-f0-9]{64}$/);
     const {attempt}=await (await post(student.token,{action:'start',assignmentId:active})).json();
     rows=await getRows();expect(rows.find(r=>r.id===active).status).toBe('in_progress');
     const expiredId=crypto.randomUUID();
     await db.$executeRaw`INSERT INTO qa_assignment_attempts(id,assignment_id,user_id,started_at,deadline) VALUES(${expiredId},${closed},${student.user.id},now()-interval '2 minutes',now()-interval '1 minute')`;
     rows=await getRows();const expired=rows.find(r=>r.id===closed);
-    expect(expired.status).toBe('expired');expect(expired.attempt_id).toBe(expiredId);
+    expect(expired.status).toBe('expired');expect(expired.attempt_id).toBe(expiredId);expect(expired).not.toHaveProperty('version');
     expect(rows.find(r=>r.id===active).attempt_id).toBe(attempt.id);
     expect((await post(student.token,{action:'start',assignmentId:closed})).status).toBe(409);
   });

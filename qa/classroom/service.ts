@@ -49,7 +49,7 @@ export class ClassroomQA {
           (SELECT count(*)::int FROM qa_assignment_revocations r WHERE r.assignment_id=a.id) AS revoked_count,
           (SELECT count(*)::int FROM qa_assignment_attempts t WHERE t.assignment_id=a.id AND t.submitted_at IS NOT NULL) AS submitted_count
           FROM qa_assignments a JOIN qa_classrooms c ON c.id=a.classroom_id LEFT JOIN qa_assignment_cancellations cancel ON cancel.assignment_id=a.id WHERE c.owner_id=${actorId} ORDER BY a.opens_at DESC`,
-        tx.$queryRaw`SELECT a.id,a.classroom_id AS class_id,c.name AS class_name,a.title,a.version,a.opens_at,a.closes_at,a.duration_minutes,cancel.cancelled_at,
+        tx.$queryRaw<{status:string;can_review:boolean;version:string;[key:string]:unknown}[]>`SELECT a.id,a.classroom_id AS class_id,c.name AS class_name,a.title,a.version,a.opens_at,a.closes_at,a.duration_minutes,cancel.cancelled_at,
           rev.revoked_at,t.id AS attempt_id,t.submitted_at,COALESCE(ext.deadline,t.deadline) AS attempt_deadline,ext.minutes AS extended_minutes,makeup.opens_at AS makeup_opens_at,makeup.closes_at AS makeup_closes_at,
           CASE WHEN t.submitted_at IS NOT NULL THEN 'submitted'
             WHEN cancel.cancelled_at IS NOT NULL THEN 'cancelled'
@@ -83,7 +83,10 @@ export class ClassroomQA {
       ]);
       const classSummaries=classes.map(c=>({...c,rosterRevision:rosterRevision(c.id,members.filter(m=>m.class_id===c.id).map(m=>m.user_id))}));
       const examSummaries=exams.map(e=>{let editRevision:string|null=null;try{editRevision=rowEditRevision(e);}catch{}return {id:e.id,title:e.title,editRevision};});
-      return {classes:classSummaries,members,exams:examSummaries,owned,assigned,joinRequests,myRequests,myMemberships};
+      // Only an eligible start/continue or permitted review needs the version.
+      // Never expose the grading hash to a revoked, closed or not-yet-open learner.
+      const assignedSummaries=assigned.map(({version,...row})=>['available','in_progress'].includes(row.status)||row.can_review?{...row,version}:row);
+      return {classes:classSummaries,members,exams:examSummaries,owned,assigned:assignedSummaries,joinRequests,myRequests,myMemberships};
     },{isolationLevel:Prisma.TransactionIsolationLevel.RepeatableRead});
   }
   async review(studentId:string,assignmentId:string){
