@@ -335,9 +335,8 @@ function ExamSession() {
     setScheduleBlocked(null);
     setAccessError(null);
     // 2. Fetch official exam from server database
-    fetch(`/api/exams/${encodeURIComponent(examId)}`, {cache:'no-store',headers:{'x-zenox-expected-user':expectedActor}})
-      .then(res => res.json())
-      .then(data => {
+    examRequestJson(`/api/exams/${encodeURIComponent(examId)}`, {cache:'no-store',headers:{'x-zenox-expected-user':expectedActor}})
+      .then(({data}) => {
         if (!active) return;
         if (data.success && data.exam) {
           if (isPreview && !data.isAuthor) {
@@ -564,19 +563,19 @@ function ExamSession() {
     if (locked) {
       setChecking(true);
       try {
-        const response = await fetch('/api/auth/exam-access', {
+        const {response,data:access} = await examRequestJson('/api/auth/exam-access', {
           method:'POST',headers:{'Content-Type':'application/json','x-zenox-expected-user':expectedActor},
           body:JSON.stringify({id:examId,pin:passwordInput})
         });
+        if(!mounted.current)return;
         if (!response.ok) {
-          const error=await response.json().catch(()=>null);
-          setAccessError(identityConflict(error)?identityChangedMessage:response.status === 429 ? 'Thử lại sau một phút.' : response.status === 403 ? 'PIN chưa đúng.' : 'Không xác thực được PIN.');
+          setAccessError(identityConflict(access)?identityChangedMessage:response.status === 429 ? 'Thử lại sau một phút.' : response.status === 403 ? 'PIN chưa đúng.' : 'Không xác thực được PIN.');
           return;
         }
-        const access = await response.json();
-        const data = await fetch('/api/exams/' + encodeURIComponent(examId), {
+        const {data} = await examRequestJson('/api/exams/' + encodeURIComponent(examId), {
           cache:'no-store',headers:{'x-exam-ticket':access.ticket,'x-zenox-expected-user':expectedActor}
-        }).then(r=>r.json());
+        });
+        if(!mounted.current)return;
         if(identityConflict(data)){setAccessError(identityChangedMessage);return;}
         serverClock.sync(data.serverNow);
         if(data.scheduleBlocked){setScheduleBlocked(data.scheduleBlocked);setAccessError('Đề thi không còn trong thời gian mở.');return;}
@@ -655,6 +654,7 @@ function ExamSession() {
       }
       finally { setChecking(false); }
     }
+    if(!mounted.current)return;
     const resumedDifferentVersion=Boolean(resume?.saved.examVersion&&resume.saved.examVersion!==version.current);
     if (resume) {
       const { saved } = resume;
@@ -669,8 +669,8 @@ function ExamSession() {
     if(!isPreview && !attemptToken.current && !resumedDifferentVersion){
       setChecking(true);
       try{
-        const response=await fetch('/api/exams/'+encodeURIComponent(examId)+'/attempt',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({attemptId:pendingAttempt.current,examVersion:version.current,ticket:ticket.current,expectedUserId:startingCandidate.userId})});
-        const data=await response.json();
+        const {response,data}=await examRequestJson('/api/exams/'+encodeURIComponent(examId)+'/attempt',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({attemptId:pendingAttempt.current,examVersion:version.current,ticket:ticket.current,expectedUserId:startingCandidate.userId})});
+        if(!mounted.current)return;
         if(!response.ok||!data.success||typeof data.attemptToken!=='string'||!Number.isFinite(data.deadline)||!Number.isFinite(data.serverNow)){
           setAccessError(data.error||'Máy chủ chưa xác nhận bắt đầu bài thi. Hãy thử lại.');
           if(data.code==='EXAM_NOT_STARTED'||data.code==='EXAM_ENDED')setScheduleBlocked(data.code);
@@ -688,8 +688,8 @@ function ExamSession() {
     // Apply shuffling
     const shuffled = shuffleExamQuestions(
       questionsToDisplay,
-      exam.settings?.shuffleQuestions ?? false,
-      exam.settings?.shuffleOptions ?? false
+      activeExam.settings?.shuffleQuestions ?? false,
+      activeExam.settings?.shuffleOptions ?? false
     );
     const ordered=resume?.ordered ?? shuffled;
     if(!mounted.current)return;
