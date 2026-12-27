@@ -1,4 +1,5 @@
 'use client';
+import {matchesSubmissionReceipt} from '../../../utils/submissionReceipt';
 import {guestIdentityError} from '../../../utils/guestIdentity';
 import {examRequestJson} from '../../../utils/examRequest';
 import {SessionRetryNotice} from '@/components/SessionRetryNotice';
@@ -772,6 +773,13 @@ function ExamSession() {
         setSubmitError(true);
         return;
       }
+      // A successful HTTP response alone does not identify this exact attempt.
+      // A foreign/malformed receipt must leave the signed pending draft intact.
+      if(submission.examId!==exam.id||(!isPreview&&(typeof data.alreadySubmitted!=='boolean'||!pendingAttempt.current||!await matchesSubmissionReceipt(exam.id,candidate.current?.userId??null,pendingAttempt.current,submission.id)))) {
+        if(mounted.current)setSubmitError(true);
+        return;
+      }
+      if(!mounted.current)return;
       finished.current = true;
       // An idempotent response confirms the first official grade, not that
       // this tab's possibly divergent answers were accepted. Preserve both.
@@ -847,13 +855,17 @@ function ExamSession() {
       const receipt=!pendingProof&&!hasStarted?readConfirmedReceipt(sessionStorage.getItem(confirmedReceiptKey((await lookupSavedIdentity()).index))):null;
       const proof=pendingProof||(receipt&&{attemptId:receipt.attemptId,examVersion:receipt.examVersion,attemptToken:receipt.attemptToken});
       if(!proof){setRecoverMessage('Không tìm thấy bản nháp đang chờ xác nhận hoặc mã xác nhận nộp bài trong thẻ này.');return;}
+      const proofActor=hasStarted?candidate.current?.userId??null:user?.id??null;
       const {response,data}=await examRequestJson('/api/submissions/recover',{method:'POST',headers:{'Content-Type':'application/json'},
-        body:JSON.stringify({examId,...proof,expectedUserId:hasStarted?candidate.current?.userId:user?.id??null})});
+        body:JSON.stringify({examId,...proof,expectedUserId:proofActor})});
       if(!mounted.current)return;
       if(!response.ok||!data.success||typeof data.submissionId!=='string'||!/^sub-[a-f0-9]{64}$/.test(data.submissionId)){
         setRecoverMessage(data.error||'Chưa xác nhận được bài đã nộp. Bản nháp vẫn được giữ.');return;
       }
-      if(receipt&&data.submissionId!==receipt.submissionId){setRecoverMessage('Mã bài nộp không khớp với xác nhận đã lưu. Dữ liệu vẫn được giữ.');return;}
+      if(!await matchesSubmissionReceipt(examId,proofActor,proof.attemptId,data.submissionId)||(receipt&&data.submissionId!==receipt.submissionId)){
+        if(mounted.current)setRecoverMessage('Mã bài nộp không khớp với lượt thi đã lưu. Dữ liệu vẫn được giữ.');return;
+      }
+      if(!mounted.current)return;
       // A stored official submission has been verified. Leave the draft intact
       // so a failed navigation cannot remove the only local recovery proof.
       finished.current=true;
