@@ -1,7 +1,7 @@
 'use client';
 import {oversizedAnswerIds,MAX_ANSWER_TEXT_CHARS,answerTextTooLong,answerCountTooHigh,MAX_ANSWER_COUNT,withAnswer} from '../../../utils/answerLimits';
-import {matchesPaperRead,matchesPaperClock} from '../../../utils/examPaperRead';
-import {deadlineForIssuedLease,matchesAttemptLease} from '../../../utils/attemptLease';
+import {matchesPaperRead,matchesPaperClock,deadlineAfterPaperRead} from '../../../utils/examPaperRead';
+import {deadlineForIssuedLease,matchesAttemptLease,readLeaseWindow} from '../../../utils/attemptLease';
 import {matchesSubmissionReceipt} from '../../../utils/submissionReceipt';
 import {guestIdentityError} from '../../../utils/guestIdentity';
 import {examRequestJson} from '../../../utils/examRequest';
@@ -159,6 +159,7 @@ function ExamSession() {
   const [protectedDraft, setProtectedDraft] = useState(false);
   const [scheduleBlocked,setScheduleBlocked]=useState<string|null>(null);
   const [deadlineConflict,setDeadlineConflict]=useState<string|null>(null);
+  const [deadlineTightened,setDeadlineTightened]=useState(false);
   const serverTime=()=>serverClock.now();
   const [versionConflict, setVersionConflict] = useState(false);
   const [passwordInput, setPasswordInput] = useState('');
@@ -340,6 +341,7 @@ function ExamSession() {
     version.current = '';
     attemptToken.current=undefined;
     setScheduleBlocked(null);
+    setDeadlineTightened(false);
     setAccessError(null);
     // 2. Fetch official exam from server database
     examRequestJson(`/api/exams/${encodeURIComponent(examId)}`, {cache:'no-store',headers:{'x-zenox-expected-user':expectedActor}})
@@ -462,13 +464,23 @@ function ExamSession() {
         cache: 'no-store', signal: controller.signal,
         headers: {'x-zenox-expected-user':candidate.current?.userId??'',...(ticket.current?{'x-exam-ticket':ticket.current}:{})},
       }).then(async response=>({ok:response.ok,data:await response.json()})).then(({ok,data}) => {
-        if (!active || controller.signal.aborted)return;
+        if (!active || controller.signal.aborted||finished.current||submitInFlight.current)return;
         if(identityConflict(data))setSessionWarning(true);
         else if(ok&&matchesPaperClock(data,examId)){
           setSessionWarning(false);
-          if(!isPreview&&serverClock.sync(data.serverNow))tick();
+          if(!isPreview&&serverClock.sync(data.serverNow)){
+            const cutoff=deadlineAfterPaperRead(data,examId,version.current,deadline.current,readLeaseWindow(attemptToken.current)?.start);
+            if(cutoff<deadline.current){
+              deadline.current=cutoff;
+              // Durably keep the earlier bound before any expiry collection.
+              // Read-only refresh never replaces the original attempt or sheet.
+              persistDraft(displayQuestions,draftPending.current);
+              setDeadlineTightened(true);
+            }
+            tick();
+          }
         }
-        // Keep the original candidate, questions, answers and deadline pinned.
+        // Keep the original candidate, questions, answers and signed grant pinned.
         // Transient failures do not erase a confirmed identity warning.
 
       }).catch(() => { /* Offline or unavailable: retain the monotonic estimate. */ });
@@ -1265,6 +1277,7 @@ function ExamSession() {
         <p className="min-w-0">Bài làm có {Object.keys(answers).length.toLocaleString('vi-VN')} câu đã ghi đáp án, vượt giới hạn {MAX_ANSWER_COUNT.toLocaleString('vi-VN')}. Hãy tải bản nháp và liên hệ giáo viên, hoặc chủ động bỏ chọn câu để có thể nộp. Không có đáp án nào bị tự động xóa.</p>
         {!isPreview&&<button type="button" onClick={downloadDraft} className="rounded-lg border border-amber-300 bg-white px-3 py-2 text-xs font-semibold">Tải bản nháp hiện tại</button>}
       </div>}
+      {deadlineTightened&&!submitError&&!answerSheetFrozen&&<div role="status" className="mx-auto max-w-7xl border-b border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-950">Giáo viên đã cập nhật hạn nộp sớm hơn. Thời gian còn lại đã được điều chỉnh; bài làm vẫn được giữ.</div>}
       {sessionWarning&&!submitError&&<div role="status" className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-2 border-b border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-950">
         <p className="min-w-0">Phiên đăng nhập đã thay đổi. Bài làm và giờ thi vẫn được giữ nguyên. {isProctoringEnabled?'Hãy báo giáo viên; chuyển thẻ có thể bị tính vi phạm.':'Hãy đăng nhập lại đúng tài khoản trong thẻ khác trước khi nộp bài.'}</p>
         <button type="button" onClick={downloadDraft} className="rounded-lg border border-amber-300 px-3 py-2 text-xs font-semibold">Tải bản nháp hiện tại</button>

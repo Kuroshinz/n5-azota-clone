@@ -1,4 +1,5 @@
 import type {Exam} from '../types/exam';
+import {examScheduleError} from './examSettings';
 
 type PaperResponse={success:true;exam:Exam;serverNow:number;examVersion?:string;locked?:boolean;scheduleBlocked?:'EXAM_NOT_STARTED'|'EXAM_ENDED';isAuthor?:boolean};
 const record=(value:unknown):value is Record<string,unknown>=>!!value&&typeof value==='object'&&!Array.isArray(value);
@@ -32,4 +33,18 @@ export function matchesPaperRead(value:unknown,examId:string):value is PaperResp
   if(paper.scheduleBlocked!==undefined&&paper.scheduleBlocked!=='EXAM_NOT_STARTED'&&paper.scheduleBlocked!=='EXAM_ENDED'&&paper.scheduleBlocked!==null)return false;
   if(paper.locked||paper.scheduleBlocked)return paper.exam.questions.length===0;
   return typeof paper.examVersion==='string'&&/^[a-f0-9]{64}$/.test(paper.examVersion)&&validAttemptQuestionIds(paper.exam.questions);
+}
+
+/** The current absolute closure is enforced again at submission. A verified
+ * same-paper schedule can tighten an active signed cutoff, never extend it.
+ * Closed/locked learner metadata omits the grading version by design. */
+export function deadlineAfterPaperRead(value:unknown,examId:string,version:string,deadline:number,leaseStart?:number) {
+  if(!matchesPaperRead(value,examId)||value.scheduleBlocked==='EXAM_NOT_STARTED'||(value.examVersion!==undefined&&value.examVersion!==version)||examScheduleError(value.exam.settings))return deadline;
+  const {startTime,endTime}=value.exam.settings??{};
+  if(!endTime)return deadline;
+  const end=Date.parse(endTime);
+  // A retroactively moved opening/closing boundary may invalidate the lease
+  // altogether. Do not auto-collect on a grant the server cannot accept.
+  if(leaseStart!==undefined&&(end<leaseStart||(startTime&&Date.parse(startTime)>leaseStart)))return deadline;
+  return Math.min(deadline,end);
 }
