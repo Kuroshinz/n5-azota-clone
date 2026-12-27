@@ -48,3 +48,10 @@ export function deadlineAfterPaperRead(value:unknown,examId:string,version:strin
   if(leaseStart!==undefined&&(end<leaseStart||(startTime&&Date.parse(startTime)>leaseStart)))return deadline;
   return Math.min(deadline,end);
 }
+
+/** Only a full verified version read may set or clear a warning. Closed,
+ * locked, malformed and unavailable reads cannot establish grading identity. */
+export function observedPaperVersion(value:unknown,examId:string,activeVersion:string):'same'|'changed'|null {
+  if(!matchesPaperRead(value,examId)||value.locked||value.scheduleBlocked||typeof value.examVersion!=='string'||! /^[a-f0-9]{64}$/.test(activeVersion))return null;
+  return value.examVersion===activeVersion?'same':'changed';
+}

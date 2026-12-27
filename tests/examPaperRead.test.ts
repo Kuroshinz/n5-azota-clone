@@ -50,3 +50,14 @@ it('only shortens an active cutoff from the requested, valid schedule; never app
     expect(reconcile(value)).toBe(deadline);
   }
 });
+
+it('only changes the active version warning after a complete same-paper version observation',async()=>{
+  const {observedPaperVersion}=await import('../src/utils/examPaperRead');
+  expect(observedPaperVersion(data,'paper',data.examVersion)).toBe('same');
+  expect(observedPaperVersion({...data,examVersion:'b'.repeat(64)},'paper',data.examVersion)).toBe('changed');
+  for(const sample of [{...data,examVersion:undefined},{...data,examVersion:'bad'},{...data,exam:{...exam,id:'other'}},
+    {...data,exam:{...exam,questions:[]},examVersion:undefined,locked:true},{...data,exam:{...exam,questions:[]},scheduleBlocked:'EXAM_ENDED'},
+    {...data,exam:{...exam,questions:[{id:1},{id:1}]}},{...data,success:false}]){
+    expect(observedPaperVersion(sample,'paper',data.examVersion)).toBeNull();
+  }
+});
