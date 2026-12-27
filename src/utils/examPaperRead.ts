@@ -1,0 +1,35 @@
+import type {Exam} from '../types/exam';
+
+type PaperResponse={success:true;exam:Exam;serverNow:number;examVersion?:string;locked?:boolean;scheduleBlocked?:'EXAM_NOT_STARTED'|'EXAM_ENDED';isAuthor?:boolean};
+const record=(value:unknown):value is Record<string,unknown>=>!!value&&typeof value==='object'&&!Array.isArray(value);
+
+/** All stored answers are keyed by positive, safe, unique question IDs. The
+ * same boundary applies before opening a new lease; do not repair old IDs or
+ * regrade historical submissions. Large historic papers retain their IDs. */
+export function validAttemptQuestionIds(questions:unknown):boolean {
+  if(!Array.isArray(questions)||!questions.length)return false;
+  const seen=new Set<number>();
+  for(const question of questions){
+    if(!record(question)||typeof question.id!=='number'||!Number.isSafeInteger(question.id)||question.id<=0||seen.has(question.id))return false;
+    seen.add(question.id);
+  }
+  return true;
+}
+
+/** A clock refresh may be locked/closed or contain a newer version. It can
+ * advance time only for the same requested paper, not replace the active sheet. */
+export function matchesPaperClock(value:unknown,examId:string):value is Pick<PaperResponse,'success'|'exam'|'serverNow'> {
+  return record(value)&&value.success===true&&record(value.exam)&&value.exam.id===examId&&
+    typeof value.serverNow==='number'&&Number.isSafeInteger(value.serverNow)&&value.serverNow>0;
+}
+
+export function matchesPaperRead(value:unknown,examId:string):value is PaperResponse {
+  if(!matchesPaperClock(value,examId))return false;
+  const paper=value as PaperResponse;
+  if(typeof paper.exam.title!=='string'||!Number.isInteger(paper.exam.durationMinutes)||
+    paper.exam.durationMinutes<1||paper.exam.durationMinutes>300||!Array.isArray(paper.exam.questions))return false;
+  if(paper.locked!==undefined&&typeof paper.locked!=='boolean')return false;
+  if(paper.scheduleBlocked!==undefined&&paper.scheduleBlocked!=='EXAM_NOT_STARTED'&&paper.scheduleBlocked!=='EXAM_ENDED'&&paper.scheduleBlocked!==null)return false;
+  if(paper.locked||paper.scheduleBlocked)return paper.exam.questions.length===0;
+  return typeof paper.examVersion==='string'&&/^[a-f0-9]{64}$/.test(paper.examVersion)&&validAttemptQuestionIds(paper.exam.questions);
+}

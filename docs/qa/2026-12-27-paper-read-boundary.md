@@ -1,0 +1,5 @@
+# P0 — reject mismatched paper and clock reads before the learner starts
+- Require requested exam ID, valid server timestamp and grading version for an editable paper. Accept locked/closed metadata without questions or grading version. Do not set ready state for a foreign or malformed response, including after PIN admission.
+- The active clock refresh may see newer content/closed metadata, but may only advance time for the same requested paper. Keep the pinned lease, draft, questions and identity.
+- Positive safe unique question IDs are shared between new client entry and the server lease endpoint. Duplicate/invalid historical question IDs cannot map unambiguously to answers; no auto-renumbering, historic grading or production DB modification. Existing draft recovery and export remain separate. Historical papers with over 5,000 distinct valid IDs are still supported by the prior answer-limit behavior.
+- QA: foreign read and time response, duplicate historic bytes via disposable Postgres, actual API rejects new lease, correct retry and exact grade on desktop/mobile. Full gate required.

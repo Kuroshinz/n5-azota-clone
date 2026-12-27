@@ -1,5 +1,6 @@
 'use client';
 import {oversizedAnswerIds,MAX_ANSWER_TEXT_CHARS,answerTextTooLong,answerCountTooHigh,MAX_ANSWER_COUNT,withAnswer} from '../../../utils/answerLimits';
+import {matchesPaperRead,matchesPaperClock} from '../../../utils/examPaperRead';
 import {matchesAttemptLease} from '../../../utils/attemptLease';
 import {matchesSubmissionReceipt} from '../../../utils/submissionReceipt';
 import {guestIdentityError} from '../../../utils/guestIdentity';
@@ -342,9 +343,13 @@ function ExamSession() {
     setAccessError(null);
     // 2. Fetch official exam from server database
     examRequestJson(`/api/exams/${encodeURIComponent(examId)}`, {cache:'no-store',headers:{'x-zenox-expected-user':expectedActor}})
-      .then(({data}) => {
+      .then(({response,data}) => {
         if (!active) return;
-        if (data.success && data.exam) {
+        if (response.ok && data?.success && !matchesPaperRead(data,examId)){
+          setAccessError('Nội dung đề nhận được không hợp lệ hoặc không khớp mã đề. Chưa mở bài; hãy tải lại hoặc liên hệ giáo viên.');
+          return;
+        }
+        if (response.ok && matchesPaperRead(data,examId)) {
           if (isPreview && !data.isAuthor) {
             setAccessError('Chỉ người tạo đề hoặc quản trị viên được làm thử.');
             return;
@@ -377,7 +382,7 @@ function ExamSession() {
           // The official paper is already held in this tab's state. Never copy
           // teacher answer keys or private papers into shared persistent storage.
         } else {
-          setAccessError(identityConflict(data)?identityChangedMessage:data.error || 'Không tải được đề thi.');
+          setAccessError(identityConflict(data)?identityChangedMessage:data?.error || 'Không tải được đề thi.');
         }
       })
       .catch(err => {
@@ -459,7 +464,7 @@ function ExamSession() {
       }).then(async response=>({ok:response.ok,data:await response.json()})).then(({ok,data}) => {
         if (!active || controller.signal.aborted)return;
         if(identityConflict(data))setSessionWarning(true);
-        else if(ok&&data?.success){
+        else if(ok&&matchesPaperClock(data,examId)){
           setSessionWarning(false);
           if(!isPreview&&serverClock.sync(data.serverNow))tick();
         }
@@ -580,11 +585,12 @@ function ExamSession() {
           setAccessError(identityConflict(access)?identityChangedMessage:response.status === 429 ? 'Thử lại sau một phút.' : response.status === 403 ? 'PIN chưa đúng.' : 'Không xác thực được PIN.');
           return;
         }
-        const {data} = await examRequestJson('/api/exams/' + encodeURIComponent(examId), {
+        const {response:paperResponse,data} = await examRequestJson('/api/exams/' + encodeURIComponent(examId), {
           cache:'no-store',headers:{'x-exam-ticket':access.ticket,'x-zenox-expected-user':expectedActor}
         });
         if(!mounted.current)return;
         if(identityConflict(data)){setAccessError(identityChangedMessage);return;}
+        if(!paperResponse.ok||!matchesPaperRead(data,examId)){setAccessError('Nội dung đề nhận được không hợp lệ hoặc không khớp mã đề. Chưa mở bài; hãy tải lại hoặc liên hệ giáo viên.');return;}
         serverClock.sync(data.serverNow);
         if(data.scheduleBlocked){setScheduleBlocked(data.scheduleBlocked);setAccessError('Đề thi không còn trong thời gian mở.');return;}
         if (!data.success || data.locked || !data.exam?.questions?.length) throw new Error();
