@@ -1,7 +1,7 @@
 name: Zenox disposable localhost QA
 on:
   push:
-    branches: [qa/classroom-ack-timeout-20261227]
+    branches: [qa/classroom-monotonic-clock-20261227]
 permissions:
   contents: read
 jobs:

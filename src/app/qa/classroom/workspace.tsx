@@ -2,6 +2,7 @@
 import {CLASSROOM_MAX_ANSWER_TEXT,classroomAnswerTooLong,classroomSheetTooLarge} from '../../../../qa/classroom/answerLimits';
 import {withAnswer} from '@/utils/answerLimits';
 import {examRequestJson} from '@/utils/examRequest';
+import {createExamClock} from '@/utils/examClock';
 import {matchesClassroomStart,matchesClassroomSubmission,matchesClassroomReview,matchesClassroomGradebook} from '../../../../qa/classroom/attemptReceipt';
 import {assignmentIntentKey,readAssignmentIntent,definiteAssignmentRefusal,validAssignmentRevision,matchesAssignmentReceipt,type AssignmentIntent} from '../../../../qa/classroom/assignmentIntent';
 import {classroomGradeCsv,gradeStatusLabel,type GradeStatus} from '../../../../qa/classroom/gradeExport';
@@ -22,7 +23,7 @@ type Assignment={id:string;class_id:string;class_name:string;title:string;versio
 type JoinRequest={id:string;class_id:string;full_name:string;created_at:string};
 type MyRequest={id:string;class_name:string;status:'pending'|'approved'|'rejected'|'withdrawn';created_at:string;decided_at:string|null};
 type MyMembership={class_id:string;class_name:string;approval_id:string|null};
-type Workspace={myMemberships:MyMembership[];joinRequests:JoinRequest[];myRequests:MyRequest[];actorId:string;classes:ClassRow[];members:Member[];exams:ExamRow[];owned:Assignment[];assigned:Assignment[]};
+type Workspace={serverNow:number;myMemberships:MyMembership[];joinRequests:JoinRequest[];myRequests:MyRequest[];actorId:string;classes:ClassRow[];members:Member[];exams:ExamRow[];owned:Assignment[];assigned:Assignment[]};
 type Question={id:number;type?:string;content:string;score:number;options:{key:string;content:string}[];subItems?:{key:'a'|'b'|'c'|'d';content:string}[]};
 type Attempt={id:string;deadline:string;serverNow:number;version:string;submitted:boolean;questions:Question[]};
 type GradeRow={status:GradeStatus;user_id:string;attempt_id:string|null;extended_minutes:number|null;can_extend:boolean;can_makeup:boolean;can_revoke:boolean;revoked_at:string|null;makeup_closes_at:string|null;full_name:string;started_at:string|null;deadline:string|null;submitted_at:string|null;score:number|null;total_score:number|null};
@@ -59,7 +60,8 @@ export default function ClassroomWorkspace(){
   const refreshGeneration=useRef(0),confirmedActor=useRef<string|null>(null);
   const [extensionMinutes,setExtensionMinutes]=useState(15);
   const [makeupMinutes,setMakeupMinutes]=useState(30);
-  const receivedAt=useRef(0);
+  const [serverClock]=useState(createExamClock);
+  const secondsRemaining=(sheet:Attempt)=>Math.max(0,Math.ceil((Date.parse(sheet.deadline)-serverClock.now())/1000));
   const activeAssignment=data?.assigned.find(a=>a.attempt_id===attempt?.id);
   const activeStatus=activeAssignment?.status;
   const activeCancelled=activeStatus==='cancelled';
@@ -80,8 +82,9 @@ export default function ClassroomWorkspace(){
     refreshPending.current=true;setRefreshing(true);
     try{
       const {response:r,data:body}=await examRequestJson(api,{cache:'no-store'});
-      if(!r.ok||!body.success||typeof body.actorId!=='string'||!body.actorId||!['classes','members','exams','owned','assigned','joinRequests','myRequests','myMemberships'].every(key=>Array.isArray(body[key])))throw new Error(body.error||'Không tải được lớp.');
+      if(!r.ok||!body.success||typeof body.actorId!=='string'||!body.actorId||!Number.isSafeInteger(body.serverNow)||body.serverNow<=0||!['classes','members','exams','owned','assigned','joinRequests','myRequests','myMemberships'].every(key=>Array.isArray(body[key])))throw new Error(body.error||'Không tải được lớp.');
       if(generation!==refreshGeneration.current)return;
+      serverClock.sync(body.serverNow);
       const sameActor=confirmedActor.current===body.actorId;
       if(lastActor.current!==null&&lastActor.current!==body.actorId){setName('');setJoinCode('');}
       lastActor.current=body.actorId;
@@ -118,9 +121,22 @@ export default function ClassroomWorkspace(){
   },[]);
   useEffect(()=>{
     if(!attempt)return;
-    const tick=()=>setRemaining(Math.max(0,Math.ceil((Date.parse(attempt.deadline)-attempt.serverNow-(performance.now()-receivedAt.current))/1000)));
-    tick();const timer=setInterval(tick,1000);return()=>clearInterval(timer);
-  },[attempt]);
+    const tick=()=>setRemaining(secondsRemaining(attempt));
+    tick();const timer=setInterval(tick,1000);
+    // Re-anchor on return from sleep/offline using the roster-scoped server
+    // snapshot. It never replaces the pinned attempt or grants an extension.
+    let active=true;
+    const sync=()=>{
+      tick();
+      if(document.visibilityState!=='visible'||!navigator.onLine||busyRef.current||refreshPending.current)return;
+      setGradebook(null);
+      void refresh().then(()=>{if(active)tick();}).catch(e=>{if(active)setError(e.message);});
+    };
+    document.addEventListener('visibilitychange',sync);
+    window.addEventListener('focus',sync);
+    window.addEventListener('online',sync);
+    return()=>{active=false;clearInterval(timer);document.removeEventListener('visibilitychange',sync);window.removeEventListener('focus',sync);window.removeEventListener('online',sync);};
+  },[attempt,serverClock]);
 
   useEffect(()=>{
     const changedElsewhere=(event:StorageEvent)=>{
@@ -242,7 +258,7 @@ export default function ClassroomWorkspace(){
     }
   }
   function changed(qid:number,value:StudentAnswerValue|undefined){
-    if(!attempt||!data||busyRef.current||refreshPending.current||draft.current?.blocked||draft.current?.pending||identityChanged||remaining===0||activeCancelled||activeExpired||activeRevoked)return;
+    if(!attempt||!data||busyRef.current||refreshPending.current||draft.current?.blocked||draft.current?.pending||identityChanged||secondsRemaining(attempt)===0||activeCancelled||activeExpired||activeRevoked)return;
     const next=withAnswer(latestAnswers.current,qid,value);replaceAnswers(next);
     writeDraft(next);
   }
@@ -260,7 +276,7 @@ export default function ClassroomWorkspace(){
     void action({action:'start',assignmentId},body=>{
       if(!matchesClassroomStart(body.attempt,expected))throw new Error('Mã xác nhận mở bài không khớp với bài giao. Bản nháp vẫn được giữ.');
       setReview(null);setResult(null);setDuplicateReceipt(null);
-      const current:Attempt=body.attempt;receivedAt.current=performance.now();setAttempt(current);
+      const current:Attempt=body.attempt;serverClock.sync(current.serverNow);setAttempt(current);
       if(attempt?.id===current.id)return; // retain unsaved in-memory answers or blocked draft
       setDraftFailed(false);setProtectedDraft(false);setPendingSubmission(false);
       const actor=data!.actorId,key=draftKey(actor,current.id);
@@ -282,7 +298,7 @@ export default function ClassroomWorkspace(){
     // A previously sent sheet may already have an official grade. Even after
     // expiry/cancellation, retry ONLY that frozen pending sheet. The server
     // returns an existing receipt before checking eligibility for a new grade.
-    if(!current.pending&&(remaining===0||attempt.submitted||activeCancelled||activeExpired||activeRevoked))return;
+    if(!current.pending&&(secondsRemaining(attempt)===0||attempt.submitted||activeCancelled||activeExpired||activeRevoked))return;
     // Persist the pending state before requesting a grade. An unconfirmed
     // response may already have committed; retry the same immutable answers.
     const sheet=latestAnswers.current;

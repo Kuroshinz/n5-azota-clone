@@ -37,7 +37,7 @@ export class ClassroomQA {
   async workspace(actorId:string){
     return this.db.$transaction(async tx=>{
       await this.current(tx,actorId);
-      const [classes,members,exams,owned,assigned,joinRequests,myRequests,myMemberships]=await Promise.all([
+      const [classes,members,exams,owned,assigned,joinRequests,myRequests,myMemberships,clock]=await Promise.all([
         tx.$queryRaw<{id:string;name:string;join_code:string|null}[]>`SELECT id,name,join_code FROM qa_classrooms WHERE owner_id=${actorId} ORDER BY created_at DESC`,
         tx.$queryRaw<{class_id:string;user_id:string;full_name:string;phone:string|null;approval_id:string|null}[]>`SELECT m.classroom_id AS class_id,u.id AS user_id,u."fullName" AS full_name,u.phone,
           (SELECT j.id FROM qa_class_join_requests j WHERE j.classroom_id=m.classroom_id AND j.user_id=m.user_id AND j.status='approved' ORDER BY j.decided_at DESC,j.id DESC LIMIT 1) AS approval_id
@@ -80,13 +80,14 @@ export class ClassroomQA {
           (SELECT j.id FROM qa_class_join_requests j WHERE j.classroom_id=m.classroom_id AND j.user_id=m.user_id AND j.status='approved' ORDER BY j.decided_at DESC,j.id DESC LIMIT 1) AS approval_id
           FROM qa_class_members m JOIN qa_classrooms c ON c.id=m.classroom_id
           WHERE m.user_id=${actorId} AND m.active=true ORDER BY c.name,c.id`,
+        tx.$queryRaw<{now:Date}[]>`SELECT now() AS now`,
       ]);
       const classSummaries=classes.map(c=>({...c,rosterRevision:rosterRevision(c.id,members.filter(m=>m.class_id===c.id).map(m=>m.user_id))}));
       const examSummaries=exams.map(e=>{let editRevision:string|null=null;try{editRevision=rowEditRevision(e);}catch{}return {id:e.id,title:e.title,editRevision};});
       // Only an eligible start/continue or permitted review needs the version.
       // Never expose the grading hash to a revoked, closed or not-yet-open learner.
       const assignedSummaries=assigned.map(({version,...row})=>['available','in_progress'].includes(row.status)||row.can_review?{...row,version}:row);
-      return {classes:classSummaries,members,exams:examSummaries,owned,assigned:assignedSummaries,joinRequests,myRequests,myMemberships};
+      return {classes:classSummaries,members,exams:examSummaries,owned,assigned:assignedSummaries,joinRequests,myRequests,myMemberships,serverNow:clock[0].now.getTime()};
     },{isolationLevel:Prisma.TransactionIsolationLevel.RepeatableRead});
   }
   async review(studentId:string,assignmentId:string){

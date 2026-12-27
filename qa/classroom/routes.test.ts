@@ -514,7 +514,7 @@ describe.skipIf(!enabled)('Classroom API permissions (disposable localhost only)
       const {id}=await (await post(teacher.token,{action:'assign',classId,examId:exam.id,opensAt:new Date(Date.now()+open).toISOString(),closesAt:new Date(Date.now()+close).toISOString()})).json();return id;
     }
     const future=await assign(60000,120000),closed=await assign(-120000,-60000),active=await assign(-60000,600000);
-    const getRows=async()=>((await (await get(student.token)).json()).assigned as any[]);
+    const getRows=async()=>{const workspace=await (await get(student.token)).json();expect(Number.isSafeInteger(workspace.serverNow)).toBe(true);expect(Math.abs(workspace.serverNow-Date.now())).toBeLessThan(30000);return workspace.assigned as any[];};
     let rows=await getRows();
     expect(rows.find(r=>r.id===future).status).toBe('not_open');
     expect(rows.find(r=>r.id===closed).status).toBe('closed');
