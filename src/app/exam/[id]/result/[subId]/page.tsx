@@ -226,21 +226,21 @@ export default function ExamResultPage() {
       {/* Top Header */}
       <header className="sticky top-0 z-20 border-b border-gray-200 bg-white/95 px-4 sm:px-6 py-3.5 backdrop-blur shadow-sm">
         <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-3">
+          <div className="flex min-w-0 max-w-full items-center gap-3">
             <Link
               href="/"
-              className="flex items-center gap-1.5 rounded-xl border border-gray-200 bg-gray-50 px-3 py-1.5 text-xs font-bold text-gray-700 hover:bg-gray-100 transition shadow-sm"
+              className="flex shrink-0 items-center gap-1.5 rounded-xl border border-gray-200 bg-gray-50 px-3 py-1.5 text-xs font-bold text-gray-700 hover:bg-gray-100 transition shadow-sm"
             >
               <Home className="h-3.5 w-3.5" />
               <span className="hidden sm:inline">Trang chủ</span>
             </Link>
-            <div>
-              <h1 className="text-sm sm:text-base font-bold text-gray-900 line-clamp-1">
+            <div className="min-w-0">
+              <h1 className="text-sm sm:text-base font-bold text-gray-900 line-clamp-1 break-words">
                 Kết quả thi: {exam.title}
               </h1>
-              <div className="flex items-center gap-2 text-xs text-gray-500">
-                <span>Thí sinh: <strong className="text-gray-800">{submission.studentName}</strong> · <span className="font-mono text-indigo-700">{submissionCode(submission.id)}</span></span>
-                {submission.studentPhone && <span>• SĐT: {submission.studentPhone}</span>}
+              <div className="flex flex-wrap items-center gap-2 text-xs text-gray-500">
+                <span className="min-w-0 break-all">Thí sinh: <strong className="text-gray-800">{submission.studentName}</strong> · <span className="font-mono text-indigo-700">{submissionCode(submission.id)}</span></span>
+                {submission.studentPhone && <span className="min-w-0 break-all">• SĐT: {submission.studentPhone}</span>}
               </div>
             </div>
           </div>
@@ -873,7 +873,7 @@ export default function ExamResultPage() {
 
             <div className="my-6 border-y border-amber-200/60 py-5 bg-gradient-to-r from-amber-50/20 via-amber-50/70 to-amber-50/20 rounded-2xl">
               <p className="text-xs font-semibold text-slate-600">Trân trọng vinh danh thí sinh:</p>
-              <h3 className="text-2xl font-black text-indigo-950 mt-1 tracking-tight">
+              <h3 className="text-2xl font-black text-indigo-950 mt-1 tracking-tight break-words">
                 {submission.studentName || 'Thí sinh Zenox Exam'}
               </h3>
               <p className="text-xs text-slate-600 mt-2">

@@ -14,3 +14,5 @@ localhost checks actual commit with a withheld response, stalled recovery,
 then verified official receipt; and a resolved late acknowledgement after
 voluntary route exit without surprise navigation. No production access,
 schema, config or secret changes.
+
+Prior runs 52032850787 and 52033049125 failed the route-exit fixture: guest home correctly redirects to login (different localhost origin). Use a synthetic authenticated learner for the route-exit scenario, preserving same-origin storage and client route transition; the withheld submit/recovery scenario remains guest.

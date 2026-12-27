@@ -36,7 +36,7 @@ export function answersFitQuestions(questions:Question[],answers:Record<number,S
 export class InvalidAnswersForExam extends Error {
   constructor(){super('Câu trả lời không khớp với đề thi. Bài chưa được nộp; hãy giữ bản nháp và tải lại để kiểm tra.');}
 }
-export const validGuestLabel=(value:unknown)=>value===undefined||value===null||(typeof value==='string'&&value.length<=512);
+export {validGuestLabel} from '../utils/guestIdentity';
 
 /** Do not infer a blank answer sheet from unreadable historic data. No writes or regrading. */
 export function readStoredAnswers(raw:string):{answers:Record<number,StudentAnswerValue>;answersUnavailable?:boolean}{
