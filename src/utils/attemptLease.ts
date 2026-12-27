@@ -19,3 +19,9 @@ export function matchesAttemptLease(value:unknown,expected:LeaseBinding):value i
   const window=readLeaseWindow(lease.attemptToken);
   return window!==null&&window.start===lease.serverNow&&window.end===lease.deadline;
 }
+
+/** The fresh grant already includes the current official duration and closing
+ * boundary. A previous local cutoff or shorter practice timer must not grow. */
+export function deadlineForIssuedLease(granted:number,previous?:number,practiceCutoff?:number) {
+  return Math.min(granted,previous??Infinity,practiceCutoff??Infinity);
+}

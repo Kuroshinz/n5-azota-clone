@@ -22,3 +22,12 @@ describe('attempt lease receipt integrity',()=>{
     }
   });
 });
+
+it('uses issued official deadline without stale lobby duration or schedule, retaining only earlier saved and practice cutoffs',async()=>{
+  const {deadlineForIssuedLease}=await import('../src/utils/attemptLease');
+  expect(deadlineForIssuedLease(deadline)).toBe(deadline);
+  expect(deadlineForIssuedLease(deadline,deadline-5000)).toBe(deadline-5000);
+  expect(deadlineForIssuedLease(deadline,deadline+5000)).toBe(deadline);
+  expect(deadlineForIssuedLease(deadline,undefined,deadline-10000)).toBe(deadline-10000);
+  expect(deadlineForIssuedLease(deadline,deadline-15000,deadline-10000)).toBe(deadline-15000);
+});
