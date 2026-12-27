@@ -1,6 +1,7 @@
 'use client';
 import {CLASSROOM_MAX_ANSWER_TEXT,classroomAnswerTooLong,classroomSheetTooLarge} from '../../../../qa/classroom/answerLimits';
 import {withAnswer} from '@/utils/answerLimits';
+import {classCreationKey,readClassCreationIntent,matchesClassCreationReceipt,type ClassCreationIntent} from '../../../../qa/classroom/classCreationIntent';
 import {isLifecycleAction,matchesLifecycleReceipt} from '../../../../qa/classroom/lifecycleReceipt';
 import {examRequestJson} from '@/utils/examRequest';
 import {createExamClock} from '@/utils/examClock';
@@ -41,6 +42,7 @@ export default function ClassroomWorkspace(){
   const [data,setData]=useState<Workspace|null>(null),[selected,setSelected]=useState('');
   const [name,setName]=useState(''),[joinCode,setJoinCode]=useState(''),[examId,setExamId]=useState('');
   const [opens,setOpens]=useState(''),[closes,setCloses]=useState('');
+  const [classPending,setClassPending]=useState<ClassCreationIntent|null>(null),[classStorageBlocked,setClassStorageBlocked]=useState(false);
   const [assignPending,setAssignPending]=useState<AssignmentIntent|null>(null),[assignStorageBlocked,setAssignStorageBlocked]=useState(false);
   const [actionBusy,setBusy]=useState(false),[refreshing,setRefreshing]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState('');
   const busy=actionBusy||refreshing;
@@ -99,9 +101,15 @@ export default function ClassroomWorkspace(){
         const saved=raw===null?null:readAssignmentIntent(raw,body.actorId);
         setAssignPending(saved);setAssignStorageBlocked(raw!==null&&!saved);
       }catch{setAssignPending(null);setAssignStorageBlocked(true);}
+      try{
+        const raw=sessionStorage.getItem(classCreationKey(body.actorId)),saved=raw===null?null:readClassCreationIntent(raw,body.actorId);
+        setClassPending(saved);setClassStorageBlocked(raw!==null&&!saved);
+        if(saved)setName(saved.name);
+      }catch{setClassPending(null);setClassStorageBlocked(true);}
       setData(body);setSelected(last=>body.classes.some((c:ClassRow)=>c.id===last)?last:body.classes[0]?.id||'');
       setExamId(last=>body.exams.some((e:ExamRow)=>e.id===last)?last:body.exams[0]?.id||'');
       setError('');
+      return body as Workspace;
     }catch(e){
       if(generation!==refreshGeneration.current)return;
       invalidateWorkspace();
@@ -196,6 +204,45 @@ export default function ClassroomWorkspace(){
       setError(e instanceof DOMException&&e.name==='TimeoutError'?('action' in payload&&isLifecycleAction(payload.action)?'Chưa xác nhận được thao tác. Hãy làm mới danh sách và mở lại sổ điểm trước khi thử lại.':'Chưa nhận được xác nhận từ máy chủ. Hãy giữ bản nháp và thử lại cùng yêu cầu.'):e instanceof Error?e.message:'Không kết nối được máy chủ.');
     }
     finally{busyRef.current=false;setBusy(false);}
+  }
+  function createClass(){
+    if(!data||busyRef.current||refreshPending.current||classStorageBlocked)return;
+    const actorId=data.actorId,key=classCreationKey(actorId);
+    let intent:ClassCreationIntent,raw:string;
+    try{
+      const saved=sessionStorage.getItem(key);
+      if(saved!==null){
+        const parsed=readClassCreationIntent(saved,actorId);
+        if(!parsed||!classPending||JSON.stringify(parsed)!==JSON.stringify(classPending)){setClassStorageBlocked(true);return;}
+        intent=parsed;raw=saved;
+      }else{
+        if(classPending){setClassStorageBlocked(true);return;}
+        raw=JSON.stringify({actorId,requestId:crypto.randomUUID(),name:name.trim()});
+        const parsed=readClassCreationIntent(raw,actorId);
+        if(!parsed){setError('Tên lớp không hợp lệ.');return;}
+        sessionStorage.setItem(key,raw);
+        if(sessionStorage.getItem(key)!==raw){setClassStorageBlocked(true);return;}
+        intent=parsed;setClassPending(intent);setName(intent.name);
+      }
+    }catch{setClassStorageBlocked(true);return;}
+    void action({action:'create_class',name:intent.name,requestId:intent.requestId},async body=>{
+      if(!await matchesClassCreationReceipt(body,intent))throw new Error('Mã xác nhận tạo lớp không khớp. Hãy kiểm tra lại cùng yêu cầu.');
+      // Verify the actual class in the current actor-bound workspace before
+      // clearing the intent. A lost read can be retried with the same ID.
+      const current=await refresh();
+      if(!current||current.actorId!==intent.actorId||!current.classes.some((c:ClassRow)=>c.id===body.id&&c.name===intent.name))
+        throw new Error('Chưa xác minh được lớp vừa tạo. Hãy kiểm tra lại cùng yêu cầu.');
+      try{
+        if(sessionStorage.getItem(key)!==raw)throw new Error();
+        sessionStorage.removeItem(key);setClassPending(null);
+      }catch{setClassStorageBlocked(true);throw new Error('Lớp đã được xác nhận nhưng chưa thể xóa yêu cầu chờ cục bộ.');}
+      setSelected(body.id);setName('');setNotice('Đã tạo lớp.');
+    });
+  }
+  function discardClassCreationIntent(){
+    if(!data||busyRef.current||refreshPending.current||!window.confirm('Bỏ yêu cầu tạo lớp đang chờ trên thẻ này? Nếu lớp đã được tạo, thao tác này không xóa lớp. Hãy kiểm tra danh sách trước khi tạo lại.'))return;
+    try{sessionStorage.removeItem(classCreationKey(data.actorId));setClassPending(null);setClassStorageBlocked(false);setName('');}
+    catch{setClassStorageBlocked(true);}
   }
   function assignPaper(){
     if(!data||busyRef.current||refreshPending.current||assignStorageBlocked)return;
@@ -505,10 +552,14 @@ export default function ClassroomWorkspace(){
         </section>
         <section className={panel}>
           <h2 className="font-bold text-lg">Lớp tôi quản lý</h2>
-          <form className="flex flex-col sm:flex-row gap-2" onSubmit={e=>{e.preventDefault();void action({action:'create_class',name},async body=>{await refresh();setSelected(body.id);setName('');setNotice('Đã tạo lớp.');});}}>
-            <input disabled={busy} className={field} aria-label="Tên lớp" placeholder="Tên lớp (ví dụ 11A1)" value={name} onChange={e=>setName(e.target.value)} required maxLength={120}/>
-            <button disabled={busy} className={button}>Tạo lớp</button>
+          <form className="flex flex-col sm:flex-row gap-2" onSubmit={e=>{e.preventDefault();createClass();}}>
+            <input disabled={busy||Boolean(classPending)||classStorageBlocked} className={field} aria-label="Tên lớp" placeholder="Tên lớp (ví dụ 11A1)" value={name} onChange={e=>setName(e.target.value)} required maxLength={120}/>
+            <button disabled={busy||classStorageBlocked} className={button}>{classPending?'Kiểm tra lại yêu cầu tạo lớp':'Tạo lớp'}</button>
           </form>
+          {(classPending||classStorageBlocked)&&<div role="status" className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900 space-y-2">
+            <p>{classStorageBlocked?'Không đọc được yêu cầu tạo lớp đã lưu. Chưa tạo lớp mới để tránh trùng dữ liệu.':'Yêu cầu tạo lớp đang chờ xác nhận. Thử lại cùng yêu cầu để không tạo lớp trùng.'}</p>
+            <button type="button" disabled={busy} className="rounded-lg border px-3 py-2" onClick={discardClassCreationIntent}>Bỏ yêu cầu tạo lớp chờ</button>
+          </div>}
           {data.classes.length>0&&<>
             <label className="block text-sm font-semibold">Lớp đang chọn<select disabled={busy} aria-label="Lớp đang chọn" className={field} value={selected} onChange={e=>setSelected(e.target.value)}>{data.classes.map(c=><option key={c.id} value={c.id}>{c.name}</option>)}</select></label>
             {data.classes.find(c=>c.id===selected)&&(()=>{

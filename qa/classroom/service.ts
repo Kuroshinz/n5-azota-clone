@@ -174,10 +174,18 @@ export class ClassroomQA {
       await tx.$executeRaw`UPDATE qa_class_join_requests SET status=${decision},decided_at=clock_timestamp(),decided_by=${actorId} WHERE id=${requestId}`;
     });
   }
-  async createClass(ownerId:string,name:string){
+  async createClass(ownerId:string,name:string,requestId?:string){
     return this.db.$transaction(async tx=>{
       await this.current(tx,ownerId);
-      const id=randomUUID(),joinCode=randomUUID();await tx.$executeRaw`INSERT INTO qa_classrooms (id,owner_id,name,join_code) VALUES (${id},${ownerId},${name},${joinCode})`;return id;
+      // Reuse the existing class primary key for owner-scoped idempotency.
+      // Never overwrite a previously confirmed classroom or rotate its code.
+      const id=requestId?'class-'+createHash('sha256').update(JSON.stringify(['qa-class-v1',ownerId,requestId.toLowerCase()])).digest('hex'):randomUUID(),joinCode=randomUUID();
+      const inserted=await tx.$executeRaw`INSERT INTO qa_classrooms (id,owner_id,name,join_code) VALUES (${id},${ownerId},${name},${joinCode}) ON CONFLICT (id) DO NOTHING`;
+      if(!inserted){
+        const [prior]=await tx.$queryRaw<{owner_id:string;name:string}[]>`SELECT owner_id,name FROM qa_classrooms WHERE id=${id}`;
+        if(!prior||prior.owner_id!==ownerId||prior.name!==name)throw new Error('CLASS_CREATION_REQUEST_CHANGED');
+      }
+      return id;
     });
   }
   async changeJoinCode(ownerId:string,classId:string,expectedCode:string|null,enable:boolean){

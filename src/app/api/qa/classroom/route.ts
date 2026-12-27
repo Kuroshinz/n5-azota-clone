@@ -28,6 +28,7 @@ const failure=(error:unknown)=>{
     EXAM_ACCESS_DENIED:[403,'Bạn không sở hữu đề này.'],
     ASSIGNMENT_ACCESS_DENIED:[403,'Bạn không được giao bài hoặc lượt thi này.'],
     CLASS_JOIN_DENIED:[403,'Bạn không có quyền xử lý yêu cầu này.'],
+    CLASS_CREATION_REQUEST_CHANGED:[409,'Yêu cầu tạo lớp đã được dùng với tên khác. Hãy kiểm tra danh sách lớp trước khi tạo mới.'],
     CLASS_JOIN_DECIDED:[409,'Yêu cầu đã được xử lý. Hãy tải lại danh sách.'],
     CLASS_MEMBERSHIP_CHANGED:[409,'Tư cách thành viên đã thay đổi. Hãy kiểm tra danh sách lớp trước khi thao tác lại.'],
     CLASS_JOIN_CODE_CHANGED:[409,'Mã tham gia đã đổi ở phiên khác. Hãy kiểm tra mã mới trước khi thực hiện lại.'],
@@ -82,9 +83,11 @@ export async function POST(req:NextRequest){
     const bad=()=>reply({success:false,error:'Thông tin thao tác không hợp lệ.'},400);
     if(body.expectedActorId!==undefined&&body.expectedActorId!==actorId)return reply({success:false,code:'ATTEMPT_IDENTITY_CHANGED',error:'Phiên đăng nhập đã thay đổi. Hãy tải lại và dùng đúng tài khoản.'},409);
     switch(body.action){
-      case 'create_class':
-        if(typeof body.name!=='string'||!body.name.trim()||body.name.trim().length>120)return bad();
-        return reply({success:true,id:await service.createClass(actorId,body.name.trim())});
+      case 'create_class':{
+        if(typeof body.name!=='string'||!body.name.trim()||body.name.trim().length>120||(body.requestId!==undefined&&!joinCode(body.requestId)))return bad();
+        const name=body.name.trim(),requestId=body.requestId?.toLowerCase(),classId=await service.createClass(actorId,name,requestId);
+        return reply({success:true,id:classId,...requestId?{receipt:{actorId,requestId,name}}:{}});
+      }
       case 'request_join':
         if(!joinCode(body.joinCode))return bad();
         return reply({success:true,requestId:await service.requestJoin(actorId,body.joinCode.toLowerCase())});
