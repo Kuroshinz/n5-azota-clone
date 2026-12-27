@@ -1,3 +1,5 @@
+import {studentExamSettings} from '@/server/studentPaper';
+import {validAttemptPolicy} from '@/utils/attemptLease';
 import {validAttemptQuestionIds} from '@/utils/examPaperRead';
 import {withExamRead} from '@/server/examReadSnapshot';
 import { validAttemptId } from '@/server/submissionPayload';
@@ -24,8 +26,11 @@ export async function POST(req:NextRequest,{params}:{params:{id:string}}) {
       if(body.examVersion!==examVersion(exam))return reply({success:false,code:'EXAM_VERSION_CHANGED',error:'Phiên bản đề đã thay đổi. Hãy tải lại trước khi làm bài.'},409);
       if(!validAttemptQuestionIds(exam.questions))return reply({success:false,code:'INVALID_EXAM_QUESTION_IDS',error:'Đề có mã câu hỏi không hợp lệ hoặc trùng lặp. Hãy liên hệ giáo viên.'},409);
       const binding={examId:exam.id,attemptId:body.attemptId,userId:viewer?.userId??null,examVersion:body.examVersion};
+      const settings=studentExamSettings(exam.settings);
+      const policy={durationMinutes:exam.durationMinutes,shuffleQuestions:settings.shuffleQuestions,shuffleOptions:settings.shuffleOptions,enableProctoring:settings.enableProctoring,maxViolations:settings.maxViolations};
+      if(!validAttemptPolicy(policy))return reply({success:false,error:'Cấu hình lượt thi không hợp lệ. Hãy liên hệ giáo viên.'},409);
       const lease=issueAttempt(binding,exam.settings,exam.durationMinutes);
-      return reply({success:true,...binding,...lease});
+      return reply({success:true,...binding,...lease,policy});
     });
   } catch(error) {
     const authFailure = authErrorResponse(error);

@@ -1,5 +1,15 @@
 type LeaseBinding={examId:string;attemptId:string;examVersion:string;userId:string|null};
-type AttemptLease=LeaseBinding&{success:true;attemptToken:string;serverNow:number;deadline:number};
+export type AttemptPolicy={durationMinutes:number;shuffleQuestions:boolean;shuffleOptions:boolean;enableProctoring:boolean;maxViolations:number};
+type AttemptLease=LeaseBinding&{success:true;attemptToken:string;serverNow:number;deadline:number;policy:AttemptPolicy};
+
+/** Only known, bounded controls from the same current server read as the grant. */
+export function validAttemptPolicy(value:unknown):value is AttemptPolicy {
+  if(!value||typeof value!=='object'||Array.isArray(value))return false;
+  const p=value as Partial<AttemptPolicy>;
+  return Number.isSafeInteger(p.durationMinutes)&&p.durationMinutes!>=1&&p.durationMinutes!<=300&&
+    typeof p.shuffleQuestions==='boolean'&&typeof p.shuffleOptions==='boolean'&&typeof p.enableProctoring==='boolean'&&
+    Number.isSafeInteger(p.maxViolations)&&p.maxViolations!>=0;
+}
 
 /** Read the timestamp envelope only; authenticity is verified by the server. */
 export function readLeaseWindow(token:unknown) {
@@ -15,7 +25,7 @@ export function matchesAttemptLease(value:unknown,expected:LeaseBinding):value i
   const lease=value as Partial<AttemptLease>;
   if(lease.success!==true||lease.examId!==expected.examId||lease.attemptId!==expected.attemptId||
     lease.examVersion!==expected.examVersion||lease.userId!==expected.userId||
-    !Number.isSafeInteger(lease.serverNow)||!Number.isSafeInteger(lease.deadline))return false;
+    !Number.isSafeInteger(lease.serverNow)||!Number.isSafeInteger(lease.deadline)||!validAttemptPolicy(lease.policy))return false;
   const window=readLeaseWindow(lease.attemptToken);
   return window!==null&&window.start===lease.serverNow&&window.end===lease.deadline;
 }

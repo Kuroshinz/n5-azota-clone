@@ -722,6 +722,19 @@ function ExamSession() {
           return;
         }
         serverClock.sync(data.serverNow);
+        // The server read that issued this grant also owns the current exam
+        // controls; stale lobby flags must not start the wrong surveillance or
+        // question order. Whitelist controls rather than copying the receipt.
+        const {durationMinutes,shuffleQuestions,shuffleOptions,enableProctoring,maxViolations}=data.policy;
+        const needsConsent=enableProctoring&&(!activeExam.settings?.enableProctoring||(activeExam.settings?.maxViolations??DEFAULT_EXAM_SETTINGS.maxViolations)!==maxViolations);
+        activeExam={...activeExam,durationMinutes,settings:{...DEFAULT_EXAM_SETTINGS,...activeExam.settings,shuffleQuestions,shuffleOptions,enableProctoring,maxViolations}};
+        setExam(activeExam);
+        if(needsConsent){
+          // Issuing a lease is stateless. Do not open or save it until the
+          // learner explicitly starts under the now displayed controls.
+          setAccessError('Giáo viên đã cập nhật chế độ giám sát. Hãy kiểm tra và bấm bắt đầu lại. Bản nháp vẫn được giữ.');
+          return;
+        }
         attemptToken.current=data.attemptToken;
         issuedLease=true;
         deadline.current=deadlineForIssuedLease(data.deadline,resume?.saved.deadline,isRetryParam?serverTime()+duration*1000:undefined);
@@ -769,7 +782,7 @@ function ExamSession() {
     persistDraft(ordered,draftPending.current);
     setHasStarted(true);
 
-    if (isProctoringEnabled) {
+    if (activeExam.settings?.enableProctoring) {
       await requestFullscreen();
     }
   };

@@ -3,7 +3,8 @@ import {matchesAttemptLease} from '../src/utils/attemptLease';
 
 const binding={examId:'exam',attemptId:'ec9b98f1-b354-456f-b9c4-ced637caef00',examVersion:'a'.repeat(64),userId:null};
 const now=1760000000000,deadline=now+60000;
-const lease={success:true,...binding,serverNow:now,deadline,attemptToken:now+'.'+deadline+'.'+'b'.repeat(64)};
+const policy={durationMinutes:1,shuffleQuestions:false,shuffleOptions:true,enableProctoring:true,maxViolations:3};
+const lease={success:true,...binding,serverNow:now,deadline,attemptToken:now+'.'+deadline+'.'+'b'.repeat(64),policy};
 describe('attempt lease receipt integrity',()=>{
   it('accepts the exact issued guest/account envelope, including a boundary-zero window',()=>{
     expect(matchesAttemptLease(lease,binding)).toBe(true);
@@ -30,4 +31,11 @@ it('uses issued official deadline without stale lobby duration or schedule, reta
   expect(deadlineForIssuedLease(deadline,deadline+5000)).toBe(deadline);
   expect(deadlineForIssuedLease(deadline,undefined,deadline-10000)).toBe(deadline-10000);
   expect(deadlineForIssuedLease(deadline,deadline-15000,deadline-10000)).toBe(deadline-15000);
+});
+
+it('requires the current attempt policy on the bound lease, rejecting missing and malformed controls',()=>{
+  for(const policyChange of [undefined,null,{}, {...policy,durationMinutes:0},{...policy,durationMinutes:301},{...policy,shuffleQuestions:'false'},{...policy,shuffleOptions:null},{...policy,enableProctoring:1},{...policy,maxViolations:-1},{...policy,maxViolations:1.5}]){
+    expect(matchesAttemptLease({...lease,policy:policyChange},binding)).toBe(false);
+  }
+  expect(matchesAttemptLease({...lease,policy:{...policy,maxViolations:0}},binding)).toBe(true);
 });

@@ -16,7 +16,7 @@ const version='a'.repeat(64);
     const reply=(data,status=200)=>r.fulfill({status,json:data});
     if(path==='/api/auth/me')return reply({success:false},401);
     if(path==='/api/exams/qa-sensor')return reply({success:true,exam,examVersion:version,serverNow:Date.now()});
-    if(path==='/api/exams/qa-sensor/attempt'){const now=Date.now();return reply({success:true,examId:exam.id,attemptId:r.request().postDataJSON().attemptId,examVersion:version,userId:null,attemptToken:now+'.'+(now+1200000)+'.'+version,serverNow:now,deadline:now+1200000});}
+    if(path==='/api/exams/qa-sensor/attempt'){const now=Date.now();return reply({success:true,examId:exam.id,attemptId:r.request().postDataJSON().attemptId,examVersion:version,userId:null,attemptToken:now+'.'+(now+1200000)+'.'+version,policy:{durationMinutes:exam.durationMinutes,shuffleQuestions:!!exam.settings?.shuffleQuestions,shuffleOptions:!!exam.settings?.shuffleOptions,enableProctoring:!!exam.settings?.enableProctoring,maxViolations:exam.settings?.maxViolations??3},serverNow:now,deadline:now+1200000});}
     if(path==='/api/submissions'&&r.request().method()==='POST'){payloads.push(r.request().postDataJSON());return reply({success:false,error:'QA fake unavailable'},503);}
     return reply({success:false},404);
    });

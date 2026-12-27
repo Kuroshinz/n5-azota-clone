@@ -22,7 +22,7 @@ const saved={attemptId:'12345678-1234-1234-1234-123456789abc',examVersion:versio
     const reply=(data,status=200)=>r.fulfill({status,json:data});
     if(path==='/api/auth/me')return reply({success:false},401);
     if(path==='/api/exams/'+exam.id)return reply({success:true,exam,examVersion:version,serverNow:Date.now()});
-    if(path==='/api/exams/'+exam.id+'/attempt'){starts++;const now=Date.now();return reply({success:true,examId:exam.id,attemptId:r.request().postDataJSON().attemptId,examVersion:version,userId:null,attemptToken:now+'.'+(now+1200000)+'.'+version,serverNow:now,deadline:now+1200000});}
+    if(path==='/api/exams/'+exam.id+'/attempt'){starts++;const now=Date.now();return reply({success:true,examId:exam.id,attemptId:r.request().postDataJSON().attemptId,examVersion:version,userId:null,attemptToken:now+'.'+(now+1200000)+'.'+version,policy:{durationMinutes:exam.durationMinutes,shuffleQuestions:!!exam.settings?.shuffleQuestions,shuffleOptions:!!exam.settings?.shuffleOptions,enableProctoring:!!exam.settings?.enableProctoring,maxViolations:exam.settings?.maxViolations??3},serverNow:now,deadline:now+1200000});}
     return reply({success:false},404);
    });
    const p=await ctx.newPage();
