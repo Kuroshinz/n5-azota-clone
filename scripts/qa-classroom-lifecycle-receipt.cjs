@@ -47,7 +47,8 @@ const url=new URL(process.env.DATABASE_URL);assert.equal(url.protocol,'postgresq
   stage='real';await card.getByRole('button',{name:'Xem sổ điểm'}).click();await card.getByText(/Đã gia hạn 15 phút/).waitFor();
   assert.equal(await card.getByRole('button',{name:'Gia hạn lượt thi'}).count(),0);
   rows=(await action(teacher,{action:'gradebook',assignmentId:intended.assignmentId})).rows;assert.equal(rows[0].extended_minutes,15);assert.equal(rows[0].deadline,actualReceipt.deadline);assert.equal(rows[0].score,null);
-  const repeat=await teacher.request.post(base+route,{data:{action:'extend_attempt',assignmentId:intended.assignmentId,attemptId:intended.attempt.id,minutes:15}});assert.equal(repeat.status(),409,await repeat.text());
+  const repeat=await action(teacher,{action:'extend_attempt',assignmentId:intended.assignmentId,attemptId:intended.attempt.id,minutes:15});assert.deepEqual(repeat,actualReceipt);
+  const conflict=await teacher.request.post(base+route,{data:{action:'extend_attempt',assignmentId:intended.assignmentId,attemptId:intended.attempt.id,minutes:30}});assert.equal(conflict.status(),409,await conflict.text());
   const grade=await action(student,{action:'submit',attemptId:intended.attempt.id,answers:{1:'A'}});assert.equal(grade.result.score,10);
   const [sw,w]=await t.evaluate(()=>[document.documentElement.scrollWidth,innerWidth]);assert.ok(sw<=w+1);
   console.log('PASS',viewport,'foreign extension response rejected, exact commit followed by failed gradebook read hides stale rows, reopened ledger confirms one extension and intact grade');
