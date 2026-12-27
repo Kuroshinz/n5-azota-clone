@@ -1,3 +1,4 @@
+import {CLASSROOM_MAX_ANSWERS,classroomAnswerTooLong} from './answerLimits';
 import type {Question,ExamSettings} from '../../src/types/exam';
 import {examScheduleError} from '../../src/utils/examSettings';
 
@@ -28,8 +29,8 @@ export function classroomAssignmentContract(raw:string,questions:Question[],dura
   if(questions.some(q=>(q.audioUrl!==undefined&&q.audioUrl!=='')||
       (q.audioPlayLimit!==undefined&&q.audioPlayLimit!==0)))return {ok:false,code:'CLASSROOM_AUDIO_UNSUPPORTED'};
   // Match the existing assignment schema and submit request boundary.
-  if(!Number.isInteger(duration)||duration<1||duration>300||questions.length>500||
-    questions.some(q=>q.id>999999999||(q.type==='short_answer'&&q.acceptedAnswers?.some(a=>a.length>2000))))
+  if(!Number.isInteger(duration)||duration<1||duration>300||questions.length>CLASSROOM_MAX_ANSWERS||
+    questions.some(q=>q.id>999999999||(q.type==='short_answer'&&q.acceptedAnswers?.some(classroomAnswerTooLong))))
     return {ok:false,code:'CLASSROOM_QUESTION_LIMIT'};
   return {ok:true,policy};
 }

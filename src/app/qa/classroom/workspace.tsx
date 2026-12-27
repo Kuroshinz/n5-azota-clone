@@ -1,4 +1,6 @@
 'use client';
+import {CLASSROOM_MAX_ANSWER_TEXT,classroomAnswerTooLong,classroomSheetTooLarge} from '../../../../qa/classroom/answerLimits';
+import {withAnswer} from '@/utils/answerLimits';
 import {matchesClassroomStart,matchesClassroomSubmission} from '../../../../qa/classroom/attemptReceipt';
 import {assignmentIntentKey,readAssignmentIntent,definiteAssignmentRefusal,validAssignmentRevision,type AssignmentIntent} from '../../../../qa/classroom/assignmentIntent';
 import {classroomGradeCsv,gradeStatusLabel,type GradeStatus} from '../../../../qa/classroom/gradeExport';
@@ -237,9 +239,9 @@ export default function ClassroomWorkspace(){
       return false;
     }
   }
-  function changed(qid:number,value:StudentAnswerValue){
+  function changed(qid:number,value:StudentAnswerValue|undefined){
     if(!attempt||!data||busyRef.current||refreshPending.current||draft.current?.blocked||draft.current?.pending||identityChanged||remaining===0||activeCancelled||activeExpired||activeRevoked)return;
-    const next={...latestAnswers.current,[qid]:value};replaceAnswers(next);
+    const next=withAnswer(latestAnswers.current,qid,value);replaceAnswers(next);
     writeDraft(next);
   }
   function changedTrueFalse(qid:number,key:'a'|'b'|'c'|'d',value:boolean){
@@ -281,6 +283,7 @@ export default function ClassroomWorkspace(){
     // Persist the pending state before requesting a grade. An unconfirmed
     // response may already have committed; retry the same immutable answers.
     const sheet=latestAnswers.current;
+    if(!current.pending&&classroomSheetTooLarge(sheet))return;
     if(!writeDraft(sheet,true,true))return;
     current.pending=true;setPendingSubmission(true);
     void action({action:'submit',attemptId:attempt.id,answers:sheet},async body=>{
@@ -365,19 +368,21 @@ export default function ClassroomWorkspace(){
           {identityChanged&&<p role="alert" className="text-sm text-rose-800">Phiên đăng nhập đã thay đổi. Hãy dùng lại đúng tài khoản để tiếp tục.</p>}
           {pendingSubmission&&<p role="status" className="text-sm text-amber-900">Chưa xác nhận kết quả nộp bài; câu trả lời được giữ nguyên để thử lại, kể cả khi đã hết giờ. Máy chủ sẽ xác nhận kết quả chính thức nếu bài đã được lưu.</p>}
           {draftFailed&&<p role="alert" className="text-sm text-amber-800">Không lưu được bản nháp trên thiết bị. Hãy tải bản nháp.</p>}
+          {!pendingSubmission&&classroomSheetTooLarge(answers)&&<p role="alert" className="text-sm text-amber-900">Bài giao có câu trả lời vượt giới hạn {CLASSROOM_MAX_ANSWER_TEXT.toLocaleString('vi-VN')} ký tự hoặc số lượng đáp án. Nội dung vẫn được giữ; hãy rút gọn hoặc bỏ chọn trước khi nộp.</p>}
           {attempt.questions.map((q,index)=><fieldset disabled={protectedDraft||identityChanged||pendingSubmission||busy||remaining===0||activeCancelled||activeExpired||activeRevoked} key={q.id} className="min-w-0 rounded-xl border p-3 space-y-2">
             <legend className="font-semibold text-sm px-1">Câu {index+1} ({q.score} điểm)</legend>
             <div className="min-w-0 break-words whitespace-pre-wrap"><MathView content={q.content}/></div>
-            {q.type==='short_answer'?<input className={field} aria-label={'Trả lời câu '+(index+1)} maxLength={2000} value={typeof answers[q.id]==='string'?answers[q.id] as string:''} onChange={e=>changed(q.id,e.target.value)}/>:
+            {q.type==='short_answer'?<input className={field} aria-label={'Trả lời câu '+(index+1)} aria-invalid={classroomAnswerTooLong(answers[q.id])||undefined} value={typeof answers[q.id]==='string'?answers[q.id] as string:''} onChange={e=>changed(q.id,e.target.value)}/>:
              q.type==='true_false'?(q.subItems||[]).map(sub=>{
                const previous=typeof answers[q.id]==='object'?answers[q.id] as Record<'a'|'b'|'c'|'d',boolean>:undefined;
                return <div key={sub.key} className="space-y-1"><div className="min-w-0 break-words">{sub.key}. <MathView content={sub.content}/></div><div className="flex gap-2">
                 {[true,false].map(val=><button type="button" key={String(val)} aria-pressed={previous?.[sub.key]===val} className={'rounded-lg border px-3 py-1.5 '+(previous?.[sub.key]===val?'bg-indigo-100 border-indigo-500':'')} onClick={()=>changedTrueFalse(q.id,sub.key,val)}>{val?'Đúng':'Sai'}</button>)}</div></div>;
              }):
              q.options.map(opt=><label key={opt.key} className="flex min-w-0 gap-2 items-start rounded-xl border p-2 cursor-pointer"><input type="radio" name={'q'+q.id} checked={answers[q.id]===opt.key} onChange={()=>changed(q.id,opt.key)}/><div className="break-words min-w-0">{opt.key}. <MathView content={opt.content}/></div></label>)}
+            {answers[q.id]!==undefined&&<button type="button" className="min-h-[40px] rounded-lg border px-3 text-xs font-semibold" onClick={()=>changed(q.id,undefined)}>Bỏ chọn câu trả lời</button>}
           </fieldset>)}
           <div className="flex flex-wrap gap-2">
-            <button disabled={busy||protectedDraft||identityChanged||(!pendingSubmission&&(remaining===0||attempt.submitted||activeCancelled||activeExpired||activeRevoked))} className={button} onClick={submit}>{pendingSubmission?'Thử nộp lại bài giao':'Nộp bài giao'}</button>
+            <button disabled={busy||protectedDraft||identityChanged||(!pendingSubmission&&(remaining===0||attempt.submitted||activeCancelled||activeExpired||activeRevoked||classroomSheetTooLarge(answers)))} className={button} onClick={submit}>{pendingSubmission?'Thử nộp lại bài giao':'Nộp bài giao'}</button>
             {activeAssignment?.status==='in_progress'&&activeAssignment.attempt_deadline!==attempt.deadline&&<button disabled={busy} className="rounded-xl border px-4 py-2 text-sm" onClick={()=>begin(activeAssignment.id)}>Đồng bộ thời gian lượt thi</button>}
             {(!protectedDraft||Object.keys(answers).length>0)&&<button disabled={busy} className="rounded-xl border px-4 py-2 text-sm" onClick={download}>Tải bản nháp</button>}
             {protectedDraft&&<button className="rounded-xl border px-4 py-2 text-sm" onClick={()=>downloadSaved(attempt.id)}>Tải bản nháp gốc đã lưu</button>}

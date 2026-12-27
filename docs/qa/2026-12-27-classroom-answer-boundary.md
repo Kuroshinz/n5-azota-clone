@@ -1,0 +1,3 @@
+# Classroom QA — preserve rather than truncate pasted short answers
+Use the existing classroom transport limits (2,000 UTF-16 units per string, 500 answered questions) across the assignment contract, API and UI. Remove silent maxLength truncation; retain exact text in a draft, show warning, allow correction or explicit clear before submitting. A restored oversized but readable draft can be corrected instead of being labelled corrupt; previously pending sheets stay frozen. Clearing an entry does not delete other answers or the attempt. No new database columns or production setting.
+Test exact paste, draft/export/reload, rejected oversized API, clearing and correction, one grade on disposable desktop/mobile; both full QA gates. 

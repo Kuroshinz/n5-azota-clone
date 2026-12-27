@@ -1,3 +1,4 @@
+import {CLASSROOM_MAX_ANSWERS,classroomAnswerTooLong} from '../../../../../qa/classroom/answerLimits';
 import {validAssignmentRevision} from '../../../../../qa/classroom/assignmentIntent';
 import { NextRequest,NextResponse } from 'next/server';
 import { getAuthUser } from '@/server/authService';
@@ -13,9 +14,9 @@ const reply=(body:object,status=200)=>NextResponse.json(body,{status,headers:{'C
 const id=(v:unknown):v is string=>typeof v==='string'&&v.length>0&&v.length<=128;
 const joinCode=(v:unknown):v is string=>typeof v==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v);
 const answerSet=(v:unknown):v is Record<number,StudentAnswerValue>=>{
-  if(!v||typeof v!=='object'||Array.isArray(v)||Object.keys(v).length>500)return false;
+  if(!v||typeof v!=='object'||Array.isArray(v)||Object.keys(v).length>CLASSROOM_MAX_ANSWERS)return false;
   return Object.entries(v).every(([key,value])=>/^[1-9]\d{0,8}$/.test(key)&&(
-    (typeof value==='string'&&value.length<=2000)||
+    (typeof value==='string'&&!classroomAnswerTooLong(value))||
     (!!value&&typeof value==='object'&&!Array.isArray(value)&&Object.entries(value).every(([k,v])=>['a','b','c','d'].includes(k)&&typeof v==='boolean'))
   ));
 };

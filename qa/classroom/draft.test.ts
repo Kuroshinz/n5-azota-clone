@@ -24,3 +24,8 @@ describe('Classroom local draft preservation',()=>{
   expect(removeClassroomDraft(storage,'key',newer)).toBe(true);
  });
 });
+it('retains an oversized historical short answer exactly so the learner can correct it',()=>{
+ const value='á'.repeat(2001),sheet=raw({1:value});
+ expect(inspectClassroomDraft(sheet,version,[{id:1,type:'short_answer',options:[]}])).toEqual({kind:'resume',answers:{1:value},pending:false});
+ expect(inspectClassroomDraft(raw({1:value},{pending:true}),version,[{id:1,type:'short_answer',options:[]}])).toEqual({kind:'resume',answers:{1:value},pending:true});
+});

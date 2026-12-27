@@ -27,7 +27,7 @@ export function inspectClassroomDraft(raw:string|null,version:string,questions:Q
     if(!q)return {kind:'protected'} as const;
     const valid=q.type==='true_false'
       ? typeof value==='object'&&Object.keys(value).every(key=>q.subItems?.some(s=>s.key===key))
-      : typeof value==='string'&&(q.type==='short_answer'?value.length<=2000:!value||q.options.some(o=>o.key===value));
+      : typeof value==='string'&&(q.type==='short_answer'?true:!value||q.options.some(o=>o.key===value));
     if(!valid)return {kind:'protected'} as const;
   }
   return {kind:'resume',answers:stored.answers,pending:Boolean(stored.pending)} as const;
