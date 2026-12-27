@@ -1,10 +1,10 @@
-import {answerTextTooLong,MAX_ANSWER_COUNT} from '../utils/answerLimits';
+import {answerTextTooLong,answerCountTooHigh} from '../utils/answerLimits';
 import type {Question,StudentAnswerValue} from '../types/exam';
 export const validAttemptId=(value:unknown):value is string=>
   typeof value==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value);
 export const isObject=(value:unknown):value is Record<string,unknown>=>!!value&&typeof value==='object'&&!Array.isArray(value);
 export const validAnswerMap=(value:unknown,limit=true):value is Record<number,StudentAnswerValue>=>{
-  if(!isObject(value)||(limit&&Object.keys(value).length>MAX_ANSWER_COUNT))return false;
+  if(!isObject(value)||(limit&&answerCountTooHigh(value)))return false;
   return Object.entries(value).every(([key,answer])=>{
     const id=Number(key);
     if(!Number.isSafeInteger(id)||id<=0||String(id)!==key)return false;

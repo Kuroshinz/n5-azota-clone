@@ -1,5 +1,5 @@
 'use client';
-import {oversizedAnswerIds,MAX_ANSWER_TEXT_CHARS,answerTextTooLong} from '../../../utils/answerLimits';
+import {oversizedAnswerIds,MAX_ANSWER_TEXT_CHARS,answerTextTooLong,answerCountTooHigh,MAX_ANSWER_COUNT,withAnswer} from '../../../utils/answerLimits';
 import {matchesSubmissionReceipt} from '../../../utils/submissionReceipt';
 import {guestIdentityError} from '../../../utils/guestIdentity';
 import {examRequestJson} from '../../../utils/examRequest';
@@ -237,6 +237,7 @@ function ExamSession() {
   const unfinished = displayQuestions.filter(q => !isComplete(q, answers[q.id]));
   const completedCount = displayQuestions.length - unfinished.length;
   const oversizedIds=oversizedAnswerIds(answers);
+  const tooManyAnswers=answerCountTooHigh(answers);
   const [flaggedIds, setFlaggedIds] = useState<Set<number>>(new Set());
   const latestFlags=useRef<Set<number>>(new Set());
   const [audioPlays,setAudioPlays]=useState<AudioPlays>({});
@@ -480,9 +481,9 @@ function ExamSession() {
     };
   }, [hasStarted, examId, isPreview, serverClock]);
 
-  const handleSelectOption = (questionId: number, val: StudentAnswerValue) => {
+  const handleSelectOption = (questionId: number, val: StudentAnswerValue|undefined) => {
     if (storageConflictRef.current || draftPending.current || autoCollect.current || submitInFlight.current || submitError || finished.current || serverTime() >= deadline.current) return;
-    const next={...latestAnswers.current,[questionId]:val};
+    const next=withAnswer(latestAnswers.current,questionId,val);
     latestAnswers.current=next;
     // Persist before returning from the input handler. A queued pagehide,
     // reload or timer must not depend on a later passive React effect.
@@ -738,7 +739,7 @@ function ExamSession() {
     // Manual submit must not seal an editable, invalid answer sheet. At
     // expiry/auto-collection preserve the original bytes and let the existing
     // server rejection/export path handle the immutable draft.
-    if(!draftPending.current&&!autoCollect.current&&serverTime()<deadline.current&&oversizedAnswerIds(latestAnswers.current).length)return;
+    if(!draftPending.current&&!autoCollect.current&&serverTime()<deadline.current&&(oversizedAnswerIds(latestAnswers.current).length||answerCountTooHigh(latestAnswers.current)))return;
     if (autoCollectTimer.current !== null) {
       clearTimeout(autoCollectTimer.current);
       autoCollectTimer.current = null;
@@ -1242,6 +1243,10 @@ function ExamSession() {
         <button type="button" onClick={()=>handleJumpToQuestion(oversizedIds[0])} className="rounded-lg border border-amber-300 bg-white px-3 py-2 text-xs font-semibold">Đến câu cần sửa</button>
         {!isPreview&&<button type="button" onClick={downloadDraft} className="rounded-lg border border-amber-300 bg-white px-3 py-2 text-xs font-semibold">Tải bản nháp hiện tại</button>}
       </div>}
+      {tooManyAnswers&&!answerSheetFrozen&&<div role="alert" className="mx-auto flex max-w-7xl flex-wrap items-center gap-2 border-b border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-950">
+        <p className="min-w-0">Bài làm có {Object.keys(answers).length.toLocaleString('vi-VN')} câu đã ghi đáp án, vượt giới hạn {MAX_ANSWER_COUNT.toLocaleString('vi-VN')}. Hãy tải bản nháp và liên hệ giáo viên, hoặc chủ động bỏ chọn câu để có thể nộp. Không có đáp án nào bị tự động xóa.</p>
+        {!isPreview&&<button type="button" onClick={downloadDraft} className="rounded-lg border border-amber-300 bg-white px-3 py-2 text-xs font-semibold">Tải bản nháp hiện tại</button>}
+      </div>}
       {sessionWarning&&!submitError&&<div role="status" className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-2 border-b border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-950">
         <p className="min-w-0">Phiên đăng nhập đã thay đổi. Bài làm và giờ thi vẫn được giữ nguyên. {isProctoringEnabled?'Hãy báo giáo viên; chuyển thẻ có thể bị tính vi phạm.':'Hãy đăng nhập lại đúng tài khoản trong thẻ khác trước khi nộp bài.'}</p>
         <button type="button" onClick={downloadDraft} className="rounded-lg border border-amber-300 px-3 py-2 text-xs font-semibold">Tải bản nháp hiện tại</button>
@@ -1322,7 +1327,7 @@ function ExamSession() {
 
             <button
               type="button"
-              disabled={answerSheetFrozen || oversizedIds.length>0}
+              disabled={answerSheetFrozen || oversizedIds.length>0 || tooManyAnswers}
               onClick={() => {if(!storageConflictRef.current)setShowConfirmSubmit(true);}}
               className="rounded-xl bg-indigo-600 px-3 sm:px-4 py-1.5 sm:py-2 text-xs font-bold text-white shadow-md hover:bg-indigo-700 active:scale-95 transition disabled:opacity-50 touch-manipulation cursor-pointer"
             >
@@ -1466,6 +1471,7 @@ function ExamSession() {
                   answerTooLong={answerTextTooLong(answers[q.id])}
                   isFlagged={flaggedIds.has(q.id)}
                   onSelectOption={val => handleSelectOption(q.id, val)}
+                  onClearAnswer={() => handleSelectOption(q.id, undefined)}
                   onSelectTrueFalse={(key, value) => handleSelectTrueFalse(q.id, key, value)}
                   onToggleFlag={() => handleToggleFlag(q.id)}
                   audioPlayCount={audioPlays[q.id]??0}
@@ -1487,6 +1493,7 @@ function ExamSession() {
                     answerTooLong={answerTextTooLong(answers[displayQuestions[currentQuestionIndex].id])}
                     isFlagged={flaggedIds.has(displayQuestions[currentQuestionIndex].id)}
                     onSelectOption={val => handleSelectOption(displayQuestions[currentQuestionIndex].id, val)}
+                    onClearAnswer={() => handleSelectOption(displayQuestions[currentQuestionIndex].id, undefined)}
                     onSelectTrueFalse={(key, value) => handleSelectTrueFalse(displayQuestions[currentQuestionIndex].id, key, value)}
                     onToggleFlag={() => handleToggleFlag(displayQuestions[currentQuestionIndex].id)}
                     audioPlayCount={audioPlays[displayQuestions[currentQuestionIndex].id]??0}

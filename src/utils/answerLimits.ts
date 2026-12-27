@@ -9,3 +9,14 @@ export const answerTextTooLong=(value:unknown):boolean=>
 export function oversizedAnswerIds(answers:Record<number,unknown>):number[]{
   return Object.entries(answers).filter(([,value])=>answerTextTooLong(value)).map(([id])=>Number(id));
 }
+
+export const answerCountTooHigh=(answers:Record<number,unknown>):boolean=>
+  Object.keys(answers).length>MAX_ANSWER_COUNT;
+
+/** An explicit clear or empty input removes only that answer, not its flag or draft identity. */
+export function withAnswer<T>(answers:Record<number,T>,id:number,value:T|undefined):Record<number,T>{
+  const next={...answers};
+  if(value===undefined||value==='')delete next[id];
+  else next[id]=value;
+  return next;
+}

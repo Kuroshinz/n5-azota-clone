@@ -14,6 +14,7 @@ interface QuestionCardProps {
   onSelectOption?: (val: any) => void;
   onSelectTrueFalse?: (key: SubQuestionItem['key'], value: boolean) => void;
   onToggleFlag?: () => void;
+  onClearAnswer?: () => void;
   audioPlayCount?: number;
   onAudioCompleted?: () => void;
   showAnswer?: boolean;
@@ -32,6 +33,7 @@ export const QuestionCard: React.FC<QuestionCardProps> = ({
   onSelectOption,
   onSelectTrueFalse,
   onToggleFlag,
+  onClearAnswer,
   audioPlayCount,
   onAudioCompleted,
   showAnswer = false,
@@ -318,12 +320,13 @@ export const QuestionCard: React.FC<QuestionCardProps> = ({
               placeholder="Nhập kết quả số hoặc phân số (ví dụ: 12.5 hoặc -3/4)..."
               className={`w-full rounded-xl border border-gray-300 pl-10 pr-10 py-2.5 font-medium transition focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-100 bg-white ${fontSizeClass}`}
             />
-            {typeof selectedOption === 'string' && selectedOption && !readOnly && (
+            {typeof selectedOption === 'string' && (selectedOption || onClearAnswer) && !readOnly && (
               <button
                 type="button"
-                onClick={() => onSelectOption?.('')}
+                onClick={() => onClearAnswer ? onClearAnswer() : onSelectOption?.('')}
                 className="absolute right-3 p-1 rounded-md text-gray-400 hover:text-gray-600 hover:bg-gray-100 transition"
                 title="Xóa câu trả lời"
+                aria-label="Xóa câu trả lời"
               >
                 <X className="h-4 w-4" />
               </button>
@@ -358,6 +361,13 @@ export const QuestionCard: React.FC<QuestionCardProps> = ({
             </div>
           )}
         </div>
+      )}
+
+      {qType !== 'short_answer' && onClearAnswer && selectedOption !== undefined && (
+        <button type="button" disabled={readOnly} onClick={onClearAnswer}
+          className="mt-3 min-h-[40px] rounded-lg px-3 text-xs font-semibold text-slate-600 hover:bg-slate-100 disabled:opacity-50">
+          Bỏ chọn câu trả lời
+        </button>
       )}
 
       {/* Explanation */}
