@@ -1,5 +1,7 @@
 'use client';
 import {oversizedAnswerIds,MAX_ANSWER_TEXT_CHARS,answerTextTooLong,answerCountTooHigh,MAX_ANSWER_COUNT,withAnswer} from '../../../utils/answerLimits';
+import {matchesPaperRead,matchesPaperClock} from '../../../utils/examPaperRead';
+import {matchesAttemptLease} from '../../../utils/attemptLease';
 import {matchesSubmissionReceipt} from '../../../utils/submissionReceipt';
 import {guestIdentityError} from '../../../utils/guestIdentity';
 import {examRequestJson} from '../../../utils/examRequest';
@@ -341,9 +343,13 @@ function ExamSession() {
     setAccessError(null);
     // 2. Fetch official exam from server database
     examRequestJson(`/api/exams/${encodeURIComponent(examId)}`, {cache:'no-store',headers:{'x-zenox-expected-user':expectedActor}})
-      .then(({data}) => {
+      .then(({response,data}) => {
         if (!active) return;
-        if (data.success && data.exam) {
+        if (response.ok && data?.success && !matchesPaperRead(data,examId)){
+          setAccessError('Nội dung đề nhận được không hợp lệ hoặc không khớp mã đề. Chưa mở bài; hãy tải lại hoặc liên hệ giáo viên.');
+          return;
+        }
+        if (response.ok && matchesPaperRead(data,examId)) {
           if (isPreview && !data.isAuthor) {
             setAccessError('Chỉ người tạo đề hoặc quản trị viên được làm thử.');
             return;
@@ -376,7 +382,7 @@ function ExamSession() {
           // The official paper is already held in this tab's state. Never copy
           // teacher answer keys or private papers into shared persistent storage.
         } else {
-          setAccessError(identityConflict(data)?identityChangedMessage:data.error || 'Không tải được đề thi.');
+          setAccessError(identityConflict(data)?identityChangedMessage:data?.error || 'Không tải được đề thi.');
         }
       })
       .catch(err => {
@@ -458,7 +464,7 @@ function ExamSession() {
       }).then(async response=>({ok:response.ok,data:await response.json()})).then(({ok,data}) => {
         if (!active || controller.signal.aborted)return;
         if(identityConflict(data))setSessionWarning(true);
-        else if(ok&&data?.success){
+        else if(ok&&matchesPaperClock(data,examId)){
           setSessionWarning(false);
           if(!isPreview&&serverClock.sync(data.serverNow))tick();
         }
@@ -579,11 +585,12 @@ function ExamSession() {
           setAccessError(identityConflict(access)?identityChangedMessage:response.status === 429 ? 'Thử lại sau một phút.' : response.status === 403 ? 'PIN chưa đúng.' : 'Không xác thực được PIN.');
           return;
         }
-        const {data} = await examRequestJson('/api/exams/' + encodeURIComponent(examId), {
+        const {response:paperResponse,data} = await examRequestJson('/api/exams/' + encodeURIComponent(examId), {
           cache:'no-store',headers:{'x-exam-ticket':access.ticket,'x-zenox-expected-user':expectedActor}
         });
         if(!mounted.current)return;
         if(identityConflict(data)){setAccessError(identityChangedMessage);return;}
+        if(!paperResponse.ok||!matchesPaperRead(data,examId)){setAccessError('Nội dung đề nhận được không hợp lệ hoặc không khớp mã đề. Chưa mở bài; hãy tải lại hoặc liên hệ giáo viên.');return;}
         serverClock.sync(data.serverNow);
         if(data.scheduleBlocked){setScheduleBlocked(data.scheduleBlocked);setAccessError('Đề thi không còn trong thời gian mở.');return;}
         if (!data.success || data.locked || !data.exam?.questions?.length) throw new Error();
@@ -678,9 +685,13 @@ function ExamSession() {
       try{
         const {response,data}=await examRequestJson('/api/exams/'+encodeURIComponent(examId)+'/attempt',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({attemptId:pendingAttempt.current,examVersion:version.current,ticket:ticket.current,expectedUserId:startingCandidate.userId})});
         if(!mounted.current)return;
-        if(!response.ok||!data.success||typeof data.attemptToken!=='string'||!Number.isFinite(data.deadline)||!Number.isFinite(data.serverNow)){
+        if(!response.ok||!data.success){
           setAccessError(data.error||'Máy chủ chưa xác nhận bắt đầu bài thi. Hãy thử lại.');
           if(data.code==='EXAM_NOT_STARTED'||data.code==='EXAM_ENDED')setScheduleBlocked(data.code);
+          return;
+        }
+        if(!matchesAttemptLease(data,{examId,attemptId:pendingAttempt.current!,examVersion:version.current,userId:startingCandidate.userId})){
+          setAccessError('Mã xác nhận bắt đầu không khớp với lượt thi này. Chưa mở bài; hãy thử lại.');
           return;
         }
         serverClock.sync(data.serverNow);
@@ -1104,6 +1115,7 @@ function ExamSession() {
                   <input
                     type="text"
                     value={studentName}
+                    disabled={checking || isRecovering}
                     onChange={e => setStudentName(e.target.value)}
                     placeholder="Nhập họ và tên của bạn để nộp bài..."
                     className="w-full rounded-xl border border-gray-300 py-2.5 pl-10 pr-4 text-sm font-medium focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500 bg-white"
@@ -1120,6 +1132,7 @@ function ExamSession() {
                   <input
                     type="text"
                     value={studentPhone}
+                    disabled={checking || isRecovering}
                     onChange={e => setStudentPhone(e.target.value)}
                     placeholder="Ví dụ: Lớp 12A1 hoặc 0912..."
                     className="w-full rounded-xl border border-gray-300 py-2.5 pl-10 pr-4 text-sm font-medium focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500 bg-white"
@@ -1151,6 +1164,7 @@ function ExamSession() {
                 <input
                   type="password"
                   value={passwordInput}
+                  disabled={checking || isRecovering}
                   onChange={e => setPasswordInput(e.target.value)}
                   placeholder="Nhập mật khẩu do giáo viên cung cấp..."
                   className="w-full rounded-xl border border-gray-300 py-2.5 pl-10 pr-4 text-sm font-medium focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500"

@@ -18,7 +18,7 @@ const version='c'.repeat(64);
     if(path==='/api/exams/'+exam.id){reads++;return reply({success:true,exam,examVersion:version,serverNow:Date.now()+serverShift});}
     if(path==='/api/exams/'+exam.id+'/attempt'){
      starts++;attemptId=r.request().postDataJSON().attemptId;const now=Date.now();leaseDeadline=now+120000;
-     return reply({success:true,attemptToken:now+'.'+leaseDeadline+'.'+version,serverNow:now,deadline:leaseDeadline});
+     return reply({success:true,examId:exam.id,attemptId:r.request().postDataJSON().attemptId,examVersion:version,userId:null,attemptToken:now+'.'+leaseDeadline+'.'+version,serverNow:now,deadline:leaseDeadline});
     }
     if(path==='/api/submissions'&&r.request().method()==='POST'){posts.push(r.request().postDataJSON());return reply({success:false,error:'Simulated connection failure'},503);}
     return reply({success:false},404);

@@ -297,6 +297,7 @@ describe.skipIf(!enabled)('Classroom API permissions (disposable localhost only)
     expect((await post(outsider.token,{action:'start',assignmentId})).status).toBe(403);
     const start=await post(student.token,{action:'start',assignmentId});expect(start.status).toBe(200);
     const {attempt}=await start.json();
+    expect(attempt).toMatchObject({actorId:student.user.id,assignmentId});
     expect(Number.isFinite(attempt.serverNow)).toBe(true);
     expect(Math.abs(attempt.serverNow-Date.now())).toBeLessThan(10000);
     expect(attempt.questions[0]).not.toHaveProperty('correctAnswer');expect(attempt.questions[0]).not.toHaveProperty('explanation');
@@ -313,8 +314,9 @@ describe.skipIf(!enabled)('Classroom API permissions (disposable localhost only)
     expect(ungraded).toEqual({score:null,submitted_at:null});
     const first=await (await post(student.token,{action:'submit',attemptId:attempt.id,answers:{1:'A'}})).json();
     expect(first.result).toEqual({score:10,totalScore:10});
+    expect(first.receipt).toEqual({actorId:student.user.id,assignmentId,attemptId:attempt.id,version:attempt.version});
     const retry=await (await post(student.token,{action:'submit',attemptId:attempt.id,answers:{1:'B'}})).json();
-    expect(retry.result).toEqual(first.result);expect(first.alreadySubmitted).toBe(false);expect(retry.alreadySubmitted).toBe(true);
+    expect(retry.result).toEqual(first.result);expect(retry.receipt).toEqual(first.receipt);expect(first.alreadySubmitted).toBe(false);expect(retry.alreadySubmitted).toBe(true);
     const malformedRetry=await (await post(student.token,{action:'submit',attemptId:attempt.id,answers:{999:'A'}})).json();expect(malformedRetry.result).toEqual(first.result);
     const own=(await (await get(teacher.token)).json()).owned[0];
     expect(own.submitted_count).toBe(1);expect(own.assigned_count).toBe(1);

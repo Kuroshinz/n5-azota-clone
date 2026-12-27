@@ -385,7 +385,7 @@ export class ClassroomQA {
       const deadline=extension?.deadline??attempt.deadline;
       if(!attempt.submitted_at&&now>deadline)throw new Error('ASSIGNMENT_EXPIRED');
       const questions=attempt.submitted_at?[]:assignment.questions.map(q=>studentQuestion(q));
-      return {id:attempt.id,deadline,serverNow:now.getTime(),version:assignment.version,submitted:!!attempt.submitted_at,questions};
+      return {id:attempt.id,actorId:studentId,assignmentId:assignment.id,deadline,serverNow:now.getTime(),version:assignment.version,submitted:!!attempt.submitted_at,questions};
     });
   }
   async submit(studentId:string,attemptId:string,answers:Record<number,StudentAnswerValue>){
@@ -396,7 +396,7 @@ export class ClassroomQA {
       const [attempt]=await tx.$queryRaw<Attempt[]>`SELECT * FROM qa_assignment_attempts WHERE id=${attemptId} AND user_id=${studentId} FOR UPDATE`;
       if(!attempt)throw new Error('ASSIGNMENT_ACCESS_DENIED');
       await this.current(tx,studentId);
-      const visible=(score:number|null,totalScore:number|null,alreadySubmitted:boolean)=>({...(assignment.result_policy==='hidden'?{score:null,totalScore:null}:{score,totalScore}),alreadySubmitted});
+      const visible=(score:number|null,totalScore:number|null,alreadySubmitted:boolean)=>({...(assignment.result_policy==='hidden'?{score:null,totalScore:null}:{score,totalScore}),alreadySubmitted,receipt:{actorId:studentId,assignmentId:assignment.id,version:assignment.version,attemptId:attempt.id}});
       if(attempt.submitted_at)return visible(attempt.score,attempt.total_score,true);
       const [cancelled]=await tx.$queryRaw<{assignment_id:string}[]>`SELECT assignment_id FROM qa_assignment_cancellations WHERE assignment_id=${assignment.id}`;
       if(cancelled)throw new Error('ASSIGNMENT_CANCELLED');

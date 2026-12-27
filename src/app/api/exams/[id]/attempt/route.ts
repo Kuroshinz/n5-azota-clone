@@ -1,3 +1,4 @@
+import {validAttemptQuestionIds} from '@/utils/examPaperRead';
 import {withExamRead} from '@/server/examReadSnapshot';
 import { validAttemptId } from '@/server/submissionPayload';
 import { authErrorResponse } from '@/server/authErrors';
@@ -21,8 +22,10 @@ export async function POST(req:NextRequest,{params}:{params:{id:string}}) {
       const manager=viewer&&(viewer.userId===exam.authorId||isAdminOrOwner(viewer));
       if(!manager&&(exam.isPublic===false||(exam.settings?.password&&!await admits(exam.id,body.ticket,tx))))return reply({success:false,error:'Vui lòng xác thực lại quyền vào thi.'},403);
       if(body.examVersion!==examVersion(exam))return reply({success:false,code:'EXAM_VERSION_CHANGED',error:'Phiên bản đề đã thay đổi. Hãy tải lại trước khi làm bài.'},409);
-      const lease=issueAttempt({examId:exam.id,attemptId:body.attemptId,userId:viewer?.userId??null,examVersion:body.examVersion},exam.settings,exam.durationMinutes);
-      return reply({success:true,...lease});
+      if(!validAttemptQuestionIds(exam.questions))return reply({success:false,code:'INVALID_EXAM_QUESTION_IDS',error:'Đề có mã câu hỏi không hợp lệ hoặc trùng lặp. Hãy liên hệ giáo viên.'},409);
+      const binding={examId:exam.id,attemptId:body.attemptId,userId:viewer?.userId??null,examVersion:body.examVersion};
+      const lease=issueAttempt(binding,exam.settings,exam.durationMinutes);
+      return reply({success:true,...binding,...lease});
     });
   } catch(error) {
     const authFailure = authErrorResponse(error);

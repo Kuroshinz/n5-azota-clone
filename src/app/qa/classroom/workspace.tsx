@@ -1,4 +1,5 @@
 'use client';
+import {matchesClassroomStart,matchesClassroomSubmission} from '../../../../qa/classroom/attemptReceipt';
 import {assignmentIntentKey,readAssignmentIntent,definiteAssignmentRefusal,validAssignmentRevision,type AssignmentIntent} from '../../../../qa/classroom/assignmentIntent';
 import {classroomGradeCsv,gradeStatusLabel,type GradeStatus} from '../../../../qa/classroom/gradeExport';
 import {inspectClassroomDraft,parseClassroomDraft,writeClassroomDraft,removeClassroomDraft} from '../../../../qa/classroom/draft';
@@ -248,8 +249,12 @@ export default function ClassroomWorkspace(){
     if(refreshPending.current||busyRef.current||!data)return;
     if(identityChanged){setError('Hãy dùng lại tài khoản của lượt thi cũ trước khi mở bài khác.');return;}
     if(draft.current&&draft.current.assignmentId!==assignmentId&&!confirmLeaveDraft())return;
-    setReview(null);setResult(null);setDuplicateReceipt(null);
+    const selectedAssignment=data.assigned.find(a=>a.id===assignmentId);
+    if(!selectedAssignment){setError('Chưa xác nhận được bài giao. Hãy tải lại danh sách.');return;}
+    const expected={actorId:data.actorId,assignmentId,version:draft.current?.assignmentId===assignmentId?attempt?.version:undefined,attemptId:selectedAssignment.attempt_id};
     void action({action:'start',assignmentId},body=>{
+      if(!matchesClassroomStart(body.attempt,expected))throw new Error('Mã xác nhận mở bài không khớp với bài giao. Bản nháp vẫn được giữ.');
+      setReview(null);setResult(null);setDuplicateReceipt(null);
       const current:Attempt=body.attempt;receivedAt.current=performance.now();setAttempt(current);
       if(attempt?.id===current.id)return; // retain unsaved in-memory answers or blocked draft
       setDraftFailed(false);setProtectedDraft(false);setPendingSubmission(false);
@@ -279,6 +284,7 @@ export default function ClassroomWorkspace(){
     if(!writeDraft(sheet,true,true))return;
     current.pending=true;setPendingSubmission(true);
     void action({action:'submit',attemptId:attempt.id,answers:sheet},async body=>{
+      if(!matchesClassroomSubmission(body,{actorId:current.actor,assignmentId:current.assignmentId,version:attempt.version,attemptId:attempt.id}))throw new Error('Mã xác nhận nộp bài không khớp với lượt thi. Bản nháp vẫn được giữ; hãy thử lại.');
       setResult(body.result);setAttempt(null);
       if(body.alreadySubmitted===false){
         try{if(!removeClassroomDraft(localStorage,current.key,current.raw))setNotice('Đã nộp bài; bản nháp khác đã được giữ lại.');}catch{}

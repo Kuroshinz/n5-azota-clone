@@ -136,8 +136,8 @@ export async function POST(req:NextRequest){
         return reply({success:true,attempt:await service.start(actorId,body.assignmentId)});
       case 'submit':
         if(!id(body.attemptId)||!answerSet(body.answers))return bad();
-        const {alreadySubmitted,...result}=await service.submit(actorId,body.attemptId,body.answers);
-        return reply({success:true,alreadySubmitted,result});
+        const {alreadySubmitted,receipt,...result}=await service.submit(actorId,body.attemptId,body.answers);
+        return reply({success:true,alreadySubmitted,receipt,result});
       default:return bad();
     }
   });
