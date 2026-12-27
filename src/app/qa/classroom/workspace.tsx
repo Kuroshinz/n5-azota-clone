@@ -1,6 +1,7 @@
 'use client';
 import {CLASSROOM_MAX_ANSWER_TEXT,classroomAnswerTooLong,classroomSheetTooLarge} from '../../../../qa/classroom/answerLimits';
 import {withAnswer} from '@/utils/answerLimits';
+import {examRequestJson} from '@/utils/examRequest';
 import {matchesClassroomStart,matchesClassroomSubmission,matchesClassroomReview,matchesClassroomGradebook} from '../../../../qa/classroom/attemptReceipt';
 import {assignmentIntentKey,readAssignmentIntent,definiteAssignmentRefusal,validAssignmentRevision,matchesAssignmentReceipt,type AssignmentIntent} from '../../../../qa/classroom/assignmentIntent';
 import {classroomGradeCsv,gradeStatusLabel,type GradeStatus} from '../../../../qa/classroom/gradeExport';
@@ -78,7 +79,7 @@ export default function ClassroomWorkspace(){
     const generation=++refreshGeneration.current;
     refreshPending.current=true;setRefreshing(true);
     try{
-      const r=await fetch(api,{cache:'no-store'});const body=await r.json();
+      const {response:r,data:body}=await examRequestJson(api,{cache:'no-store'});
       if(!r.ok||!body.success||typeof body.actorId!=='string'||!body.actorId||!['classes','members','exams','owned','assigned','joinRequests','myRequests','myMemberships'].every(key=>Array.isArray(body[key])))throw new Error(body.error||'Không tải được lớp.');
       if(generation!==refreshGeneration.current)return;
       const sameActor=confirmedActor.current===body.actorId;
@@ -99,7 +100,9 @@ export default function ClassroomWorkspace(){
       setError('');
     }catch(e){
       if(generation!==refreshGeneration.current)return;
-      invalidateWorkspace();throw e;
+      invalidateWorkspace();
+      if(e instanceof DOMException&&e.name==='TimeoutError')throw new Error('Quá thời gian xác nhận danh sách lớp. Bản nháp vẫn được giữ; hãy tải lại.');
+      throw e;
     }finally{if(generation===refreshGeneration.current){refreshPending.current=false;setRefreshing(false);}}
   }
   function refreshFromUi(){
@@ -154,8 +157,7 @@ export default function ClassroomWorkspace(){
     const actor=data?.actorId;
     if(!actor||confirmedActor.current!==actor||busyRef.current||refreshPending.current)return;busyRef.current=true;setBusy(true);setError('');setNotice('');
     try{
-      const r=await fetch(api,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...payload,expectedActorId:actor})});
-      const body=await r.json();
+      const {response:r,data:body}=await examRequestJson(api,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...payload,expectedActorId:actor})});
       if(!r.ok||!body.success){
         rejected?.(body);
         if(r.status===401||body.code==='ATTEMPT_IDENTITY_CHANGED'||body.code==='AUTH_SESSION_INVALID')invalidateWorkspace();
@@ -172,7 +174,7 @@ export default function ClassroomWorkspace(){
         if(payload.action==='review')setReview(null);
         if(payload.action==='gradebook')setGradebook(null);
       }
-      setError(e instanceof Error?e.message:'Không kết nối được máy chủ.');
+      setError(e instanceof DOMException&&e.name==='TimeoutError'?'Chưa nhận được xác nhận từ máy chủ. Hãy giữ bản nháp và thử lại cùng yêu cầu.':e instanceof Error?e.message:'Không kết nối được máy chủ.');
     }
     finally{busyRef.current=false;setBusy(false);}
   }
