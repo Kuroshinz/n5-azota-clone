@@ -47,3 +47,22 @@ it('restores listening counts per question without discarding old or damaged ans
   }
   expect(readAttempt(JSON.stringify({...saved,audioPlays:{1:100}}),listening,60,0)?.saved.audioPlays).toEqual({1:2});
 });
+
+it('restores signed time rather than the current exam duration, without extending an earlier cutoff', () => {
+  const now=1760000000000, deadline=now+1200000;
+  const signed={...saved,deadline,attemptToken:now+'.'+deadline+'.'+'a'.repeat(64)};
+  const restore=(draft:typeof signed,max=60)=>readAttempt(JSON.stringify(draft),questions,max,now+10000)?.saved;
+  expect(restore(signed)?.deadline).toBe(deadline);
+  expect(restore({...signed,deadline:deadline+3600000},7200)?.deadline).toBe(deadline);
+  expect(restore({...signed,deadline:now+45000})?.deadline).toBe(now+45000);
+  expect(restore(signed)?.answers).toEqual(saved.answers);
+  expect(restore(signed)?.order).toEqual(saved.order);
+});
+
+it('protects a malformed or expired signed draft instead of extending its lease', () => {
+  const now=1760000000000;
+  for(const [start,end] of [[now,now-1],[now,now+18000001],[now-90000000,now-89000000]]){
+    const signed={...saved,deadline:now+60000,attemptToken:start+'.'+end+'.'+'a'.repeat(64)};
+    expect(readAttempt(JSON.stringify(signed),questions,60,now)).toBeNull();
+  }
+});
