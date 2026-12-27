@@ -1,7 +1,7 @@
 name: Zenox disposable localhost QA
 on:
   push:
-    branches: [qa/classroom-answer-boundary-20261227]
+    branches: [qa/classroom-answer-boundary-fix-20261227]
 permissions:
   contents: read
 jobs:
