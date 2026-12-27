@@ -517,7 +517,7 @@ function ExamSession() {
   };
 
   const handleToggleFlag = (questionId: number) => {
-    if(storageConflictRef.current)return;
+    if(storageConflictRef.current||draftPending.current||autoCollect.current||submitInFlight.current||submitError||finished.current||serverTime()>=deadline.current)return;
     const next = new Set(latestFlags.current);
     if (next.has(questionId)) next.delete(questionId);
     else next.add(questionId);
@@ -1194,6 +1194,9 @@ function ExamSession() {
     );
   }
 
+  // The persisted pending marker is monotonic. Do not advertise editable
+  // controls once the answer sheet is frozen, even when acknowledgement fails.
+  const answerSheetFrozen = storageConflict || isAutoSubmitting || isSubmitting || submitError || draftPending.current || timeLeftSeconds === 0;
   // Active Exam Taking Screen
   return (
     <div className="zenox-workspace min-h-screen pb-16">
@@ -1204,7 +1207,7 @@ function ExamSession() {
             <button type="button" onClick={downloadDraft} className="zenox-primary rounded-lg px-3 py-2 font-semibold">Tải bản nháp</button>
           ) : (
             <div className="flex flex-wrap gap-2">
-              <button type="button" onClick={() => handleSubmitExam()} className="zenox-primary rounded-lg px-3 py-2 font-semibold">Thử nộp lại</button>
+              <button type="button" disabled={isRecovering} onClick={() => handleSubmitExam()} className="zenox-primary rounded-lg px-3 py-2 font-semibold">Thử nộp lại</button>
               <button type="button" onClick={downloadDraft} className="rounded-lg border border-amber-400 px-3 py-2 font-semibold">Tải bản nháp</button>
             </div>
           )}
@@ -1212,6 +1215,7 @@ function ExamSession() {
           {recoverMessage&&<p role="status" className="w-full text-xs">{recoverMessage}</p>}
         </div>
       )}
+      {answerSheetFrozen&&!storageConflict&&!submitError&&<div role="status" className="mx-auto max-w-7xl border-b border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-950">Bài làm đã được khóa để nộp. Vui lòng chờ máy chủ xác nhận.</div>}
       {sessionWarning&&!submitError&&<div role="status" className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-2 border-b border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-950">
         <p className="min-w-0">Phiên đăng nhập đã thay đổi. Bài làm và giờ thi vẫn được giữ nguyên. {isProctoringEnabled?'Hãy báo giáo viên; chuyển thẻ có thể bị tính vi phạm.':'Hãy đăng nhập lại đúng tài khoản trong thẻ khác trước khi nộp bài.'}</p>
         <button type="button" onClick={downloadDraft} className="rounded-lg border border-amber-300 px-3 py-2 text-xs font-semibold">Tải bản nháp hiện tại</button>
@@ -1292,7 +1296,7 @@ function ExamSession() {
 
             <button
               type="button"
-              disabled={storageConflict || isAutoSubmitting || isSubmitting || submitError}
+              disabled={answerSheetFrozen}
               onClick={() => {if(!storageConflictRef.current)setShowConfirmSubmit(true);}}
               className="rounded-xl bg-indigo-600 px-3 sm:px-4 py-1.5 sm:py-2 text-xs font-bold text-white shadow-md hover:bg-indigo-700 active:scale-95 transition disabled:opacity-50 touch-manipulation cursor-pointer"
             >
@@ -1439,7 +1443,8 @@ function ExamSession() {
                   onToggleFlag={() => handleToggleFlag(q.id)}
                   audioPlayCount={audioPlays[q.id]??0}
                   onAudioCompleted={() => handleAudioCompleted(q)}
-                  readOnly={storageConflict}
+                  readOnly={answerSheetFrozen}
+                  audioDisabled={answerSheetFrozen}
                   showAnswer={false}
                   fontSize={fontSize}
                 />
@@ -1458,7 +1463,8 @@ function ExamSession() {
                     onToggleFlag={() => handleToggleFlag(displayQuestions[currentQuestionIndex].id)}
                     audioPlayCount={audioPlays[displayQuestions[currentQuestionIndex].id]??0}
                     onAudioCompleted={() => handleAudioCompleted(displayQuestions[currentQuestionIndex])}
-                    readOnly={storageConflict}
+                    readOnly={answerSheetFrozen}
+                    audioDisabled={answerSheetFrozen}
                     showAnswer={false}
                     fontSize={fontSize}
                   />

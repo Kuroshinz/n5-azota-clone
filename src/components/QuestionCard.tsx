@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useRef } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import { Question, StudentAnswerValue, SubQuestionItem } from '../types/exam';
 import { MathView } from './MathView';
 import {audioPlaybackLimit} from '../utils/audioPlayback';
@@ -18,6 +18,8 @@ interface QuestionCardProps {
   onAudioCompleted?: () => void;
   showAnswer?: boolean;
   readOnly?: boolean;
+  // Teacher read-only previews may still listen; a frozen attempt must not.
+  audioDisabled?: boolean;
   fontSize?: 'normal' | 'large' | 'xlarge';
 }
 
@@ -33,6 +35,7 @@ export const QuestionCard: React.FC<QuestionCardProps> = ({
   onAudioCompleted,
   showAnswer = false,
   readOnly = false,
+  audioDisabled = false,
   fontSize = 'normal',
 }) => {
   const qType = question.type || 'multiple_choice';
@@ -42,6 +45,10 @@ export const QuestionCard: React.FC<QuestionCardProps> = ({
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const playLimit = audioPlaybackLimit(question);
   const isAudioLocked = playLimit !== null && playCount >= playLimit;
+  useEffect(() => {
+    const element=audioRef.current;
+    return () => { element?.pause(); };
+  }, [question.audioUrl, isAudioLocked, audioDisabled]);
 
   const fontSizeClass =
     fontSize === 'xlarge'
@@ -51,7 +58,7 @@ export const QuestionCard: React.FC<QuestionCardProps> = ({
       : 'text-sm sm:text-base';
 
   const handleAudioPlay = () => {
-    if (playLimit !== null && playCount >= playLimit) {
+    if (audioDisabled || (playLimit !== null && playCount >= playLimit)) {
       if (audioRef.current) {
         audioRef.current.pause();
       }
@@ -60,7 +67,7 @@ export const QuestionCard: React.FC<QuestionCardProps> = ({
   };
 
   const handleAudioEnded = () => {
-    if (playLimit !== null) {
+    if (!audioDisabled && playLimit !== null) {
       if (onAudioCompleted) onAudioCompleted();
       else setLocalPlayCount(prev => Math.min(prev+1,playLimit));
     }
@@ -93,11 +100,12 @@ export const QuestionCard: React.FC<QuestionCardProps> = ({
         </div>
 
         {/* Action: Flag */}
-        {!readOnly && onToggleFlag && (
+        {onToggleFlag && (
           <button
             type="button"
+            disabled={readOnly}
             onClick={onToggleFlag}
-            className={`flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-medium transition ${
+            className={`flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-medium transition disabled:opacity-60 ${
               isFlagged ? 'bg-amber-100 text-amber-700' : 'text-gray-400 hover:bg-gray-100 hover:text-gray-600'
             }`}
           >
@@ -138,7 +146,9 @@ export const QuestionCard: React.FC<QuestionCardProps> = ({
           </div>
 
           <div onContextMenu={e => e.preventDefault()} className="select-none">
-            {isAudioLocked ? (
+            {audioDisabled ? (
+              <p className="rounded-lg bg-white/90 p-2 text-center text-xs text-slate-600">Bài làm đã khóa, không thể nghe tiếp.</p>
+            ) : isAudioLocked ? (
               <div className="rounded-lg bg-white/90 p-2 text-center text-xs text-rose-600 font-semibold border border-rose-200 flex items-center justify-center gap-1.5">
                 <AlertCircle className="h-4 w-4" />
                 <span>Bạn đã sử dụng hết số lần nghe cho câu hỏi này ({playLimit} lần).</span>
