@@ -8,7 +8,7 @@ assert.equal(process.env.ZENOX_QA_LOCAL_DB,'1');const url=new URL(process.env.DA
 const prisma=new PrismaClient();
 (async()=>{const browser=await chromium.launch({headless:true,args:['--no-sandbox']});try{
  for(const viewport of [{width:1280,height:800},{width:390,height:844}]){
-  const teacher=await browser.newContext({viewport,serviceWorkers:'block'}),guest=await browser.newContext({viewport,serviceWorkers:'block'}),tag=String(viewport.width).padStart(5,'0'),id='qa-paper-read-'+tag,other=id+'-other',corrupt=id+'-duplicate';
+  const teacher=await browser.newContext({viewport,serviceWorkers:'block'}),guest=await browser.newContext({viewport,serviceWorkers:'block'}),tag=String(viewport.width).padStart(5,'0'),id='qa-paper-read-binding-'+tag,other=id+'-other',corrupt=id+'-duplicate';
   let r=await teacher.request.post(base+'/api/auth/register',{data:{phone:'09391'+tag,fullName:'QA Paper Boundary Teacher',password:'QA-Paper-12345'}});assert.equal(r.status(),200,await r.text());
   const question={id:1,type:'multiple_choice',rawText:'QA',content:'QA paper exact',score:10,options:[{key:'A',content:'QA paper A'},{key:'B',content:'QA paper B'}],correctAnswer:'A'};
   const make=async(paper,questions)=>{let r=await teacher.request.post(base+'/api/exams',{data:{publish:true,exam:{id:paper,title:paper,durationMinutes:20,totalQuestions:questions.length,isPublic:true,createdAt:new Date().toISOString(),questions}}});assert.equal(r.status(),200,await r.text());};
