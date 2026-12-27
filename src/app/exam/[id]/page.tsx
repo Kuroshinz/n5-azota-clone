@@ -1,5 +1,6 @@
 'use client';
 import {oversizedAnswerIds,MAX_ANSWER_TEXT_CHARS,answerTextTooLong,answerCountTooHigh,MAX_ANSWER_COUNT,withAnswer} from '../../../utils/answerLimits';
+import {matchesAttemptLease} from '../../../utils/attemptLease';
 import {matchesSubmissionReceipt} from '../../../utils/submissionReceipt';
 import {guestIdentityError} from '../../../utils/guestIdentity';
 import {examRequestJson} from '../../../utils/examRequest';
@@ -678,9 +679,13 @@ function ExamSession() {
       try{
         const {response,data}=await examRequestJson('/api/exams/'+encodeURIComponent(examId)+'/attempt',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({attemptId:pendingAttempt.current,examVersion:version.current,ticket:ticket.current,expectedUserId:startingCandidate.userId})});
         if(!mounted.current)return;
-        if(!response.ok||!data.success||typeof data.attemptToken!=='string'||!Number.isFinite(data.deadline)||!Number.isFinite(data.serverNow)){
+        if(!response.ok||!data.success){
           setAccessError(data.error||'Máy chủ chưa xác nhận bắt đầu bài thi. Hãy thử lại.');
           if(data.code==='EXAM_NOT_STARTED'||data.code==='EXAM_ENDED')setScheduleBlocked(data.code);
+          return;
+        }
+        if(!matchesAttemptLease(data,{examId,attemptId:pendingAttempt.current!,examVersion:version.current,userId:startingCandidate.userId})){
+          setAccessError('Mã xác nhận bắt đầu không khớp với lượt thi này. Chưa mở bài; hãy thử lại.');
           return;
         }
         serverClock.sync(data.serverNow);
@@ -1104,6 +1109,7 @@ function ExamSession() {
                   <input
                     type="text"
                     value={studentName}
+                    disabled={checking || isRecovering}
                     onChange={e => setStudentName(e.target.value)}
                     placeholder="Nhập họ và tên của bạn để nộp bài..."
                     className="w-full rounded-xl border border-gray-300 py-2.5 pl-10 pr-4 text-sm font-medium focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500 bg-white"
@@ -1120,6 +1126,7 @@ function ExamSession() {
                   <input
                     type="text"
                     value={studentPhone}
+                    disabled={checking || isRecovering}
                     onChange={e => setStudentPhone(e.target.value)}
                     placeholder="Ví dụ: Lớp 12A1 hoặc 0912..."
                     className="w-full rounded-xl border border-gray-300 py-2.5 pl-10 pr-4 text-sm font-medium focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500 bg-white"
@@ -1151,6 +1158,7 @@ function ExamSession() {
                 <input
                   type="password"
                   value={passwordInput}
+                  disabled={checking || isRecovering}
                   onChange={e => setPasswordInput(e.target.value)}
                   placeholder="Nhập mật khẩu do giáo viên cung cấp..."
                   className="w-full rounded-xl border border-gray-300 py-2.5 pl-10 pr-4 text-sm font-medium focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500"

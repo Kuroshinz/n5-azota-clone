@@ -19,7 +19,7 @@ const base='http://127.0.0.1:'+Number(process.env.QA_PORT||3108),version='c'.rep
    }
    if(path==='/api/exams/'+exam.id+'/attempt'){
     starts++;attemptId=route.request().postDataJSON().attemptId;const now=Date.now();leaseDeadline=now+120000;
-    return reply({success:true,attemptToken:now+'.'+leaseDeadline+'.'+version,serverNow:now,deadline:leaseDeadline});
+    return reply({success:true,examId:exam.id,attemptId:route.request().postDataJSON().attemptId,examVersion:version,userId:null,attemptToken:now+'.'+leaseDeadline+'.'+version,serverNow:now,deadline:leaseDeadline});
    }
    if(path==='/api/submissions'&&route.request().method()==='POST'){posts.push(route.request().postDataJSON());return reply({success:false,error:'Synthetic network error'},503);}
    return reply({success:false},404);
