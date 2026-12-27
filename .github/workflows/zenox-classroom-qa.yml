@@ -1,7 +1,7 @@
 name: Zenox classroom disposable localhost QA
 on:
   push:
-    branches: [qa/classroom-parser-whitespace-20261227]
+    branches: [qa/classroom-exam-entry-timeout-20261227]
 permissions:
   contents: read
 jobs:

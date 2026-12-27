@@ -1,4 +1,5 @@
 'use client';
+import {examRequestJson} from '../../../utils/examRequest';
 import {SessionRetryNotice} from '@/components/SessionRetryNotice';
 
 import React, { useState, useEffect, useRef } from 'react';
@@ -334,9 +335,8 @@ function ExamSession() {
     setScheduleBlocked(null);
     setAccessError(null);
     // 2. Fetch official exam from server database
-    fetch(`/api/exams/${encodeURIComponent(examId)}`, {cache:'no-store',headers:{'x-zenox-expected-user':expectedActor}})
-      .then(res => res.json())
-      .then(data => {
+    examRequestJson(`/api/exams/${encodeURIComponent(examId)}`, {cache:'no-store',headers:{'x-zenox-expected-user':expectedActor}})
+      .then(({data}) => {
         if (!active) return;
         if (data.success && data.exam) {
           if (isPreview && !data.isAuthor) {
@@ -517,7 +517,7 @@ function ExamSession() {
   };
 
   const handleToggleFlag = (questionId: number) => {
-    if(storageConflictRef.current)return;
+    if(storageConflictRef.current||draftPending.current||autoCollect.current||submitInFlight.current||submitError||finished.current||serverTime()>=deadline.current)return;
     const next = new Set(latestFlags.current);
     if (next.has(questionId)) next.delete(questionId);
     else next.add(questionId);
@@ -563,19 +563,19 @@ function ExamSession() {
     if (locked) {
       setChecking(true);
       try {
-        const response = await fetch('/api/auth/exam-access', {
+        const {response,data:access} = await examRequestJson('/api/auth/exam-access', {
           method:'POST',headers:{'Content-Type':'application/json','x-zenox-expected-user':expectedActor},
           body:JSON.stringify({id:examId,pin:passwordInput})
         });
+        if(!mounted.current)return;
         if (!response.ok) {
-          const error=await response.json().catch(()=>null);
-          setAccessError(identityConflict(error)?identityChangedMessage:response.status === 429 ? 'Thử lại sau một phút.' : response.status === 403 ? 'PIN chưa đúng.' : 'Không xác thực được PIN.');
+          setAccessError(identityConflict(access)?identityChangedMessage:response.status === 429 ? 'Thử lại sau một phút.' : response.status === 403 ? 'PIN chưa đúng.' : 'Không xác thực được PIN.');
           return;
         }
-        const access = await response.json();
-        const data = await fetch('/api/exams/' + encodeURIComponent(examId), {
+        const {data} = await examRequestJson('/api/exams/' + encodeURIComponent(examId), {
           cache:'no-store',headers:{'x-exam-ticket':access.ticket,'x-zenox-expected-user':expectedActor}
-        }).then(r=>r.json());
+        });
+        if(!mounted.current)return;
         if(identityConflict(data)){setAccessError(identityChangedMessage);return;}
         serverClock.sync(data.serverNow);
         if(data.scheduleBlocked){setScheduleBlocked(data.scheduleBlocked);setAccessError('Đề thi không còn trong thời gian mở.');return;}
@@ -654,6 +654,7 @@ function ExamSession() {
       }
       finally { setChecking(false); }
     }
+    if(!mounted.current)return;
     const resumedDifferentVersion=Boolean(resume?.saved.examVersion&&resume.saved.examVersion!==version.current);
     if (resume) {
       const { saved } = resume;
@@ -668,8 +669,8 @@ function ExamSession() {
     if(!isPreview && !attemptToken.current && !resumedDifferentVersion){
       setChecking(true);
       try{
-        const response=await fetch('/api/exams/'+encodeURIComponent(examId)+'/attempt',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({attemptId:pendingAttempt.current,examVersion:version.current,ticket:ticket.current,expectedUserId:startingCandidate.userId})});
-        const data=await response.json();
+        const {response,data}=await examRequestJson('/api/exams/'+encodeURIComponent(examId)+'/attempt',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({attemptId:pendingAttempt.current,examVersion:version.current,ticket:ticket.current,expectedUserId:startingCandidate.userId})});
+        if(!mounted.current)return;
         if(!response.ok||!data.success||typeof data.attemptToken!=='string'||!Number.isFinite(data.deadline)||!Number.isFinite(data.serverNow)){
           setAccessError(data.error||'Máy chủ chưa xác nhận bắt đầu bài thi. Hãy thử lại.');
           if(data.code==='EXAM_NOT_STARTED'||data.code==='EXAM_ENDED')setScheduleBlocked(data.code);
@@ -687,8 +688,8 @@ function ExamSession() {
     // Apply shuffling
     const shuffled = shuffleExamQuestions(
       questionsToDisplay,
-      exam.settings?.shuffleQuestions ?? false,
-      exam.settings?.shuffleOptions ?? false
+      activeExam.settings?.shuffleQuestions ?? false,
+      activeExam.settings?.shuffleOptions ?? false
     );
     const ordered=resume?.ordered ?? shuffled;
     if(!mounted.current)return;
@@ -741,7 +742,7 @@ function ExamSession() {
     setIdentityError(null);
     try {
       const finalReport = getReport();
-      const response = await fetch('/api/submissions', {
+      const {response,data} = await examRequestJson('/api/submissions', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -758,7 +759,7 @@ function ExamSession() {
           isPreview,
         }),
       });
-      const data = await response.json();
+      if(!mounted.current)return;
       const submission: Submission | undefined = data.submission;
       if (!response.ok || !data.success || typeof submission?.id!=='string' || !submission.id) {
         if(['ATTEMPT_IDENTITY_CHANGED','AUTH_SESSION_INVALID'].includes(data.code))setIdentityError(data.error||'Phiên đăng nhập đã thay đổi. Hãy dùng lại đúng tài khoản ban đầu.');
@@ -792,10 +793,10 @@ function ExamSession() {
       setHasStarted(false);
       router.push(`/exam/${encodeURIComponent(examId)}/result/${encodeURIComponent(submission.id)}`);
     } catch {
-      setSubmitError(true);
+      if(mounted.current)setSubmitError(true);
     } finally {
       submitInFlight.current = false;
-      setIsSubmitting(false);
+      if(mounted.current)setIsSubmitting(false);
     }
   };
 
@@ -843,9 +844,8 @@ function ExamSession() {
       const receipt=!pendingProof&&!hasStarted?readConfirmedReceipt(sessionStorage.getItem(confirmedReceiptKey((await lookupSavedIdentity()).index))):null;
       const proof=pendingProof||(receipt&&{attemptId:receipt.attemptId,examVersion:receipt.examVersion,attemptToken:receipt.attemptToken});
       if(!proof){setRecoverMessage('Không tìm thấy bản nháp đang chờ xác nhận hoặc mã xác nhận nộp bài trong thẻ này.');return;}
-      const response=await fetch('/api/submissions/recover',{method:'POST',headers:{'Content-Type':'application/json'},
+      const {response,data}=await examRequestJson('/api/submissions/recover',{method:'POST',headers:{'Content-Type':'application/json'},
         body:JSON.stringify({examId,...proof,expectedUserId:hasStarted?candidate.current?.userId:user?.id??null})});
-      const data=await response.json();
       if(!mounted.current)return;
       if(!response.ok||!data.success||typeof data.submissionId!=='string'||!/^sub-[a-f0-9]{64}$/.test(data.submissionId)){
         setRecoverMessage(data.error||'Chưa xác nhận được bài đã nộp. Bản nháp vẫn được giữ.');return;
@@ -1194,6 +1194,9 @@ function ExamSession() {
     );
   }
 
+  // The persisted pending marker is monotonic. Do not advertise editable
+  // controls once the answer sheet is frozen, even when acknowledgement fails.
+  const answerSheetFrozen = storageConflict || isAutoSubmitting || isSubmitting || submitError || draftPending.current || timeLeftSeconds === 0;
   // Active Exam Taking Screen
   return (
     <div className="zenox-workspace min-h-screen pb-16">
@@ -1204,7 +1207,7 @@ function ExamSession() {
             <button type="button" onClick={downloadDraft} className="zenox-primary rounded-lg px-3 py-2 font-semibold">Tải bản nháp</button>
           ) : (
             <div className="flex flex-wrap gap-2">
-              <button type="button" onClick={() => handleSubmitExam()} className="zenox-primary rounded-lg px-3 py-2 font-semibold">Thử nộp lại</button>
+              <button type="button" disabled={isRecovering} onClick={() => handleSubmitExam()} className="zenox-primary rounded-lg px-3 py-2 font-semibold">Thử nộp lại</button>
               <button type="button" onClick={downloadDraft} className="rounded-lg border border-amber-400 px-3 py-2 font-semibold">Tải bản nháp</button>
             </div>
           )}
@@ -1212,6 +1215,7 @@ function ExamSession() {
           {recoverMessage&&<p role="status" className="w-full text-xs">{recoverMessage}</p>}
         </div>
       )}
+      {answerSheetFrozen&&!storageConflict&&!submitError&&<div role="status" className="mx-auto max-w-7xl border-b border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-950">Bài làm đã được khóa để nộp. Vui lòng chờ máy chủ xác nhận.</div>}
       {sessionWarning&&!submitError&&<div role="status" className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-2 border-b border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-950">
         <p className="min-w-0">Phiên đăng nhập đã thay đổi. Bài làm và giờ thi vẫn được giữ nguyên. {isProctoringEnabled?'Hãy báo giáo viên; chuyển thẻ có thể bị tính vi phạm.':'Hãy đăng nhập lại đúng tài khoản trong thẻ khác trước khi nộp bài.'}</p>
         <button type="button" onClick={downloadDraft} className="rounded-lg border border-amber-300 px-3 py-2 text-xs font-semibold">Tải bản nháp hiện tại</button>
@@ -1292,7 +1296,7 @@ function ExamSession() {
 
             <button
               type="button"
-              disabled={storageConflict || isAutoSubmitting || isSubmitting || submitError}
+              disabled={answerSheetFrozen}
               onClick={() => {if(!storageConflictRef.current)setShowConfirmSubmit(true);}}
               className="rounded-xl bg-indigo-600 px-3 sm:px-4 py-1.5 sm:py-2 text-xs font-bold text-white shadow-md hover:bg-indigo-700 active:scale-95 transition disabled:opacity-50 touch-manipulation cursor-pointer"
             >
@@ -1439,7 +1443,8 @@ function ExamSession() {
                   onToggleFlag={() => handleToggleFlag(q.id)}
                   audioPlayCount={audioPlays[q.id]??0}
                   onAudioCompleted={() => handleAudioCompleted(q)}
-                  readOnly={storageConflict}
+                  readOnly={answerSheetFrozen}
+                  audioDisabled={answerSheetFrozen}
                   showAnswer={false}
                   fontSize={fontSize}
                 />
@@ -1458,7 +1463,8 @@ function ExamSession() {
                     onToggleFlag={() => handleToggleFlag(displayQuestions[currentQuestionIndex].id)}
                     audioPlayCount={audioPlays[displayQuestions[currentQuestionIndex].id]??0}
                     onAudioCompleted={() => handleAudioCompleted(displayQuestions[currentQuestionIndex])}
-                    readOnly={storageConflict}
+                    readOnly={answerSheetFrozen}
+                    audioDisabled={answerSheetFrozen}
                     showAnswer={false}
                     fontSize={fontSize}
                   />
