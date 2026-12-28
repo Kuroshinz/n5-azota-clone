@@ -6,7 +6,12 @@ import {ExamEditConflict,rowEditRevision} from './examVersion';
 
 export const examDeletionBlocked = 'Đề đã có bài nộp. Hãy chuyển đề sang riêng tư để giữ lại bảng điểm và lịch sử.';
 export class ExamHasSubmissions extends Error {
-  constructor(message=examDeletionBlocked) { super(message); }
+  constructor() { super(examDeletionBlocked); }
+}
+
+export const examAssignmentDeletionBlocked = 'Đề đã được giao cho lớp. Hãy giữ lại đề để bảo toàn phiên bản và bảng điểm đã giao.';
+export class ExamHasAssignments extends Error {
+  constructor() { super(examAssignmentDeletionBlocked); }
 }
 
 // A PostgreSQL FK insert takes a key-share lock on its parent exam. Acquire
@@ -32,7 +37,7 @@ export async function deleteEmptyExams(ids: string[],expected?:ExamDeletionRevis
     if(revisions&&(rows.length!==existingIds.length||rows.some(row=>rowEditRevision(row)!==revisions.get(row.id))))throw new ExamEditConflict();
     if(authority&&!authority.adminOnly&&rows.length!==existingIds.length)throw new ExamEditConflict();
     if (!existingIds.length) return 0;
-    if(await hasClassroomExamDependencies(tx,existingIds))throw new ExamHasSubmissions('Đề đã được giao trong Classroom. Giữ đề và lịch sử lớp.');
+    if(await hasClassroomExamDependencies(tx,existingIds))throw new ExamHasAssignments();
     const count = await tx.submission.count({where:{examId:{in:existingIds}}});
     if (count > 0) throw new ExamHasSubmissions();
     const result = await tx.exam.deleteMany({where:{id:{in:existingIds}}});

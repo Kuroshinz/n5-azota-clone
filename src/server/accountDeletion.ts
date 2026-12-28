@@ -45,7 +45,7 @@ export async function deleteUnusedAccounts(actorId: string, ids: string[], expec
     }
     const examCount = await tx.exam.count({where:{authorId:{in:targets}}});
     const submissionCount = await tx.submission.count({where:{userId:{in:targets}}});
-    if(await hasClassroomAccountDependencies(tx,targets))throw new AccountDeletionConflict(409,'USER_HAS_RECORDS','Không thể xóa tài khoản có lịch sử Classroom.');
+    if(await hasClassroomAccountDependencies(tx,targets))throw new AccountDeletionConflict(409,'USER_HAS_CLASSROOM_RECORDS','Tài khoản có liên kết lớp học hoặc lịch sử giao đề. Hãy giữ lại để bảo toàn hồ sơ và bảng điểm.');
     if (examCount || submissionCount) {
       throw new AccountDeletionConflict(409, 'USER_HAS_RECORDS', accountDeletionBlocked);
     }

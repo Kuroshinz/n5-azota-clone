@@ -11,7 +11,7 @@ import { ExamEditConflict, examVersion, validEditRevision, checkEditRevision } f
 import { examSettingsError, mergeExamSettings } from '@/utils/examSettings';
 import { isDeepStrictEqual } from 'node:util';
 import { validExamQuestionSet } from '@/utils/examReview';
-import { ExamHasSubmissions, examDeletionBlocked } from '@/server/examDeletion';
+import { ExamHasSubmissions, examDeletionBlocked, ExamHasAssignments, examAssignmentDeletionBlocked } from '@/server/examDeletion';
 import { admits } from '@/server/examPin';
 import { NextRequest, NextResponse } from 'next/server';
 import { examService } from '@/server/examService';
@@ -182,6 +182,7 @@ export async function DELETE(
     const authFailure = authErrorResponse(error);
     if (authFailure) return authFailure;
     if(error instanceof ExamMutationForbidden)return NextResponse.json({success:false,code:error.code,error:error.message},{status:403});
+    if (error instanceof ExamHasAssignments) return NextResponse.json({success:false,code:'EXAM_HAS_ASSIGNMENTS',error:examAssignmentDeletionBlocked}, {status:409});
     if (error instanceof ExamHasSubmissions) return NextResponse.json({success:false,error:examDeletionBlocked}, {status:409});
     if(error instanceof ExamEditConflict)return NextResponse.json({success:false,code:'EXAM_EDIT_CONFLICT',error:'Đề đã thay đổi kể từ lúc xác nhận. Tải lại danh sách và kiểm tra trước khi xóa.'},{status:409});
     return NextResponse.json({ success: false, error: 'Máy chủ chưa xác nhận xóa đề.' }, { status: 503 });

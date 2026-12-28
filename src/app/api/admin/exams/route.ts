@@ -10,7 +10,7 @@ import { authErrorResponse } from '@/server/authErrors';
 import { ExamEditConflict, validEditRevision, checkEditRevision, rowEditRevision } from '@/server/examVersion';
 import { examCode, normalizeExamCode } from '@/utils/examCode';
 import { examSettingsError, mergeExamSettings } from '@/utils/examSettings';
-import { deleteEmptyExams, ExamHasSubmissions, examDeletionBlocked, type ExamDeletionRevision } from '@/server/examDeletion';
+import { deleteEmptyExams, ExamHasSubmissions, examDeletionBlocked, ExamHasAssignments, examAssignmentDeletionBlocked, type ExamDeletionRevision } from '@/server/examDeletion';
 import { safeJSON } from '@/server/examPin';
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma, isDatabaseConfigured } from '@/server/prisma';
@@ -193,6 +193,7 @@ export async function POST(req: NextRequest) {
     if (authFailure) return authFailure;
     if(err instanceof ExamMutationForbidden)return NextResponse.json({success:false,code:err.code,error:err.message},{status:403});
     if (err instanceof InvalidExamPublication) return NextResponse.json({success:false,error:err.message},{status:400});
+    if (err instanceof ExamHasAssignments) return NextResponse.json({success:false,code:'EXAM_HAS_ASSIGNMENTS',error:examAssignmentDeletionBlocked}, {status:409});
     if (err instanceof ExamHasSubmissions) return NextResponse.json({success:false,error:examDeletionBlocked}, {status:409});
     if (err instanceof ExamEditConflict) return NextResponse.json({success:false,code:'EXAM_EDIT_CONFLICT',error:'Đề đã thay đổi kể từ lúc xác nhận. Hãy tải lại danh sách và kiểm tra trước khi tiếp tục.'},{status:409});
     return unavailable();
@@ -344,6 +345,7 @@ export async function DELETE(req: NextRequest) {
     const authFailure = authErrorResponse(err);
     if (authFailure) return authFailure;
     if(err instanceof ExamMutationForbidden)return NextResponse.json({success:false,code:err.code,error:err.message},{status:403});
+    if (err instanceof ExamHasAssignments) return NextResponse.json({success:false,code:'EXAM_HAS_ASSIGNMENTS',error:examAssignmentDeletionBlocked}, {status:409});
     if (err instanceof ExamHasSubmissions) return NextResponse.json({success:false,error:examDeletionBlocked}, {status:409});
     if (err instanceof ExamEditConflict) return NextResponse.json({success:false,code:'EXAM_EDIT_CONFLICT',error:'Đề đã thay đổi kể từ lúc xác nhận. Tải lại danh sách và kiểm tra trước khi xóa.'},{status:409});
     return unavailable();
