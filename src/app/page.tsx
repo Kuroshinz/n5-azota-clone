@@ -8,7 +8,8 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '../context/AuthContext';
 import { Exam, Submission } from '../types/exam';
-import { GraduationCap, KeyRound, Zap, Flame } from 'lucide-react';
+import { KeyRound, Flame } from 'lucide-react';
+import {Navbar} from '@/components/Navbar';
 import {
   BookOpen,
   Search,
@@ -157,21 +158,19 @@ export default function StudentDashboardPage() {
   if(!authLoading&&unknownSession)return <SessionRetryNotice onRetry={()=>void refreshUser()}/>;
   return (
     <>
+      <Navbar sectionLabel={activeTab==='history'?'Lịch sử làm bài':'Trang chủ'}/>
+      <div className="zx-home">
       <div className="zd-top">
         <form onSubmit={handleEnterCode}><KeyRound size={20}/><input required aria-label="Mã đề hoặc liên kết" placeholder="Nhập mã đề, VD: K7XM-RT8P" value={examCodeInput} onChange={e => setExamCodeInput(e.target.value)}/><button>Vào thi <ArrowRight size={17}/></button></form>
-        <Link href="/settings" aria-label="Tài khoản">{user?.fullName?.slice(0,1) || 'Z'}</Link>
       </div>
       <header className="zd-hero">
         <div>
-          <small>{clock ? new Date(clock).toLocaleDateString('vi-VN',{timeZone:'Asia/Ho_Chi_Minh', weekday:'long',day:'numeric',month:'long'}) : 'Zenox Exam'}</small>
-          <p>Xin chào,</p>
-          <h1>{user?.fullName || 'Bạn'}</h1>
+          <p className="zd-home-date">{clock ? new Date(clock).toLocaleDateString('vi-VN',{timeZone:'Asia/Ho_Chi_Minh', weekday:'long',day:'numeric',month:'long'}) : 'Trang chủ'}</p>
+          <h1>Xin chào, {user?.fullName || 'bạn'}</h1>
           <p>{ready && report.days.has(report.today) ? 'Bạn đã học hôm nay. Xem lại kết quả để tìm câu cần ôn.' : 'Nhập mã đề để bắt đầu hoặc chọn một bài đã làm để luyện lại.'}</p>
           <button onClick={() => openList('history')}>Xem lịch sử làm bài <ArrowRight size={18}/></button>
         </div>
-        <div className="zd-art" aria-hidden="true"><b><GraduationCap size={82}/><Zap fill="#ffdb2d" color="#ffdb2d" size={90}/></b>
-          {ready && <strong><Flame color="#f97316"/>{report.streak} ngày</strong>}
-        </div>
+        {ready&&<div className="zd-home-streak"><span><Flame size={22}/></span><div><strong>{report.streak} ngày</strong><p>Chuỗi học tập</p></div></div>}
       </header>
       <section className="zd-week">
         <div><h2>Tuần này của bạn</h2><button onClick={() => openList('history')}>Xem lịch sử ›</button></div>
@@ -560,6 +559,7 @@ export default function StudentDashboardPage() {
           </div>
         )}
       </main>
+      </div>
     </>
   );
 }

@@ -58,7 +58,7 @@ export default function ClassroomWorkspace(){
   const [opens,setOpens]=useState(''),[closes,setCloses]=useState('');
   const [classPending,setClassPending]=useState<ClassCreationIntent|null>(null),[classStorageBlocked,setClassStorageBlocked]=useState(false);
   const [assignPending,setAssignPending]=useState<AssignmentIntent|null>(null),[assignStorageBlocked,setAssignStorageBlocked]=useState(false);
-  const [actionBusy,setBusy]=useState(false),[refreshing,setRefreshing]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState('');
+  const [actionBusy,setBusy]=useState(false),[refreshing,setRefreshing]=useState(true),[error,setError]=useState(''),[notice,setNotice]=useState('');
   const busy=actionBusy||refreshing;
   const [attempt,setAttempt]=useState<Attempt|null>(null),[answers,setAnswers]=useState<Answers>({});
   const latestAnswers=useRef<Answers>({});
@@ -498,8 +498,8 @@ export default function ClassroomWorkspace(){
       <header className="zx-page-heading"><h1 className="text-2xl font-bold text-slate-900">Classroom</h1><p className="mt-1 text-sm text-slate-500">{data?.role==='teacher'?'Quản lý lớp, thành viên và bài tập':data?.role==='student'?'Lớp và bài tập của bạn':'Không gian lớp học trực tuyến'}</p></header>
       {error&&<div role="alert" className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm text-rose-900 break-words">{error}</div>}
       {notice&&<div role="status" className="rounded-xl bg-emerald-50 p-3 text-sm text-emerald-800">{notice}</div>}
-      {refreshing&&<p role="status" className="text-sm text-slate-600">Đang xác nhận lại dữ liệu lớp…</p>}
-      {!data?<section className={panel}>{attempt&&<p role="status">Bản nháp đang được giữ trên thiết bị. Đăng nhập lại đúng tài khoản để tiếp tục hoặc tải bản nháp.</p>}<button disabled={busy} className={button} onClick={()=>refresh().catch(e=>setError(e.message))}>Tải lại dữ liệu</button></section>:<>
+      {refreshing&&data&&<p role="status" className="text-sm text-slate-600">Đang xác nhận lại dữ liệu lớp…</p>}
+      {!data?refreshing?<section className={panel+' zx-class-loading'} role="status"><p className="text-sm font-semibold text-slate-600">Đang tải lớp học…</p><div aria-hidden="true" className="zx-load-grid"><div/><div/><div/><div/></div><div aria-hidden="true" className="zx-load-block"/></section>:<section className={panel}>{attempt&&<p role="status">Bản nháp đang được giữ trên thiết bị. Đăng nhập lại đúng tài khoản để tiếp tục hoặc tải bản nháp.</p>}<button disabled={busy} className={button} onClick={()=>refresh().catch(e=>setError(e.message))}>Tải lại dữ liệu</button></section>:<>
         {identityChanged&&<section className={panel}><p role="alert">Phiên đăng nhập đã thay đổi. Bản nháp cũ vẫn được giữ; hãy đăng nhập đúng tài khoản và tải lại dữ liệu để tiếp tục.</p></section>}
         {attempt&&!identityChanged&&<section className={panel}>
           <div className="flex flex-wrap items-center justify-between gap-2">

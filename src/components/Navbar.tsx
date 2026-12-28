@@ -7,6 +7,7 @@ import { GraduationCap, Home, Settings, LogOut, BookOpen, Plus, History, Shield,
 import { useAuth } from '@/context/AuthContext';
 
 function section(path: string) {
+  if(path === '/') return 'Trang chủ';
   if(path==='/teacher/dashboard') return 'Tổng quan giáo viên';
   if (path === '/classroom') return 'Classroom';
   if (path === '/admin') return 'Quản trị hệ thống';
@@ -36,7 +37,6 @@ export function Workspace({children}: {children: React.ReactNode}) {
 
   if (['/login','/register','/forgot-password'].includes(path)) return <div className="zx-auth">{children}</div>;
   if (path.endsWith('/print')) return <>{children}</>;
-  const managed = ['/teacher/dashboard','/teacher/exams','/classroom'].includes(path);
   const result = path.includes('/result/');
   if (path.startsWith('/exam/') && !path.endsWith('/leaderboard') && !result)
     return <div className="zx-focus">{children}</div>;
@@ -56,7 +56,7 @@ export function Workspace({children}: {children: React.ReactNode}) {
     try { localStorage.setItem('zenox:compact', compact ? '0' : '1'); } catch {}
   }
   return (
-    <div className={'zd' + (compact ? ' small' : '') + (path === '/' ? '' : ' zx-inner') + (managed ? ' zx-manage' : '')}>
+    <div className={'zd zx-inner' + (compact ? ' small' : '')}>
       <nav className="zd-side" aria-label="Điều hướng chính">
         <button className="zd-brand" aria-label="Thu gọn hoặc mở rộng menu" aria-expanded={!compact} onClick={toggle}>
           <GraduationCap size={26}/><span>Zenox Exam</span><span>«</span>
@@ -83,14 +83,14 @@ export function Workspace({children}: {children: React.ReactNode}) {
   );
 }
 
-export function Navbar({examTitle}: {examTitle?:string; showLinks?:boolean}) {
+export function Navbar({examTitle,sectionLabel}: {examTitle?:string; sectionLabel?:string; showLinks?:boolean}) {
   const path = usePathname() || '/';
   const {user,loading,sessionUnavailable} = useAuth();
   return <nav aria-label="Vị trí hiện tại" className="zx-bar">
     <Link href="/" aria-label="Zenox Exam"><GraduationCap size={23}/><span>Zenox Exam</span></Link>
     <ChevronRight size={15}/>
-    <strong>{section(path)}</strong>
+    <strong>{sectionLabel || section(path)}</strong>
     {examTitle && <span className="zx-caption">{examTitle}</span>}
-    {!loading&&!(sessionUnavailable&&!user)&&<Link href={user ? '/settings' : '/login'} aria-label={user ? 'Tài khoản' : 'Đăng nhập'}>{user?.fullName?.slice(0,1) || <LogIn size={18}/>}</Link>}
+    {!loading&&!(sessionUnavailable&&!user)&&<Link className="zx-account" href={user ? '/settings' : '/login'} aria-label={user ? 'Tài khoản' : 'Đăng nhập'}>{user?.fullName?.slice(0,1) || <LogIn size={18}/>}</Link>}
   </nav>;
 }
