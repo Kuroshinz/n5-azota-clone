@@ -34,8 +34,8 @@ try{
  const page=await t.newPage();await page.goto(base+'/teacher/dashboard');await page.getByRole('heading',{name:'Tổng quan giảng dạy'}).waitFor();
  await page.getByText('QA independent class',{exact:true}).waitFor();
  await page.setViewportSize({width:390,height:844});assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));await page.setViewportSize({width:1280,height:800});
- const oldCount=await t.request.delete(base+'/api/exams/'+id,{headers:{'x-exam-edit-revision':latest.editRevision,'x-zenox-confirm-purge-count':'1'}});assert.equal(oldCount.status(),409);
- const denied=await s.request.delete(base+'/api/exams/'+id,{headers:{'x-exam-edit-revision':latest.editRevision,'x-zenox-confirm-purge-count':'3'}});assert.equal(denied.status(),403);
+ const oldCount=await t.request.delete(base+'/api/exams/'+id,{headers:{'x-exam-edit-revision':latest.editRevision,'x-zenox-confirm-purge-count':'1'}});assert.equal(oldCount.status(),409,await oldCount.text());
+ const denied=await s.request.delete(base+'/api/exams/'+id,{headers:{'x-exam-edit-revision':latest.editRevision,'x-zenox-confirm-purge-count':'3'}});assert.equal(denied.status(),403,await denied.text());
  await page.goto(base+'/teacher/exams');const card=page.locator('div.group').filter({has:page.getByRole('heading',{name:'Lifecycle QA',exact:true})});
  await card.getByRole('button',{name:'Xóa đề thi'}).click();
  const dialog=page.getByRole('dialog',{name:'Xác nhận xóa đề thi?'});await dialog.waitFor();assert.ok(await dialog.getByRole('button',{name:'Xóa vĩnh viễn'}).isDisabled());

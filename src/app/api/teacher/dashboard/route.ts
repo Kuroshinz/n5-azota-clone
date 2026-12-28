@@ -23,11 +23,11 @@ export async function GET(request:NextRequest){
         tx.exam.findMany({where:{authorId:id},select:{id:true,title:true,settingsJson:true,isPublic:true,durationMinutes:true,createdAt:true,_count:{select:{submissions:true}}},orderBy:{createdAt:'desc'}}),
         tx.$queryRaw<Metrics[]>`WITH own_classes AS (
           SELECT c.id FROM zenox_classrooms c JOIN zenox_classroom_profiles p ON p.user_id=c.owner_id AND p.role='teacher' WHERE c.owner_id=${id}
-        ), assignments AS (SELECT a.* FROM zenox_assignments a JOIN own_classes c ON c.id=a.classroom_id LEFT JOIN zenox_assignment_cancellations k ON k.assignment_id=a.id WHERE k.assignment_id IS NULL),
+        ), own_assignments AS (SELECT a.* FROM zenox_assignments a JOIN own_classes c ON c.id=a.classroom_id), assignments AS (SELECT a.* FROM own_assignments a LEFT JOIN zenox_assignment_cancellations k ON k.assignment_id=a.id WHERE k.assignment_id IS NULL),
         recent AS (
           SELECT s.score,s."totalScore" AS total FROM submissions s JOIN exams e ON e.id=s."examId" WHERE e."authorId"=${id} AND s."submittedAt">=now()-interval '7 days'
           UNION ALL
-          SELECT t.score,t.total_score FROM zenox_assignment_attempts t JOIN assignments a ON a.id=t.assignment_id WHERE t.submitted_at>=now()-interval '7 days'
+          SELECT t.score,t.total_score FROM zenox_assignment_attempts t JOIN own_assignments a ON a.id=t.assignment_id WHERE t.submitted_at>=now()-interval '7 days'
         ), current_roster AS (
           SELECT r.assignment_id,r.user_id FROM zenox_assignment_roster r JOIN assignments a ON a.id=r.assignment_id LEFT JOIN zenox_assignment_revocations v ON v.assignment_id=r.assignment_id AND v.user_id=r.user_id WHERE v.assignment_id IS NULL AND now()>=a.opens_at AND now()<a.closes_at
         )

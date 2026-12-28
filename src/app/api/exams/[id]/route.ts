@@ -174,7 +174,7 @@ export async function DELETE(
     checkEditRevision(confirmed??undefined,existing);
     if(!existing.editRevision)throw new ExamEditConflict();
     const purge=request.headers.get('x-zenox-confirm-purge-count');
-    if(purge!==null&&(!confirmed||!/^\\d{1,10}$/.test(purge)||!Number.isSafeInteger(Number(purge))))return NextResponse.json({success:false,error:'Cần xác nhận phiên bản đề và số bài nộp trước khi xóa vĩnh viễn.'},{status:400});
+    if(purge!==null&&(!confirmed||!/^[0-9]{1,10}$/.test(purge)||!Number.isSafeInteger(Number(purge))))return NextResponse.json({success:false,error:'Cần xác nhận phiên bản đề và số bài nộp trước khi xóa vĩnh viễn.'},{status:400});
     const success = await examService.deleteExam(id,existing.editRevision,{actorId:currentUser.userId,session:currentUser},purge===null?undefined:Number(purge));
     if (!success) {
       return NextResponse.json({ success: false, error: 'Không thể xóa đề thi' }, { status: 400 });
