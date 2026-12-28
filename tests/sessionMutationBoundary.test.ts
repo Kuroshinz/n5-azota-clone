@@ -21,7 +21,7 @@ const actor={id:'actor',role:'ADMIN',phone:'0969000000',fullName:'QA Actor',pass
 const target={...actor,id:'target',role:'USER',phone:'0969000001'};
 const changed={...actor,passwordHash:'fake-after'};
 const paper={id:'paper',title:'QA paper',durationMinutes:20,totalQuestions:1,createdAt:new Date('2026-12-20'),authorId:target.id,isPublic:true,settingsJson:'{"showResultAfterSubmit":"hidden"}',questionsJson:JSON.stringify([{id:1,type:'multiple_choice',content:'QA?',rawText:'QA?',score:10,options:[{key:'A',content:'A'},{key:'B',content:'B'}],correctAnswer:'A'}]),author:null,_count:{submissions:0}};
-const grade={id:'grade',examId:paper.id,userId:target.id,studentName:'QA',studentPhone:null,score:10,totalScore:10,answersJson:'{"1":"A"}',proctoringReportJson:'{}',submittedAt:new Date('2026-12-20')};
+const grade={id:'grade',paperId:null,examId:paper.id,userId:target.id,studentName:'QA',studentPhone:null,score:10,totalScore:10,answersJson:'{"1":"A"}',proctoringReportJson:'{}',submittedAt:new Date('2026-12-20')};
 const revision=rowEditRevision(paper),token=authService.createToken({userId:actor.id,role:actor.role,fullName:actor.fullName},actor.passwordHash);
 const req=(url:string,method:string,body?:object,headers?:Record<string,string>)=>new NextRequest('http://localhost'+url,{method,headers:{authorization:'Bearer '+token,...headers},...(body?{body:JSON.stringify(body)}:{})});
 const attempt=()=>submit(req('/api/submissions','POST',{examId:paper.id,attemptId:crypto.randomUUID(),expectedUserId:actor.id,answers:{1:'A'}}));

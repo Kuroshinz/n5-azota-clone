@@ -361,7 +361,7 @@ export class ExamService {
       const include = {user:{select:{id:true,fullName:true,phone:true,email:true}}} as const;
       const prior = params.attemptId ? await tx.submission.findUnique({where:{id:submissionId},include}) : null;
       if (prior) {
-        return {alreadySubmitted:true as const,id:prior.id,examId:prior.examId,paperId:prior.paperId,userId:prior.userId,studentName:prior.studentName,
+        return {alreadySubmitted:true as const,id:prior.id,examId:prior.examId,...(prior.paperId?{paperId:prior.paperId}:{}),userId:prior.userId,studentName:prior.studentName,
           studentPhone:prior.studentPhone,score:prior.score,totalScore:prior.totalScore,
           ...readStoredAnswers(prior.answersJson),proctoringReport:readProctoringReport(prior.proctoringReportJson),
           submittedAt:prior.submittedAt.toISOString(),user:prior.user};
@@ -421,7 +421,7 @@ export class ExamService {
           return {
             id: record.id,
             examId: record.examId,
-            paperId: record.paperId,
+            ...(record.paperId?{paperId:record.paperId}:{}),
             userId: record.userId,
             studentName: record.studentName,
             studentPhone: record.studentPhone,
@@ -477,7 +477,7 @@ export class ExamService {
           return {
             id: record.id,
             examId: record.examId,
-            paperId: record.paperId,
+            ...(record.paperId?{paperId:record.paperId}:{}),
             userId: record.userId,
             studentName: record.studentName,
             studentPhone: record.studentPhone,

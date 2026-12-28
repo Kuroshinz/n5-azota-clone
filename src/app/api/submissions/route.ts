@@ -34,7 +34,7 @@ export async function GET(request: NextRequest) {
         if (!exam) return NextResponse.json({ success: false, error: 'Không tìm thấy đề thi' }, { status: 404,headers:privateResultHeaders });
         if (managesExam(exam, currentUser)) {
           const submissions = await examService.getSubmissions(examId,undefined,tx);
-          return NextResponse.json({ success: true, submissions, isAuthor: true, ...(includePaper?{exam,examVersion:examVersion(exam),papers:await examService.getSubmissionPapers(exam,submissions,tx)}:{}) }, { headers: privateResultHeaders });
+          return NextResponse.json({ success: true, submissions, isAuthor: true, ...(includePaper?{exam,examVersion:examVersion(exam),...(submissions.some(s=>s.paperId)?{papers:await examService.getSubmissionPapers(exam,submissions,tx)}:{})}:{}) }, { headers: privateResultHeaders });
         }
         if (includePaper) return NextResponse.json({success:false,error:'Không có quyền xem bảng điểm bài nộp'},{status:403,headers:privateResultHeaders});
         return NextResponse.json({ success: true, isAuthor: false,
