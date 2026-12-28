@@ -19,15 +19,15 @@ export type AttemptDraft = {
   submitted?: boolean;
 };
 
-export async function draftKey(examId: string, identity: string, retry: boolean, questions: Question[]) {
+export async function draftKey(examId: string, identity: string, retry: boolean, questions: Question[], slot?: string) {
   const content = questions.map(q => [q.id, q.type, q.content, q.options, q.subItems, q.audioUrl]);
-  const bytes = new TextEncoder().encode(JSON.stringify([examId, identity, retry, content]));
+  const bytes = new TextEncoder().encode(JSON.stringify(slot ? [examId, identity, retry, content, slot] : [examId, identity, retry, content]));
   const digest = await crypto.subtle.digest('SHA-256', bytes);
   return 'zenox:attempt:1:' + Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2, '0')).join('');
 }
 
-export async function draftIndexKey(examId:string,identity:string,retry:boolean) {
-  const bytes=new TextEncoder().encode(JSON.stringify([examId,identity,retry]));
+export async function draftIndexKey(examId:string,identity:string,retry:boolean,slot?:string) {
+  const bytes=new TextEncoder().encode(JSON.stringify(slot ? [examId,identity,retry,slot] : [examId,identity,retry]));
   const digest=await crypto.subtle.digest('SHA-256',bytes);
   return 'zenox:attempt:index:1:'+Array.from(new Uint8Array(digest),b=>b.toString(16).padStart(2,'0')).join('');
 }

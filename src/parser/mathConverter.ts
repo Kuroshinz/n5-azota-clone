@@ -189,7 +189,27 @@ export function sanitizeLatexFormula(formula: string): string {
  */
 export function normalizeMathFormulas(rawText: string): string {
   if (!rawText) return '';
-  return splitMarkdownImages(rawText).map(part=>part.kind==='image'?part.value:normalizeMathText(part.value)).join('');
+  return splitMarkdownImages(rawText).map(part=>part.kind==='image'?part.value:normalizeDelimitedMath(part.value)).join('');
+}
+
+/** Explicit math is already structured; never insert new delimiters inside it. */
+function normalizeDelimitedMath(text:string):string {
+  const explicit = /(?<!\\)(\$\$[\s\S]*?\$\$|\$(?!\$)(?:\\.|[^$\n\\])+?(?<!\\)\$|\\\[[\s\S]*?\\\]|\\\([\s\S]*?\\\)|\\begin\{equation\*?\}[\s\S]*?\\end\{equation\*?\})/g;
+  let result='',cursor=0;
+  for(const match of text.matchAll(explicit)){
+    const value=match[0],start=match.index!;
+    result+=normalizeMathText(text.slice(cursor,start));
+    if(value.startsWith('$$'))result+='$$'+sanitizeLatexFormula(value.slice(2,-2))+'$$';
+    else if(value.startsWith('$'))result+='$'+sanitizeLatexFormula(value.slice(1,-1))+'$';
+    else if(value.startsWith('\\('))result+='$'+sanitizeLatexFormula(value.slice(2,-2))+'$';
+    else if(value.startsWith('\\['))result+='$$'+sanitizeLatexFormula(value.slice(2,-2))+'$$';
+    else {
+      const formula=value.replace(/^\\begin\{equation\*?\}/,'').replace(/\\end\{equation\*?\}$/,'');
+      result+='$$'+sanitizeLatexFormula(formula)+'$$';
+    }
+    cursor=start+value.length;
+  }
+  return result+normalizeMathText(text.slice(cursor));
 }
 
 function normalizeMathText(rawText: string): string {
@@ -218,13 +238,7 @@ function normalizeMathText(rawText: string): string {
     // Remove AI/citation artifacts such as "[cite: 14]" or "[cite: 14, 15]"
     .replace(/\[\s*cite\s*:\s*[\d,\s]+\]/gi, '')
     // Replace non-breaking spaces with standard space
-    .replace(/\u00A0/g, ' ')
-    // Convert \[ ... \] display math to $$ ... $$
-    .replace(/\\\[([\s\S]*?)\\\]/g, (_m, inner) => `$$${inner}$$`)
-    // Convert \( ... \) inline math to $ ... $
-    .replace(/\\\(([\s\S]*?)\\\)/g, (_m, inner) => `$${inner}$`)
-    // Convert \begin{equation} ... \end{equation} to $$ ... $$
-    .replace(/\\begin\{equation\*?\}([\s\S]*?)\\end\{equation\*?\}/g, (_m, inner) => `$$${inner}$$`);
+    .replace(/\u00A0/g, ' ');
 
   // 1. Normalize Greek letters in text (π, ω, λ, Δ, Ω, μ, α, β, θ, φ)
   text = text

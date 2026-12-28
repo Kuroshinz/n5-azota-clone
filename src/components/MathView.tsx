@@ -173,7 +173,7 @@ const MathViewContent: React.FC<{ content: string }> = ({ content }) => {
                   return <span key={index} className="font-mono text-sm text-gray-800">{part}</span>;
                 }
               } else {
-                return <React.Fragment key={index}>{part}</React.Fragment>;
+                return <span key={index} className="whitespace-pre-wrap break-words">{part}</span>;
               }
             })}
           </React.Fragment>

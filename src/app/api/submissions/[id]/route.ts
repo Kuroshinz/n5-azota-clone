@@ -26,6 +26,7 @@ export async function GET(request: NextRequest, { params }: { params: { id: stri
         submission: manager ? submission : studentResult(submission, exam, viewer),
         exam: manager ? exam : studentReviewExam(exam, viewer),
         showPolicy,
+        practiceMode: Boolean(exam && !exam.settings?.enableProctoring),
         isScoreHidden: showPolicy === 'hidden',
         isAnswersHidden: showPolicy !== 'score_and_answers',
         isAuthor: manager,

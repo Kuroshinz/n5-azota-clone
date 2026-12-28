@@ -28,9 +28,11 @@ try{for(const viewport of [{width:1280,height:800},{width:390,height:844}]){
   await p.goto(base+'/exam/'+id);await input().fill('Wrong fixture identity');
   await p.getByRole('button',{name:'Kiểm tra bài đã nộp'}).click();await p.getByText('Không tìm thấy bản nháp đang chờ xác nhận hoặc mã xác nhận nộp bài trong thẻ này.').waitFor();assert.equal(recoveries,0);
   await input().fill(name);
-  await p.getByRole('button',{name:'Bắt đầu làm bài thi'}).click();await p.getByText('Lượt thi này đã có mã xác nhận nộp bài.',{exact:false}).waitFor();
-  assert.equal(attempts,1);assert.equal(posts,1);
-  const link=p.getByRole('link',{name:'Mở lượt khác trong thẻ mới (giữ bản nháp cũ)'});assert.equal(await link.getAttribute('rel'),'noopener noreferrer');
+  await p.getByRole('button',{name:'Bắt đầu làm bài thi'}).click();
+  await p.waitForURL('**/exam/'+id+'?practiceFrom='+official);
+  assert.equal(attempts,1);assert.equal(posts,1);assert.deepEqual(await snap(),before);
+  // Recovery remains available in the original slot.
+  await p.goto(base+'/exam/'+id);await input().fill(name);
   const [sw,w]=await p.evaluate(()=>[document.documentElement.scrollWidth,innerWidth]);assert.ok(sw<=w+1);
   const recovery=p.waitForResponse(r=>r.url().endsWith('/api/submissions/recover')&&r.request().method()==='POST');
   await p.getByRole('button',{name:'Kiểm tra bài đã nộp'}).click();r=await recovery;assert.equal(r.status(),200);assert.equal((await r.json()).submissionId,official);

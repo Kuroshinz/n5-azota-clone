@@ -5,6 +5,7 @@ import { Question, Option, SubQuestionItem, OptionKey } from '../types/exam';
 import { normalizeQuestion } from '../parser/examParser';
 import { hasFormulaOrCharacterIssue, fixQuestionFormulaErrors } from '../parser/mathConverter';
 import { MathView } from './MathView';
+import {QuestionImageInput} from './QuestionImageInput';
 import {
   Volume2,
   Trash2,
@@ -418,7 +419,8 @@ export const QuestionEditorCard: React.FC<QuestionEditorCardProps> = ({
           <label className="block text-xs font-semibold text-gray-700">
             Nội dung câu hỏi:
           </label>
-          <div className="flex items-center gap-1.5">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <QuestionImageInput value={question.content||''} onChange={handleContentChange} label="Thêm ảnh vào câu hỏi"/>
             <button
               type="button"
               onClick={() => {
@@ -452,7 +454,7 @@ export const QuestionEditorCard: React.FC<QuestionEditorCardProps> = ({
           className="w-full rounded-xl border border-gray-200 p-3 text-sm text-gray-800 focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500 font-normal leading-relaxed"
         />
 
-        {showPreview && question.content && (
+        {(showPreview || question.content?.includes('![Hình vẽ]')) && question.content && (
           <div className="mt-2 rounded-xl bg-slate-50 p-3 border border-slate-200 text-sm">
             <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wide block mb-1">
               Xem trước câu hỏi:
@@ -538,6 +540,7 @@ export const QuestionEditorCard: React.FC<QuestionEditorCardProps> = ({
                       className="min-w-0 flex-1 basis-24 bg-transparent text-sm text-gray-800 focus:outline-none"
                     />
 
+                    <QuestionImageInput value={opt.content} onChange={value=>handleOptionContentChange(idx,value)} label={'Thêm ảnh vào đáp án '+opt.key}/>
                     {isCorrect && (
                       <span className="text-[11px] font-bold text-emerald-700 shrink-0 flex items-center gap-0.5">
                         <Check className="h-3 w-3" /> Đúng
@@ -650,6 +653,7 @@ export const QuestionEditorCard: React.FC<QuestionEditorCardProps> = ({
                   </div>
                 </div>
 
+                <QuestionImageInput value={item.content} onChange={value=>handleSubItemContentChange(idx,value)} label={'Thêm ảnh vào ý '+item.key}/>
                 {(showPreview || hasFormulaSyntax(item.content)) && item.content.trim() && (
                   <div className="mt-2 border-t border-gray-100/80 pt-1.5 pl-6 text-xs text-gray-800 flex items-center gap-1.5">
                     <span className="rounded bg-slate-100 px-1 py-0.2 text-[10px] font-bold text-slate-500">
@@ -690,6 +694,7 @@ export const QuestionEditorCard: React.FC<QuestionEditorCardProps> = ({
         <label className="block text-xs font-semibold text-gray-700 mb-1">
           Lời giải chi tiết (hiển thị sau khi nộp bài):
         </label>
+        <QuestionImageInput value={question.explanation||''} onChange={handleExplanationChange} label="Thêm ảnh vào lời giải"/>
         <textarea
           rows={2}
           value={question.explanation || ''}
@@ -698,7 +703,7 @@ export const QuestionEditorCard: React.FC<QuestionEditorCardProps> = ({
           className="w-full rounded-xl border border-gray-200 p-2.5 text-xs text-gray-800 focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500 font-normal leading-relaxed"
         />
 
-        {showPreview && question.explanation && (
+        {(showPreview || question.explanation?.includes('![Hình vẽ]')) && question.explanation && (
           <div className="mt-2 rounded-xl bg-slate-50 p-2.5 border border-slate-200 text-xs">
             <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wide block mb-1">
               Xem trước lời giải:

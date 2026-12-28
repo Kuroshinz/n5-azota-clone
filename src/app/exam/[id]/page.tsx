@@ -16,6 +16,7 @@ import { mergeTrueFalseAnswer } from '../../../utils/trueFalseAnswer';
 import { Exam, Question, StudentAnswerValue, SubQuestionItem, Submission, DEFAULT_EXAM_SETTINGS } from '../../../types/exam';
 import { draftIndexKey, draftKey, questionOrder, readAttempt, secondsLeft, inspectDraftForStart, findDraftBackup, prepareDraftBackup, pendingDraftProof, captureDraftStorage, draftStorageMatches, writeAttemptDraft, clearAttemptDraft, type DraftStorageSnapshot } from '@/utils/attemptDraft';
 import {confirmedReceiptKey,readConfirmedReceipt,storeConfirmedReceipt} from '@/utils/confirmedAttemptReceipt';
+import {practiceSlot,practiceRetakeHref} from '@/utils/practiceRetake';
 import { shuffleExamQuestions, validateExamAccess } from '../../../utils/examSettings';
 import { useProctoring } from '../../../hooks/useProctoring';
 import { countedViolation, shouldCollectExam } from '@/proctoring/violationPolicy';
@@ -124,7 +125,7 @@ export default function ExamTakingPage() {
   const query = useSearchParams();
   if (loading) return <p role="status" className="p-6 text-center">Đang tải đề thi…</p>;
   if(sessionUnavailable&&!user)return <SessionRetryNotice onRetry={()=>void refreshUser()} description="Hãy kiểm tra kết nối và thử lại. Chưa mở đề hoặc tạo lượt thi để tránh nhầm tài khoản."/>;
-  return <ExamSession key={JSON.stringify([params?.id, user?.id, query.get('retry'), query.get('preview')])} />;
+  return <ExamSession key={JSON.stringify([params?.id, user?.id, query.get('retry'), query.get('preview'), practiceSlot(query.get('practiceFrom'))])} />;
 }
 
 function ExamSession() {
@@ -135,6 +136,7 @@ function ExamSession() {
   const isRetryParam = searchParams?.get('retry') === 'true';
   const [isRetryMode, setIsRetryMode] = useState(false);
   const isPreview = searchParams?.get('preview') === 'true';
+  const requestedRetakeSlot = !isPreview && !isRetryParam ? practiceSlot(searchParams?.get('practiceFrom')) : undefined;
   const [viewMode, setViewMode] = useState<'all' | 'single'>('all');
   const latestViewMode=useRef<'all'|'single'>('all');
   const [fontSize, setFontSize] = useState<'normal' | 'large' | 'xlarge'>('normal');
@@ -144,6 +146,7 @@ function ExamSession() {
 
 
   const [exam, setExam] = useState<Exam>(DEFAULT_SAMPLE_EXAM);
+  const retakeSlot = exam.settings?.enableProctoring ? undefined : requestedRetakeSlot;
   const [displayQuestions, setDisplayQuestions] = useState<Question[]>(DEFAULT_SAMPLE_EXAM.questions);
   const [studentName, setStudentName] = useState('');
   const [studentPhone, setStudentPhone] = useState('');
@@ -659,13 +662,21 @@ function ExamSession() {
       setChecking(true);
       try {
         const identity = user?.id ? 'account:' + user.id : 'guest:' + JSON.stringify([activeName, studentPhone.trim()]);
-        const key = await draftKey(examId, identity, isRetryParam, questionsToDisplay);
-        const index = await draftIndexKey(examId,identity,isRetryParam);
+        const slot = activeExam.settings?.enableProctoring ? undefined : requestedRetakeSlot;
+        const key = await draftKey(examId, identity, isRetryParam, questionsToDisplay, slot);
+        const index = await draftIndexKey(examId,identity,isRetryParam,slot);
         draftCandidate.current = { identity, key };
         const receiptRaw=sessionStorage.getItem(confirmedReceiptKey(index));
         if(receiptRaw!==null){
+          const receipt=readConfirmedReceipt(receiptRaw);
+          // A completed practice attempt owns its own receipt. Keeping its slot
+          // intact lets Back reopen the previous result without losing proof.
+          if(receipt && !isRetryParam && !activeExam.settings?.enableProctoring && receipt.submissionId!==slot){
+            router.push(practiceRetakeHref(examId,receipt.submissionId));
+            return;
+          }
           setProtectedDraft(true);
-          setAccessError(readConfirmedReceipt(receiptRaw)
+          setAccessError(receipt
             ? 'Lượt thi này đã có mã xác nhận nộp bài. Hãy kiểm tra bài đã nộp hoặc mở lượt khác trong thẻ mới.'
             : 'Mã xác nhận nộp bài đã lưu không đọc được. Hệ thống giữ nguyên dữ liệu; hãy mở lượt khác trong thẻ mới nếu cần.');
           return;
@@ -885,13 +896,13 @@ function ExamSession() {
     const name=user?.fullName||studentName.trim();
     if(!name)throw new Error('Nhập đúng họ tên đã dùng lúc làm bài để tìm bản nháp.');
     const identity=user?.id?'account:'+user.id:'guest:'+JSON.stringify([name,studentPhone.trim()]);
-    const index=await draftIndexKey(examId,identity,isRetryParam);
+    const index=await draftIndexKey(examId,identity,isRetryParam,retakeSlot);
     return {identity,index};
   };
   const lookupSavedDraft=async()=>{
     const {identity,index}=await lookupSavedIdentity();
     const currentKey=draftCandidate.current?.identity===identity ? draftCandidate.current.key :
-      readyId===examId && !locked && displayQuestions.length ? await draftKey(examId,identity,isRetryParam,displayQuestions) : undefined;
+      readyId===examId && !locked && displayQuestions.length ? await draftKey(examId,identity,isRetryParam,displayQuestions,retakeSlot) : undefined;
     return findDraftBackup(sessionStorage,index,currentKey);
   };
   const downloadSavedDraft=async()=>{
@@ -960,6 +971,7 @@ function ExamSession() {
         <p role="status" className="text-sm text-gray-600">Máy chủ đã xác nhận bài nộp chính thức. Không cần nộp lại. Nếu trang kết quả chưa mở, hãy dùng liên kết bên dưới.</p>
         {confirmedReceipt.recovered&&<p className="text-xs text-amber-900">Bản nháp đã lưu được giữ nguyên để đối chiếu nếu cần.</p>}
         <a href={resultUrl} className="zenox-primary block rounded-xl px-4 py-3 text-sm font-semibold">Mở kết quả</a>
+        {!isProctoringEnabled && <Link href={practiceRetakeHref(examId,confirmedReceipt.id)} className="block rounded-xl border border-indigo-300 px-4 py-3 text-sm font-semibold text-indigo-800">Làm lại đề trong thẻ này</Link>}
       </section>
     </main>;
   }
@@ -1217,6 +1229,7 @@ function ExamSession() {
             </div>
           )}
 
+          {retakeSlot && !isProctoringEnabled && <p className="mb-4 rounded-xl bg-emerald-50 p-3 text-left text-sm text-emerald-800">Lượt ôn tập mới. Kết quả và bản nháp của lượt trước vẫn được giữ.</p>}
           {!isPreview && <p className="mb-4 rounded-xl bg-indigo-50 p-3 text-left text-xs leading-5 text-indigo-900">
             Khi tải lại trong cùng thẻ, hãy vào lại bằng đúng thông tin ban đầu để tiếp tục. Thời gian vẫn chạy; nếu đã hết hạn, hãy tải bản nháp và liên hệ giáo viên.
           </p>}

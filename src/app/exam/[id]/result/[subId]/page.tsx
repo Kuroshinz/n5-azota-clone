@@ -5,6 +5,7 @@ import {calculateScore} from '@/storage/examStorage';
 import {ReviewPractice} from '@/components/ReviewPractice';
 import {useAuth} from '@/context/AuthContext';
 import { submissionCode } from '@/utils/submissionCode';
+import {practiceRetakeHref} from '@/utils/practiceRetake';
 
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { useParams } from 'next/navigation';
@@ -59,6 +60,7 @@ export default function ExamResultPage() {
   const [resolvedScope,setResolvedScope]=useState('');
   const currentScope=JSON.stringify([examId,subId,user?.id,refresh,sessionUnknown]);
   const [identityChanged,setIdentityChanged]=useState(false);
+  const [practiceMode,setPracticeMode]=useState(false);
   const [policy, setPolicy] = useState<'hidden' | 'score_only' | 'score_and_answers'>('hidden');
   const [activeFilter, setActiveFilter] = useState<'all' | 'correct' | 'wrong' | 'unanswered'>('all');
   const [showCertModal, setShowCertModal] = useState(false);
@@ -76,7 +78,7 @@ export default function ExamResultPage() {
     const scope=currentScope;
     actionPending.current=true;setCheckingAction(true);setActionMessage('');
     const reject=(identity=false)=>{
-      setExam(null);setSubmission(null);setPolicy('hidden');setShowCertModal(false);setPracticing(false);
+      setExam(null);setSubmission(null);setPolicy('hidden');setPracticeMode(false);setShowCertModal(false);setPracticing(false);
       setLoadFailed(true);setIdentityChanged(identity);
     };
     try{
@@ -86,9 +88,9 @@ export default function ExamResultPage() {
       if(!res.ok||!data.success||data.submission?.id!==subId||data.submission?.examId!==examId||data.exam?.id!==examId){reject(res.status===409);return;}
       const nextPolicy=data.showPolicy==='score_and_answers'||data.showPolicy==='score_only'?data.showPolicy:'hidden';
       const view=(paper:Exam)=>[paper.id,paper.title,paper.durationMinutes,paper.totalQuestions,paper.questions];
-      if(nextPolicy!==policy||JSON.stringify(view(data.exam))!==JSON.stringify(view(exam))||
+      if(nextPolicy!==policy||(data.practiceMode===true)!==practiceMode||JSON.stringify(view(data.exam))!==JSON.stringify(view(exam))||
         JSON.stringify(data.submission)!==JSON.stringify(submission)){
-        setPolicy(nextPolicy);setExam(data.exam);setSubmission(data.submission);
+        setPolicy(nextPolicy);setPracticeMode(data.practiceMode===true);setExam(data.exam);setSubmission(data.submission);
         setShowCertModal(false);setPracticing(false);setActiveFilter('all');
         setActionMessage('Kết quả hoặc quyền xem đã thay đổi. Hãy kiểm tra thông tin mới trước khi thực hiện lại.');
         return;
@@ -119,6 +121,7 @@ export default function ExamResultPage() {
     setSubmission(null);
     setExam(null);
     setPolicy('hidden');
+    setPracticeMode(false);
     setPracticing(false);
     fetch(`/api/submissions/${encodeURIComponent(subId)}`, { cache: 'no-store',signal:controller.signal,headers:{'x-zenox-expected-user':user?.id??''} })
       .then(res => {
@@ -131,6 +134,7 @@ export default function ExamResultPage() {
           setPolicy(data.showPolicy === 'score_and_answers' || data.showPolicy === 'score_only' ? data.showPolicy : 'hidden');
           setSubmission(data.submission);
           setExam(data.exam);
+          setPracticeMode(data.practiceMode===true);
         }
       })
       .catch(() => { if (active) setLoadFailed(true); })
@@ -288,11 +292,11 @@ export default function ExamResultPage() {
               <span>Bảng Xếp Hạng</span>
             </Link>}
             <Link
-              href={`/exam/${exam.id}`}
+              href={practiceMode?practiceRetakeHref(exam.id,submission.id):`/exam/${exam.id}`}
               className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-3.5 py-1.5 text-xs font-bold text-white shadow-md shadow-indigo-100 hover:bg-indigo-700 active:scale-95 transition"
             >
               <RotateCcw className="h-3.5 w-3.5" />
-              <span>Thi lại đề này</span>
+              <span>{practiceMode?'Làm lại đề':'Thi lại đề này'}</span>
             </Link>
           </div>
         </div>
@@ -828,8 +832,8 @@ export default function ExamResultPage() {
                     <span>Xem Bảng Vàng Xếp Hạng 🏆</span>
                   </Link>
                   <Link
-                    href={`/exam/${exam.id}`}
-                    target="_blank" rel="noopener noreferrer"
+                    href={practiceMode?practiceRetakeHref(exam.id,submission.id):`/exam/${exam.id}`}
+                    target={practiceMode?undefined:'_blank'} rel={practiceMode?undefined:'noopener noreferrer'}
                     className="flex w-full items-center justify-center gap-1.5 rounded-xl bg-indigo-50 py-2.5 text-xs font-bold text-indigo-700 hover:bg-indigo-100 transition"
                   >
                     <RotateCcw className="h-3.5 w-3.5" />
