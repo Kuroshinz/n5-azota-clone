@@ -40,8 +40,8 @@ assert.equal(dbUrl.search,'');assert.equal(dbUrl.hash,'');
    }
    assert.equal(await t.getByLabel('Mã tham gia lớp').count(),0);
    assert.equal(await s.getByLabel('Tên lớp',{exact:true}).count(),0);
-   const blocked=await student.request.post(base+route,{data:{action:'create_class',name:'Forbidden'}});
-   assert.equal(blocked.status(),403);
+   const roleBlocked=await student.request.post(base+route,{data:{action:'create_class',name:'Forbidden'}});
+   assert.equal(roleBlocked.status(),403);
    const immutable=await teacher.request.post(base+route,{data:{action:'set_role',role:'student'}});
    assert.equal(immutable.status(),409);
    assert.equal((await (await teacher.request.get(base+route)).json()).role,'teacher');
