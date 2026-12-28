@@ -21,10 +21,11 @@ export async function GET(request: NextRequest, { params }: { params: { id: stri
         return reply({ success: false, error: 'Bạn không có quyền xem bài nộp này.' }, 403);
       }
       const showPolicy = resultPolicy(exam, viewer);
+      const reviewExam=exam&&submission.paperId?(await examService.getSubmissionPapers(exam,[submission],tx))[submission.paperId]:exam;
       return reply({
         success: true,
         submission: manager ? submission : studentResult(submission, exam, viewer),
-        exam: manager ? exam : studentReviewExam(exam, viewer),
+        exam: manager ? reviewExam : studentReviewExam(reviewExam, viewer),
         showPolicy,
         practiceMode: Boolean(exam && !exam.settings?.enableProctoring),
         isScoreHidden: showPolicy === 'hidden',

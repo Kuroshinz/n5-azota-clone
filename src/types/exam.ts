@@ -88,6 +88,8 @@ export interface Exam {
 export interface Submission {
   id: string;
   examId: string;
+  /** Manager-only reference to a preserved question version. */
+  paperId?: string | null;
   userId?: string | null;
   studentName: string;
   studentPhone?: string | null;

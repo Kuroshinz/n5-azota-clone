@@ -59,6 +59,7 @@ export default function TeacherSubmissionsPage() {
   const { user, loading: authLoading, sessionUnavailable, refreshUser } = useAuth();
 
   const [exam, setExam] = useState<Exam | null>(null);
+  const [papers,setPapers]=useState<Record<string,Exam>>({}),[currentVersion,setCurrentVersion]=useState('');
   const [submissions, setSubmissions] = useState<Submission[]>([]);
   const [picked, setSelectedSub] = useState<Submission | null>(null);
   const [isLoading, setIsLoading] = useState(false);
@@ -110,7 +111,7 @@ export default function TeacherSubmissionsPage() {
         setIsUnauthorized(true);
         return;
       }
-      setExam(results.exam);
+      setExam(results.exam);setPapers(results.papers??{});setCurrentVersion(results.examVersion??'');
       setSubmissions(results.submissions);
       setScope(currentScope);
     }).catch(() => {
@@ -162,7 +163,9 @@ export default function TeacherSubmissionsPage() {
     const mark = scaled(row);
     bins[mark < 5 ? 0 : mark < 6.5 ? 1 : mark < 8 ? 2 : 3]++;
   }
-  const questions = useMemo(() => showQuestions && exam?.questions ? breakdown(exam, filteredSubmissions) : [], [showQuestions, exam, filteredSubmissions]);
+  const currentRows=useMemo(()=>filteredSubmissions.filter(s=>!s.paperId||s.paperId===currentVersion),[filteredSubmissions,currentVersion]);
+  const selectedPaper=selectedSub?.paperId?papers[selectedSub.paperId]:exam;
+  const questions = useMemo(() => showQuestions && exam?.questions ? breakdown(exam, currentRows) : [], [showQuestions, exam, currentRows]);
 
   const downloadCSV = (rows: (string | number)[][], suffix: string, paper: Exam) => {
     const url = URL.createObjectURL(new Blob([csvDocument(rows)], { type: 'text/csv;charset=utf-8;' }));
@@ -194,17 +197,17 @@ export default function TeacherSubmissionsPage() {
       if(!data.success||data.exam?.id!==examId||!Array.isArray(data.submissions)){reject(500);return;}
       if(data.isAuthor!==true){reject(403);return;}
       const paper:Exam=data.exam,rows:Submission[]=data.submissions;
-      setExam(paper);setSubmissions(rows);
+      setExam(paper);setPapers(data.papers??{});setCurrentVersion(data.examVersion??'');setSubmissions(rows);
       if(filterRef.current!==requestFilter){setExportNotice('Bộ lọc đã thay đổi. Hãy kiểm tra dữ liệu mới và xuất lại.');return;}
       const fresh=filteredGrades(rows,mode,searchTerm,filterType,sortBy);
       if(!fresh.length){setExportNotice('Không còn bài nộp phù hợp để xuất.');return;}
       if(kind==='grades')downloadCSV(gradeRows(fresh),'bang_diem',paper);
-      else downloadCSV([
+      else {const current=fresh.filter(s=>!s.paperId||s.paperId===data.examVersion);if(!current.length){setExportNotice('Không có bài nộp cho phiên bản hiện tại.');return;}downloadCSV([
         ['Câu','Nội dung','Số bài','Đúng hoàn toàn','Chưa đúng hoàn toàn','Bỏ trống','Tỉ lệ đúng (%)'],
-        ...breakdown(paper,fresh).map(q=>[q.index+1,q.label,fresh.length,q.keyed?q.correct:'',
-          q.keyed?fresh.length-q.correct-q.blank:'',q.blank,
-          q.keyed?Number((100*q.correct/fresh.length).toFixed(1)):''])
-      ],'thong_ke_cau',paper);
+        ...breakdown(paper,current).map(q=>[q.index+1,q.label,current.length,q.keyed?q.correct:'',
+          q.keyed?current.length-q.correct-q.blank:'',q.blank,
+          q.keyed?Number((100*q.correct/current.length).toFixed(1)):''])
+      ],'thong_ke_cau',paper);}
     }catch{if(mounted.current&&scopeRef.current===requestScope)reject(500);}
     finally{pendingExport.current=false;if(mounted.current)setExporting(false);}
   };
@@ -351,12 +354,12 @@ export default function TeacherSubmissionsPage() {
               <button aria-expanded={showQuestions} className="rounded-xl bg-emerald-800 text-white px-3 py-2" onClick={() => setShowQuestions(v => !v)}>{showQuestions ? 'Thu gọn' : 'Xem thống kê từng câu'}</button>
             </div>
             {showQuestions && <div>
-              <button type="button" disabled={exporting||!stats.total} onClick={exportQuestions} className="mb-2 rounded-xl border border-emerald-200 px-3 py-2 text-xs font-bold text-emerald-800 disabled:opacity-50">Xuất thống kê câu hỏi CSV</button>
-              <p className="text-xs text-slate-600 mb-2">Ưu tiên câu ít bài đúng nhất theo đáp án hiện tại. Câu đúng/sai cần đúng cả 4 ý. Điểm bài nộp được giữ nguyên.</p>
+              <button type="button" disabled={exporting||!currentRows.length} onClick={exportQuestions} className="mb-2 rounded-xl border border-emerald-200 px-3 py-2 text-xs font-bold text-emerald-800 disabled:opacity-50">Xuất thống kê câu hỏi CSV</button>
+              <p className="text-xs text-slate-600 mb-2">Chỉ thống kê {currentRows.length} bài nộp cùng phiên bản đề hiện tại; {filteredSubmissions.length-currentRows.length} bài phiên bản cũ không gộp vào phân tích câu hỏi. Câu đúng/sai cần đúng cả 4 ý.</p>
               <div className="max-h-72 overflow-auto">
                 {questions.map(q => <div key={q.index} className="border-t border-slate-100 py-3 text-sm">
                   <p className="break-words line-clamp-2" title={q.label}><strong>Câu {q.index + 1} · </strong>{q.label}</p>
-                  <p className="text-xs text-emerald-800 mt-1">{!stats.total ? 'Chưa có bài phù hợp' : !q.keyed ? 'Thiếu đáp án' : Math.round(q.correct * 100 / stats.total) + '% đúng · ' + q.correct + ' đúng · ' + (stats.total - q.correct - q.blank) + ' chưa đúng hoàn toàn'} · {q.blank} bỏ trống</p>
+                  <p className="text-xs text-emerald-800 mt-1">{!currentRows.length ? 'Chưa có bài phù hợp' : !q.keyed ? 'Thiếu đáp án' : Math.round(q.correct * 100 / currentRows.length) + '% đúng · ' + q.correct + ' đúng · ' + (currentRows.length - q.correct - q.blank) + ' chưa đúng hoàn toàn'} · {q.blank} bỏ trống</p>
                 </div>)}
               </div>
             </div>}
@@ -628,7 +631,8 @@ export default function TeacherSubmissionsPage() {
 
                     {selectedSub.answersUnavailable && <p role="alert" className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">Chưa đọc được dữ liệu câu trả lời đã lưu. Điểm đã ghi nhận không thay đổi.</p>}
                     <div className="space-y-3 max-h-[500px] overflow-y-auto pr-2">
-                      {!selectedSub.answersUnavailable && exam?.questions?.map((q, idx) => {
+                      {selectedSub.paperId&&selectedSub.paperId!==currentVersion&&<p className="text-xs font-semibold text-amber-800">Bài làm thuộc phiên bản đề trước khi chỉnh sửa.</p>}
+                      {!selectedSub.answersUnavailable && selectedPaper?.questions?.map((q, idx) => {
                         const studentAns = selectedSub.answers?.[q.id];
                         const hasAns = studentAns !== undefined && studentAns !== null && studentAns !== '';
 

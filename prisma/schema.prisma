@@ -34,6 +34,7 @@ model Exam {
   createdAt       DateTime     @default(now())
   updatedAt       DateTime     @updatedAt
   submissions     Submission[]
+  papers          ExamPaper[]
   author          User?        @relation(fields: [authorId], references: [id], onDelete: SetNull)
 
   @@index([authorId])
@@ -52,10 +53,27 @@ model Submission {
   proctoringReportJson String
   submittedAt          DateTime @default(now())
 
+  paperId              String?
+  paper                ExamPaper? @relation(fields: [paperId], references: [id], onDelete: SetNull)
   exam                 Exam     @relation(fields: [examId], references: [id], onDelete: Cascade)
   user                 User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
 
   @@index([examId])
   @@index([userId])
+  @@index([paperId])
   @@map("submissions")
+}
+
+// Immutable previous question versions. A null submission paperId represents
+// the current exam; all such submissions are bound before a question edit.
+model ExamPaper {
+  id              String @id
+  examId          String
+  title           String
+  durationMinutes Int
+  questionsJson   String
+  exam            Exam @relation(fields: [examId], references: [id], onDelete: Cascade)
+  submissions     Submission[]
+  @@index([examId])
+  @@map("zenox_exam_papers")
 }

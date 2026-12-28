@@ -123,7 +123,7 @@ export async function POST(request: NextRequest) {
       const questionsChanged=!existing||!isDeepStrictEqual(targetExam.questions,JSON.parse(JSON.stringify(existing.questions)));
       if((publishing||questionsChanged)&&!validExamQuestionSet(targetExam.questions))
         return NextResponse.json({success:false,error:'Kiểm tra nội dung, mã câu hỏi, điểm và đáp án trước khi lưu.'},{status:400});
-      if(existing&&questionsChanged&&(existing.submissionCount??0)>0)
+      if(existing&&questionsChanged&&(existing.submissionCount??0)>0&&body.preserveHistory!==true)
         return NextResponse.json({success:false,error:'Đề đã có bài nộp. Nhân bản đề để thay đổi câu hỏi mà không ảnh hưởng kết quả cũ.'},{status:409});
       if(publishing&&!existing&&targetExam.durationMinutes===undefined)
         return NextResponse.json({success:false,error:'Kiểm tra thời gian làm bài trước khi xuất bản.'},{status:400});
@@ -144,7 +144,7 @@ export async function POST(request: NextRequest) {
       if(existing?.isPublic===false&&exam.isPublic===true){
         const issue=examPublicationError(exam);if(issue)return NextResponse.json({success:false,error:issue},{status:400});
       }
-      await examService.saveExam(exam,{durable:true,expected:existing??undefined,createOnly:!existing,authority:{actorId:authorId,session:currentUser}});
+      await examService.saveExam(exam,{durable:true,expected:existing??undefined,createOnly:!existing,versionedEdit:body.preserveHistory===true,authority:{actorId:authorId,session:currentUser}});
       return NextResponse.json({ success: true, exam });
     }
 

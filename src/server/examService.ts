@@ -14,7 +14,7 @@ import { prisma, isDatabaseConfigured } from './prisma';
 import { deleteEmptyExams, ExamHasSubmissions } from './examDeletion';
 import { randomUUID, randomBytes } from 'node:crypto';
 import { Prisma } from '@prisma/client';
-import { checkSubmissionWindow, submissionIdForAttempt } from './examAttempt';
+import { checkSubmissionWindow, submissionIdForAttempt, readAttemptToken } from './examAttempt';
 import { ExamEditConflict, ExamVersionChanged, examEditBlocked, examVersion, rowEditRevision } from './examVersion';
 
 export interface SubmitExamParams {
@@ -55,8 +55,8 @@ export class ExamService {
     return parsed;
   }
 
-  public async saveExam(exam: Exam, { durable = false, source = '', sourceRevision, expected, createOnly = false, authority, recoverExistingClone = false }: {
-    durable?: boolean; source?: string; sourceRevision?: string; expected?: Exam; createOnly?: boolean; authority?:ExamMutationAuthority; recoverExistingClone?:boolean;
+  public async saveExam(exam: Exam, { durable = false, source = '', sourceRevision, expected, createOnly = false, authority, recoverExistingClone = false, versionedEdit = false }: {
+    durable?: boolean; source?: string; sourceRevision?: string; expected?: Exam; createOnly?: boolean; authority?:ExamMutationAuthority; recoverExistingClone?:boolean; versionedEdit?:boolean;
   } = {}): Promise<Exam> {
     if(recoverExistingClone&&(!source||!sourceRevision||!createOnly||!authority||exam.authorId!==authority.actorId))throw new ExamEditConflict();
     if (!exam.settings) exam.settings = { ...DEFAULT_EXAM_SETTINGS };
@@ -132,8 +132,15 @@ export class ExamService {
         return {kind:'existing' as const,existing};
       }
       checkExisting(current);
-      if (current && examVersion(current) !== examVersion(exam) && await tx.submission.count({where:{examId:exam.id}})) {
-        throw new ExamEditConflict(examEditBlocked);
+      if (row && current && examVersion(current) !== examVersion(exam)) {
+        if (!versionedEdit && await tx.submission.count({where:{examId:exam.id}})) throw new ExamEditConflict(examEditBlocked);
+        // Preserve every prior paper (including an in-flight first attempt) under
+        // the same lock as grading. A prior question version is never overwritten.
+        if(versionedEdit){
+        const paperId=examVersion(current);
+        await tx.examPaper.upsert({where:{id:paperId},create:{id:paperId,examId:row.id,title:row.title,durationMinutes:row.durationMinutes,questionsJson:row.questionsJson},update:{}});
+        await tx.submission.updateMany({where:{examId:row.id,paperId:null},data:{paperId}});
+        }
       }
       const privateSettings=await protectStored(exam.settings!,source?sourceSettings:row?.settingsJson);
       const write={...data,settingsJson:JSON.stringify(privateSettings)};
@@ -287,9 +294,9 @@ export class ExamService {
     }));
   }
 
-  public async deleteExam(id: string,expectedRevision?:string,authority?:ExamMutationAuthority): Promise<boolean> {
+  public async deleteExam(id: string,expectedRevision?:string,authority?:ExamMutationAuthority,purgeCount?:number): Promise<boolean> {
     if (isDatabaseConfigured) {
-      const count = await deleteEmptyExams([id],expectedRevision?{id,revision:expectedRevision}:undefined,authority);
+      const count = await deleteEmptyExams([id],expectedRevision?{id,revision:expectedRevision}:undefined,authority,purgeCount);
       if (!count) return false;
     } else {
       if (process.env.NODE_ENV === 'production') throw new Error('PostgreSQL is required to delete an exam');
@@ -354,16 +361,25 @@ export class ExamService {
       const include = {user:{select:{id:true,fullName:true,phone:true,email:true}}} as const;
       const prior = params.attemptId ? await tx.submission.findUnique({where:{id:submissionId},include}) : null;
       if (prior) {
-        return {alreadySubmitted:true as const,id:prior.id,examId:prior.examId,userId:prior.userId,studentName:prior.studentName,
+        return {alreadySubmitted:true as const,id:prior.id,examId:prior.examId,paperId:prior.paperId,userId:prior.userId,studentName:prior.studentName,
           studentPhone:prior.studentPhone,score:prior.score,totalScore:prior.totalScore,
           ...readStoredAnswers(prior.answersJson),proctoringReport:readProctoringReport(prior.proctoringReportJson),
           submittedAt:prior.submittedAt.toISOString(),user:prior.user};
       }
-      const submission = grade({id:row.id,questions:JSON.parse(row.questionsJson),settings});
+      let questions=JSON.parse(row.questionsJson),paperId:string|null=null;
+      const version=examVersion({id:row.id,questions});
+      if(params.examVersion!==undefined&&params.examVersion!==version){
+        // Only a valid signed attempt issued for this old paper may finish it.
+        if(!params.attemptId||!readAttemptToken(params.attemptToken,{examId:row.id,attemptId:params.attemptId,userId:params.userId??null,examVersion:params.examVersion}))throw new ExamVersionChanged();
+        const preserved=await tx.examPaper.findFirst({where:{id:params.examVersion,examId:row.id}});
+        if(!preserved)throw new ExamVersionChanged();
+        questions=JSON.parse(preserved.questionsJson);paperId=preserved.id;
+      }
+      const submission = grade({id:row.id,questions,settings});
       let safeUserId = params.userId ?? null;
       if (!durable && safeUserId && !await tx.user.findUnique({where:{id:safeUserId},select:{id:true}})) safeUserId = null;
       const record = await tx.submission.create({
-        data:{id:submission.id,examId:submission.examId,userId:safeUserId,
+        data:{id:submission.id,examId:submission.examId,userId:safeUserId,paperId,
           studentName:submission.studentName,studentPhone:submission.studentPhone,
           score:submission.score,totalScore:submission.totalScore,
           answersJson:JSON.stringify(submission.answers),proctoringReportJson:JSON.stringify(submission.proctoringReport)},
@@ -405,6 +421,7 @@ export class ExamService {
           return {
             id: record.id,
             examId: record.examId,
+            paperId: record.paperId,
             userId: record.userId,
             studentName: record.studentName,
             studentPhone: record.studentPhone,
@@ -423,6 +440,19 @@ export class ExamService {
     }
     if (process.env.NODE_ENV === 'production') throw new Error('PostgreSQL is required to read submissions');
     return memorySubmissions.get(id) || null;
+  }
+
+  /** Attach historical questions without changing today's result access policy. */
+  public async getSubmissionPapers(exam:Exam,submissions:Submission[],db:Pick<Prisma.TransactionClient,'examPaper'>=prisma):Promise<Record<string,Exam>>{
+    const ids=[...new Set(submissions.flatMap(s=>s.paperId?[s.paperId]:[]))];
+    if(!ids.length)return {};
+    const rows=await db.examPaper.findMany({where:{examId:exam.id,id:{in:ids}}});
+    if(rows.length!==ids.length)throw new ExamReadUnavailable();
+    return Object.fromEntries(rows.map(row=>{
+      const questions=JSON.parse(row.questionsJson);
+      if(!Array.isArray(questions)||examVersion({id:exam.id,questions})!==row.id)throw new ExamReadUnavailable();
+      return [row.id,{...exam,title:row.title,durationMinutes:row.durationMinutes,totalQuestions:questions.length,questions}];
+    }));
   }
 
   public async getSubmissions(examId?: string, userId?: string,db:Pick<Prisma.TransactionClient,'submission'>=prisma): Promise<Submission[]> {
@@ -447,6 +477,7 @@ export class ExamService {
           return {
             id: record.id,
             examId: record.examId,
+            paperId: record.paperId,
             userId: record.userId,
             studentName: record.studentName,
             studentPhone: record.studentPhone,

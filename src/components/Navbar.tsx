@@ -3,10 +3,11 @@
 import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
-import { GraduationCap, Home, Settings, LogOut, BookOpen, Plus, History, Shield, ChevronRight, LogIn, UsersRound } from 'lucide-react';
+import { GraduationCap, Home, Settings, LogOut, BookOpen, Plus, History, Shield, ChevronRight, LogIn, UsersRound, LayoutDashboard } from 'lucide-react';
 import { useAuth } from '@/context/AuthContext';
 
 function section(path: string) {
+  if(path==='/teacher/dashboard') return 'Tổng quan giáo viên';
   if (path === '/classroom') return 'Classroom';
   if (path === '/admin') return 'Quản trị hệ thống';
   if (path === '/settings') return 'Cài đặt tài khoản';
@@ -41,7 +42,8 @@ export function Workspace({children}: {children: React.ReactNode}) {
 
   const items = [
     { href:'/', title:'Trang chủ', icon:Home, active:path === '/' && !history },
-    { href:'/teacher/exams', title:'Quản lý đề', icon:BookOpen, active:path.startsWith('/teacher/') && path !== '/teacher/create' },
+    ...(user?[{href:'/teacher/dashboard',title:'Tổng quan giáo viên',icon:LayoutDashboard,active:path==='/teacher/dashboard'}]:[]),
+    { href:'/teacher/exams', title:'Quản lý đề', icon:BookOpen, active:path.startsWith('/teacher/') && path !== '/teacher/create' && path !== '/teacher/dashboard' },
     { href:'/teacher/create', title:'Tạo đề mới', icon:Plus, active:path === '/teacher/create' },
     ...(user ? [{href:'/classroom',title:'Classroom',icon:UsersRound,active:path==='/classroom'}] : []),
     { href:'/#history', title:'Lịch sử', icon:History, active:history || result },

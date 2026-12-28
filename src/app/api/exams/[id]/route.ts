@@ -114,7 +114,7 @@ export async function PUT(
     if (questionsChanged && !validExamQuestionSet(body.questions)) {
       return NextResponse.json({ success: false, error: 'Kiểm tra nội dung, mã câu hỏi, điểm và đáp án trước khi lưu.' }, { status: 400 });
     }
-    if (questionsChanged && (existing.submissionCount ?? 0) > 0) {
+    if (questionsChanged && (existing.submissionCount ?? 0) > 0 && body.preserveHistory!==true) {
       return NextResponse.json({ success: false, error: 'Đề đã có bài nộp. Nhân bản đề để thay đổi câu hỏi mà không ảnh hưởng kết quả cũ.' }, { status: 409 });
     }
     if(questionsChanged&&body.editRevision===undefined)throw new ExamEditConflict('Tải lại phiên bản đề hiện tại trước khi thay đổi câu hỏi.');
@@ -131,7 +131,7 @@ export async function PUT(
     if(existing.isPublic===false&&updatedExam.isPublic===true){
       const issue=examPublicationError(updatedExam);if(issue)return NextResponse.json({success:false,error:issue},{status:400});
     }
-    await examService.saveExam(updatedExam, {durable:true,expected:existing,authority:{actorId:currentUser.userId,session:currentUser}});
+    await examService.saveExam(updatedExam, {durable:true,expected:existing,versionedEdit:body.preserveHistory===true,authority:{actorId:currentUser.userId,session:currentUser}});
     return NextResponse.json({ success: true, exam: updatedExam });
   } catch (error: any) {
     const authFailure = authErrorResponse(error);
@@ -173,7 +173,9 @@ export async function DELETE(
     if(confirmed!==null&&!validEditRevision(confirmed))return NextResponse.json({success:false,error:'Phiên bản xác nhận xóa đề không hợp lệ.'},{status:400});
     checkEditRevision(confirmed??undefined,existing);
     if(!existing.editRevision)throw new ExamEditConflict();
-    const success = await examService.deleteExam(id,existing.editRevision,{actorId:currentUser.userId,session:currentUser});
+    const purge=request.headers.get('x-zenox-confirm-purge-count');
+    if(purge!==null&&(!confirmed||!/^\\d{1,10}$/.test(purge)||!Number.isSafeInteger(Number(purge))))return NextResponse.json({success:false,error:'Cần xác nhận phiên bản đề và số bài nộp trước khi xóa vĩnh viễn.'},{status:400});
+    const success = await examService.deleteExam(id,existing.editRevision,{actorId:currentUser.userId,session:currentUser},purge===null?undefined:Number(purge));
     if (!success) {
       return NextResponse.json({ success: false, error: 'Không thể xóa đề thi' }, { status: 400 });
     }

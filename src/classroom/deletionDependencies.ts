@@ -2,7 +2,7 @@ import { Prisma } from '@prisma/client';
 import {classroomSchemaReady} from './readiness';
 
 // Cross-module dependency check. Use the caller's transaction after
-// locking the parent rows; the FK protects against concurrent inserts.
+// locking the parent rows; the assignment source guard requires a live locked exam at creation.
 export async function hasClassroomExamDependencies(tx: Prisma.TransactionClient, ids: string[]): Promise<boolean> {
   if (!ids.length || !await classroomSchemaReady(tx)) return false;
   const [row] = await tx.$queryRaw<{ blocked: boolean }[]>(

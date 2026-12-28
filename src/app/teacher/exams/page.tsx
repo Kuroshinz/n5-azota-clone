@@ -62,6 +62,7 @@ function TeacherExamWorkspace({actorId}:{actorId:string}) {
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [examToDelete, setExamToDelete] = useState<Exam | null>(null);
   const [deleteError,setDeleteError]=useState('');
+  const [deleteConfirmation,setDeleteConfirmation]=useState('');
   const [period, setPeriod] = useState<Period>('all');
   const [byTime, setByTime] = useState(false);
   const [now, setNow] = useState(Date.now);
@@ -213,7 +214,8 @@ function TeacherExamWorkspace({actorId}:{actorId:string}) {
   });
 
   const handleDeleteExam = async () => {
-    if (!examToDelete || deletingId) return;
+    if (!examToDelete || deletingId || deleteConfirmation!=='XÓA') return;
+    if(!Number.isSafeInteger(examToDelete.submissionCount)){setDeleteError('Chưa xác nhận số bài nộp. Hãy tải lại danh sách.');return;}
     if(!examToDelete.editRevision){setDeleteError('Chưa xác nhận phiên bản đề. Hãy tải lại danh sách.');return;}
     const id = examToDelete.id;
     setDeleteError('');
@@ -222,7 +224,7 @@ function TeacherExamWorkspace({actorId}:{actorId:string}) {
     try {
       const res = await fetch(`/api/exams/${id}`, {
         method: 'DELETE',
-        headers:{...actorHeaders,'x-exam-edit-revision':examToDelete.editRevision},
+        headers:{...actorHeaders,'x-exam-edit-revision':examToDelete.editRevision,'x-zenox-confirm-purge-count':String(examToDelete.submissionCount)},
       });
       const data = await res.json();
       if (res.ok && data.success) {
@@ -608,10 +610,10 @@ function TeacherExamWorkspace({actorId}:{actorId:string}) {
                     </Link>
                     <button
                       type="button"
-                      onClick={() => {setDeleteError('');setExamToDelete(exam);}}
-                      disabled={submissionsCount!==0}
+                      onClick={() => {setDeleteError('');setDeleteConfirmation('');setExamToDelete(exam);}}
+                      disabled={submissionsCount===null}
                       className="flex h-8 w-8 items-center justify-center rounded-xl border border-rose-200 bg-rose-50/50 text-rose-600 hover:bg-rose-100 transition cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
-                      title={submissionsCount===null?"Chưa xác nhận số bài nộp — tải lại danh sách":submissionsCount>0?"Đề có bài nộp — hãy chuyển sang riêng tư":"Xóa đề thi"}
+                      title={submissionsCount===null?"Chưa xác nhận số bài nộp — tải lại danh sách":"Xóa đề thi"}
                     >
                       <Trash2 className="h-3.5 w-3.5" />
                     </button>
@@ -663,9 +665,10 @@ function TeacherExamWorkspace({actorId}:{actorId:string}) {
             <p className="text-xs text-gray-500 mb-6 leading-relaxed">
               Bạn có chắc chắn muốn xóa đề thi{' '}
               <strong className="text-gray-900 font-semibold">&quot;{examToDelete.title}&quot;</strong>?
-              Chỉ đề chưa có bài nộp mới được xóa. Nếu đã có bài nộp, hãy chuyển đề sang riêng tư để giữ lịch sử.
+              Đề và {examToDelete.submissionCount??'chưa xác định'} bài nộp trực tiếp sẽ bị xóa vĩnh viễn, không thể khôi phục. Bài giao và điểm Classroom vẫn giữ nguyên.
             </p>
 
+            <label className="mb-3 block text-sm font-semibold text-rose-900">Nhập XÓA để xác nhận<input aria-label="Nhập XÓA để xác nhận" value={deleteConfirmation} onChange={e=>setDeleteConfirmation(e.target.value)} className="mt-1 w-full rounded-lg border border-rose-200 p-2" autoComplete="off" disabled={deletingId!==null}/></label>
             {deleteError&&<div role="alert" className="mb-4 rounded-lg bg-rose-50 p-3 text-xs text-rose-900">
               <p>{deleteError}</p>
               <button type="button" className="mt-2 font-bold underline" onClick={()=>{setExamToDelete(null);loadExams();}}>Tải lại danh sách</button>
@@ -682,7 +685,7 @@ function TeacherExamWorkspace({actorId}:{actorId:string}) {
               <button
                 type="button"
                 onClick={handleDeleteExam}
-                disabled={deletingId !== null}
+                disabled={deletingId !== null||deleteConfirmation!=='XÓA'}
                 className="flex items-center gap-1.5 rounded-xl bg-rose-600 px-4 py-2 text-xs font-bold text-white hover:bg-rose-700 transition cursor-pointer disabled:opacity-50"
               >
                 {deletingId ? (

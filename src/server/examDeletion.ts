@@ -19,11 +19,12 @@ export class ExamHasAssignments extends Error {
 // either commits before the count, or fails after the exam is deleted.
 // Read committed ensures the count sees submissions committed while waiting.
 export type ExamDeletionRevision = {id:string;revision:string};
-export async function deleteEmptyExams(ids: string[],expected?:ExamDeletionRevision|ExamDeletionRevision[],authority?:ExamMutationAuthority): Promise<number> {
+export async function deleteEmptyExams(ids: string[],expected?:ExamDeletionRevision|ExamDeletionRevision[],authority?:ExamMutationAuthority,purgeCount?:number): Promise<number> {
   const unique = [...new Set(ids)].sort();
   const revisions=expected===undefined?null:new Map((Array.isArray(expected)?expected:[expected]).map(entry=>[entry.id,entry.revision]));
   if(revisions&&(revisions.size!==unique.length||unique.some(id=>!revisions.has(id))))throw new ExamEditConflict();
   if (!unique.length) return 0;
+  if(purgeCount!==undefined&&(unique.length!==1||!authority||!revisions||!Number.isSafeInteger(purgeCount)||purgeCount<0))throw new ExamEditConflict();
   return prisma.$transaction(async tx => {
     const locked = await tx.$queryRaw<{id: string}[]>(
       Prisma.sql`SELECT id FROM exams WHERE id IN (${Prisma.join(unique)}) ORDER BY id FOR UPDATE`
@@ -37,9 +38,11 @@ export async function deleteEmptyExams(ids: string[],expected?:ExamDeletionRevis
     if(revisions&&(rows.length!==existingIds.length||rows.some(row=>rowEditRevision(row)!==revisions.get(row.id))))throw new ExamEditConflict();
     if(authority&&!authority.adminOnly&&rows.length!==existingIds.length)throw new ExamEditConflict();
     if (!existingIds.length) return 0;
-    if(await hasClassroomExamDependencies(tx,existingIds))throw new ExamHasAssignments();
+    if(purgeCount===undefined&&await hasClassroomExamDependencies(tx,existingIds))throw new ExamHasAssignments();
     const count = await tx.submission.count({where:{examId:{in:existingIds}}});
-    if (count > 0) throw new ExamHasSubmissions();
+    if(purgeCount!==undefined){
+      if(count!==purgeCount)throw new ExamEditConflict('Số bài nộp đã thay đổi. Tải lại danh sách và xác nhận lại trước khi xóa vĩnh viễn.');
+    }else if(count>0)throw new ExamHasSubmissions();
     const result = await tx.exam.deleteMany({where:{id:{in:existingIds}}});
     return result.count;
   }, {isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted});

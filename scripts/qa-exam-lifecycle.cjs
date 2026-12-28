@@ -1,0 +1,48 @@
+// Production-like disposable PostgreSQL only.
+const assert=require('node:assert/strict'),{chromium}=require(process.env.PLAYWRIGHT_MODULE||'playwright');
+const base='http://127.0.0.1:'+Number(process.env.QA_PORT||3108),route='/api/classroom',id='qa-exam-lifecycle';
+const db=new URL(process.env.DATABASE_URL);assert.equal(process.env.ZENOX_QA_LOCAL_DB,'1');assert.equal(process.env.DATABASE_URL,process.env.ZENOX_CLASSROOM_QA_URL);assert.equal(db.hostname,'127.0.0.1');assert.equal(db.pathname,'/zenox_qa_classroom');
+(async()=>{const browser=await chromium.launch({headless:true,args:['--no-sandbox']});
+try{
+ const t=await browser.newContext({viewport:{width:1280,height:800}}),s=await browser.newContext({viewport:{width:390,height:844}});
+ async function post(ctx,path,data){const r=await ctx.request.post(base+path,{data});assert.equal(r.status(),200,await r.text());return await r.json();}
+ const teacher=(await post(t,'/api/auth/register',{phone:'0964400031',fullName:'QA Lifecycle teacher',password:'QA-Life-12345'})).user;
+ const student=(await post(s,'/api/auth/register',{phone:'0964400032',fullName:'QA Lifecycle student',password:'QA-Life-12345'})).user;
+ await post(t,route,{action:'set_role',role:'teacher'});await post(s,route,{action:'set_role',role:'student'});
+ const question={id:1,type:'multiple_choice',content:'Original QA?',rawText:'QA',score:10,options:[{key:'A',content:'A choice'},{key:'B',content:'B choice'}],correctAnswer:'A'};
+ await post(t,'/api/exams',{publish:true,exam:{id,title:'Lifecycle QA',durationMinutes:20,totalQuestions:1,isPublic:true,createdAt:new Date().toISOString(),questions:[question]}});
+ const cls=await post(t,route,{action:'create_class',name:'QA independent class'});
+ const ws=await (await t.request.get(base+route)).json();
+ const joined=await post(s,route,{action:'request_join',joinCode:ws.classes.find(c=>c.id===cls.id).join_code});
+ await post(t,route,{action:'approve_join',requestId:joined.requestId});
+ const assignment=await post(t,route,{action:'assign',classId:cls.id,examId:id,opensAt:new Date(Date.now()-60000).toISOString(),closesAt:new Date(Date.now()+3600000).toISOString()});
+ const oldPaper=(await (await t.request.get(base+'/api/exams/'+id)).json()).exam;
+ const old=(await post(s,'/api/submissions',{examId:id,answers:{1:'A'}})).submission;assert.equal(old.score,10);
+ const edited=await t.request.put(base+'/api/exams/'+id,{data:{editRevision:oldPaper.editRevision,preserveHistory:true,questions:[{...question,content:'Updated QA?',correctAnswer:'B'}]}});
+ assert.equal(edited.status(),200,await edited.text());
+ const latest=(await (await t.request.get(base+'/api/exams/'+id)).json()).exam;
+ const newer=(await post(s,'/api/submissions',{examId:id,answers:{1:'B'}})).submission;assert.equal(newer.score,10);
+ const oldReview=await (await s.request.get(base+'/api/submissions/'+old.id)).json();
+ const newReview=await (await s.request.get(base+'/api/submissions/'+newer.id)).json();
+ assert.equal(oldReview.exam.questions[0].correctAnswer,'A');assert.equal(oldReview.submission.score,10);assert.equal(newReview.exam.questions[0].correctAnswer,'B');
+ const grades=await (await t.request.get(base+'/api/submissions?examId='+id+'&includePaper=true')).json();
+ assert.equal(grades.submissions.length,2);assert.ok(grades.papers[grades.submissions.find(x=>x.id===old.id).paperId]);
+ const dashboard=await (await t.request.get(base+'/api/teacher/dashboard')).json();assert.equal(dashboard.actorId,teacher.id);assert.equal(dashboard.metrics.weekly,2);assert.equal(dashboard.classes[0].students,1);
+ const page=await t.newPage();await page.goto(base+'/teacher/dashboard');await page.getByRole('heading',{name:'Tổng quan giảng dạy'}).waitFor();
+ await page.getByText('QA independent class',{exact:true}).waitFor();
+ const oldCount=await t.request.delete(base+'/api/exams/'+id,{headers:{'x-exam-edit-revision':latest.editRevision,'x-zenox-confirm-purge-count':'1'}});assert.equal(oldCount.status(),409);
+ const denied=await s.request.delete(base+'/api/exams/'+id,{headers:{'x-exam-edit-revision':latest.editRevision,'x-zenox-confirm-purge-count':'2'}});assert.equal(denied.status(),403);
+ await page.goto(base+'/teacher/exams');const card=page.locator('div.group').filter({has:page.getByRole('heading',{name:'Lifecycle QA',exact:true})});
+ await card.getByRole('button',{name:'Xóa đề thi'}).click();
+ const dialog=page.getByRole('dialog',{name:'Xác nhận xóa đề thi?'});await dialog.waitFor();assert.ok(await dialog.getByRole('button',{name:'Xóa vĩnh viễn'}).isDisabled());
+ await dialog.getByLabel('Nhập XÓA để xác nhận').fill('XÓA');
+ const pending=page.waitForResponse(r=>r.url().endsWith('/api/exams/'+id)&&r.request().method()==='DELETE');
+ await dialog.getByRole('button',{name:'Xóa vĩnh viễn'}).click();const removed=await pending;assert.equal(removed.status(),200,await removed.text());await dialog.waitFor({state:'hidden'});
+ assert.equal((await s.request.get(base+'/api/submissions/'+old.id)).status(),404);
+ assert.equal((await t.request.get(base+'/api/exams/'+id)).status(),404);
+ const started=(await post(s,route,{action:'start',assignmentId:assignment.id})).attempt;
+ const result=await post(s,route,{action:'submit',attemptId:started.id,answers:{1:'A'}});assert.equal(result.result.score,10);
+ const book=await post(t,route,{action:'gradebook',assignmentId:assignment.id});assert.equal(book.rows[0].score,10);
+ console.log('PASS versioned historical review, revision-safe confirmed purge, dashboard and independent Classroom grade');
+ await t.close();await s.close();
+}finally{await browser.close();}})().catch(e=>{console.error(e);process.exitCode=1;});

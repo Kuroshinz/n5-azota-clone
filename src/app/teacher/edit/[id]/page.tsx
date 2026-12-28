@@ -445,7 +445,7 @@ export default function EditExamPage() {
           'Content-Type': 'application/json',
           'x-zenox-expected-user':user.id,
         },
-        body: JSON.stringify(updatedExam),
+        body: JSON.stringify({...updatedExam,preserveHistory:true}),
       });
 
       if (res.status === 403) {
@@ -752,7 +752,7 @@ export default function EditExamPage() {
           </div>}
         </div>}
         {saveError && <p role="alert" className="mb-4 rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm text-rose-800">{saveError}</p>}
-        {(exam.submissionCount ?? 0) > 0 && <p className="mb-4 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">Đề đã có bài nộp. Hãy nhân bản đề từ danh sách đề thi nếu cần sửa câu hỏi; chỉ lưu thông tin và cấu hình không đổi nội dung câu hỏi.</p>}
+        {(exam.submissionCount ?? 0) > 0 && <p className="mb-4 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">Đề đã có bài nộp. Bạn có thể sửa câu hỏi và đáp án; bản đã làm và điểm cũ vẫn được giữ. Lượt mới sử dụng phiên bản mới. Bài giao Classroom trước đó không đổi.</p>}
         {/* Basic Info & Sharing Card */}
         <div className="mb-6 rounded-2xl border border-gray-200 bg-white p-5 shadow-sm">
           <div className="grid grid-cols-1 md:grid-cols-12 gap-4 items-center">
