@@ -15,8 +15,11 @@ interface AuthContextType {
   user: UserProfile | null;
   loading: boolean;
   sessionUnavailable: boolean;
+  classroomRole: 'teacher'|'student'|null|undefined;
+  classroomRoleUnavailable: boolean;
+  refreshClassroomRole: () => Promise<void>;
   login: (identifier: string, password: string) => Promise<{ success: boolean; error?: string }>;
-  register: (data: { fullName: string; phone: string; email?: string; password: string }) => Promise<{ success: boolean; error?: string }>;
+  register: (data: { fullName: string; phone: string; email?: string; password: string; classroomRole?:'teacher'|'student' }) => Promise<{ success: boolean; error?: string }>;
   logout: () => Promise<boolean>;
   refreshUser: () => Promise<void>;
   updateProfile: (data: { fullName?: string; email?: string }) => Promise<{ success: boolean; error?: string; user?: UserProfile }>;
@@ -31,6 +34,30 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [sessionUnavailable,setSessionUnavailable]=useState(false);
 
   const generation=useRef(0);
+  const [classroomProfile,setClassroomProfile]=useState<{actor:string;role:'teacher'|'student'|null|undefined;failed:boolean}|null>(null);
+  const roleGeneration=useRef(0);
+  const refreshClassroomRole=async()=>{
+    const actor=user?.id,request=++roleGeneration.current;
+    if(!actor)return;
+    try{
+      const response=await fetch('/api/classroom?roleOnly=1',{cache:'no-store'});
+      const body=await response.json();
+      if(!response.ok||body.success!==true||body.actorId!==actor||![null,'teacher','student'].includes(body.role))throw Error();
+      if(roleGeneration.current===request)setClassroomProfile({actor,role:body.role,failed:false});
+    }catch{
+      if(roleGeneration.current===request)setClassroomProfile({actor,role:undefined,failed:true});
+    }
+  };
+  useEffect(()=>{
+    if(!user){roleGeneration.current++;setClassroomProfile(null);return;}
+    void refreshClassroomRole();
+    const refresh=()=>void refreshClassroomRole();
+    window.addEventListener('zenox:classroom-role-changed',refresh);
+    window.addEventListener('focus',refresh);
+    return ()=>{roleGeneration.current++;window.removeEventListener('zenox:classroom-role-changed',refresh);window.removeEventListener('focus',refresh);};
+  },[user?.id]);
+  const classroomRole=classroomProfile?.actor===user?.id?classroomProfile?.role:undefined;
+  const classroomRoleUnavailable=classroomProfile?.actor===user?.id&&classroomProfile?.failed===true;
   // Do not write or read credentials in browser storage. Remove only the
   // legacy Zenox token key; exam drafts and unrelated preferences stay intact.
   const purgeLegacyCredential=()=>{
@@ -89,7 +116,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   };
 
-  const register = async (input: { fullName: string; phone: string; email?: string; password: string }) => {
+  const register = async (input: { fullName: string; phone: string; email?: string; password: string; classroomRole?:'teacher'|'student' }) => {
     try {
       const res = await fetch('/api/auth/register', {
         method: 'POST',
@@ -173,7 +200,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   };
 
   return (
-    <AuthContext.Provider value={{ user, loading, sessionUnavailable, login, register, logout, refreshUser, updateProfile, changePassword }}>
+    <AuthContext.Provider value={{ user, loading, sessionUnavailable, classroomRole,classroomRoleUnavailable,refreshClassroomRole, login, register, logout, refreshUser, updateProfile, changePassword }}>
       {children}
     </AuthContext.Provider>
   );

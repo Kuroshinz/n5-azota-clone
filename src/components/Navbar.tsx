@@ -23,7 +23,12 @@ function section(path: string) {
 export function Workspace({children}: {children: React.ReactNode}) {
   const path = usePathname() || '/';
   const router = useRouter();
-  const { user, logout, loading,sessionUnavailable } = useAuth();
+  const { user, logout, loading,sessionUnavailable,classroomRole,classroomRoleUnavailable,refreshClassroomRole } = useAuth();
+  const teacher=classroomRole==='teacher';
+  const teacherRoute=path.startsWith('/teacher/');
+  const onboarding=!!user&&classroomRole===null&&!['/classroom','/login','/register','/forgot-password','/settings','/admin'].includes(path)&&!path.startsWith('/exam/');
+  const rejectedTeacher=!!user&&classroomRole==='student'&&teacherRoute;
+  useEffect(()=>{if(onboarding||rejectedTeacher)router.replace('/classroom');},[onboarding,rejectedTeacher,router]);
   const [compact, setCompact] = useState(false);
   const [history, setHistory] = useState(false);
   useEffect(() => {
@@ -37,16 +42,16 @@ export function Workspace({children}: {children: React.ReactNode}) {
   }, [path]);
 
   if (['/login','/register','/forgot-password'].includes(path)) return <div className="zx-auth"><Snowfall/>{children}</div>;
-  if (path.endsWith('/print')) return <>{children}</>;
+  if (path.endsWith('/print') && (!teacherRoute||teacher)) return <>{children}</>;
   const result = path.includes('/result/');
   if (path.startsWith('/exam/') && !path.endsWith('/leaderboard') && !result)
     return <div className="zx-focus">{children}</div>;
 
   const items = [
     { href:'/', title:'Trang chủ', icon:Home, active:path === '/' && !history },
-    ...(user?[{href:'/teacher/dashboard',title:'Tổng quan giáo viên',icon:LayoutDashboard,active:path==='/teacher/dashboard'}]:[]),
-    { href:'/teacher/exams', title:'Quản lý đề', icon:BookOpen, active:path.startsWith('/teacher/') && path !== '/teacher/create' && path !== '/teacher/dashboard' },
-    { href:'/teacher/create', title:'Tạo đề mới', icon:Plus, active:path === '/teacher/create' },
+    ...(teacher?[{href:'/teacher/dashboard',title:'Tổng quan giáo viên',icon:LayoutDashboard,active:path==='/teacher/dashboard'},
+      { href:'/teacher/exams', title:'Quản lý đề', icon:BookOpen, active:path.startsWith('/teacher/') && path !== '/teacher/create' && path !== '/teacher/dashboard' },
+      { href:'/teacher/create', title:'Tạo đề mới', icon:Plus, active:path === '/teacher/create' }]:[]),
     ...(user ? [{href:'/classroom',title:'Classroom',icon:UsersRound,active:path==='/classroom'}] : []),
     { href:'/#history', title:'Lịch sử', icon:History, active:history || result },
     ...(user?.role === 'ADMIN' || user?.role === 'OWNER' ? [{ href:'/admin', title:'Quản trị', icon:Shield, active:path === '/admin' }] : []),
@@ -80,7 +85,7 @@ export function Workspace({children}: {children: React.ReactNode}) {
         {!loading && !(sessionUnavailable&&!user) && (user ? <button title="Đăng xuất" aria-label="Đăng xuất" onClick={async () => {if(await logout()) router.replace('/login')}}><LogOut size={20}/><span>Đăng xuất</span></button>
           : <Link href="/login" title="Đăng nhập" aria-label="Đăng nhập"><LogIn size={20}/><span>Đăng nhập</span></Link>)}
       </nav>
-      {children}
+      {onboarding||rejectedTeacher?<div className="p-6" role="status">Đang chuyển tới Classroom…</div>:user&&classroomRole===undefined&&!['/classroom','/admin','/settings'].includes(path)&&!path.startsWith('/exam/')?<div className="p-6" role="status">{classroomRoleUnavailable?<><p>Chưa xác nhận được vai trò tài khoản.</p><button className="zenox-primary rounded-lg px-4 py-2 mt-2" onClick={()=>void refreshClassroomRole()}>Thử lại</button></>:'Đang xác nhận vai trò…'}</div>:children}
     </div>
   );
 }

@@ -9,6 +9,7 @@ import { authRedirect } from '@/utils/authRedirect';
 
 function RegisterForm() {
   const [fullName, setFullName] = useState('');
+  const [classroomRole,setClassroomRole]=useState<'teacher'|'student'|''>('');
   const [phone, setPhone] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -23,6 +24,7 @@ function RegisterForm() {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
+    if(!classroomRole){setError('Vui lòng chọn vai trò tài khoản.');return;}
 
     if (!fullName.trim() || fullName.trim().length < 2) {
       setError('Vui lòng nhập họ và tên (tối thiểu 2 ký tự)');
@@ -46,13 +48,13 @@ function RegisterForm() {
       fullName: fullName.trim(),
       phone: phone.trim(),
       email: email.trim() || undefined,
-      password
+      password, classroomRole
     });
     setSubmitting(false);
 
     if (result.success) {
       // Use window.location.href to perform a clean full page navigation
-      window.location.href = redirectUrl;
+      window.location.href = classroomRole==='teacher'?'/teacher/dashboard':redirectUrl.startsWith('/exam/')?redirectUrl:'/classroom';
     } else {
       setError(result.error || 'Đăng ký không thành công');
     }
@@ -83,6 +85,7 @@ function RegisterForm() {
           )}
 
           <form onSubmit={handleSubmit} className="space-y-3.5">
+            <fieldset className="space-y-2"><legend className="text-sm font-semibold text-slate-800">Bạn đăng ký với vai trò nào?</legend><div className="grid grid-cols-2 gap-2">{([{value:'teacher',title:'Giáo viên',detail:'Tạo đề, quản lý lớp'},{value:'student',title:'Học sinh',detail:'Tham gia lớp, làm bài'}] as const).map(item=><label key={item.value} className={`cursor-pointer rounded-xl border-2 p-3 ${classroomRole===item.value?'border-indigo-600 bg-indigo-50':'border-slate-200'}`}><input type="radio" name="classroomRole" value={item.value} checked={classroomRole===item.value} onChange={()=>setClassroomRole(item.value)} required/><span className="ml-2 font-semibold text-sm">{item.title}</span><span className="mt-1 block text-xs text-slate-600">{item.detail}</span></label>)}</div><p className="text-xs text-slate-500">Vai trò cố định sau khi xác nhận.</p></fieldset>
             <div>
               <label className="block text-xs font-bold text-gray-700 mb-1">
                 Họ và tên

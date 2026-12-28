@@ -1,4 +1,6 @@
 import {editorIdentityConflict} from '@/server/examEditorIdentity';
+import {readClassroomRole} from '@/classroom/role';
+import {isDatabaseConfigured} from '@/server/prisma';
 import {withExamRead} from '@/server/examReadSnapshot';
 import {ExamMutationForbidden} from '@/server/examAuthority';
 import {examPublicationError} from '@/utils/examPublication';
@@ -27,6 +29,7 @@ export async function GET(request: NextRequest) {
         const conflict=editorIdentityConflict(request,actor?.userId??null);
         if(conflict)return conflict;
         const all=searchParams.get('all')==='true'&&isAdminOrOwner(actor);
+        if(isDatabaseConfigured&&!isAdminOrOwner(actor)&&await readClassroomRole(tx,actor!.userId)!=='teacher')return reply({success:true,exams:[]});
         const exams=await examService.listExams(all?undefined:actor!.userId,tx);
         return reply({success:true,exams});
       });

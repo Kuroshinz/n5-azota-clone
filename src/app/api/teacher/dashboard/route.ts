@@ -2,6 +2,7 @@ import {NextRequest,NextResponse} from 'next/server';
 import {getAuthUser} from '@/server/authService';
 import {authErrorResponse} from '@/server/authErrors';
 import {editorIdentityConflict} from '@/server/examEditorIdentity';
+import {readClassroomRole} from '@/classroom/role';
 import {withExamRead} from '@/server/examReadSnapshot';
 import {periodOf} from '@/utils/examSchedule';
 import {visibleSettings} from '@/server/examPin';
@@ -17,6 +18,7 @@ export async function GET(request:NextRequest){
     if(!identity)return reply({success:false,error:'Vui lòng đăng nhập.'},401);
     return await withExamRead(identity,async(tx,actor)=>{
       if(!actor)return reply({success:false},401);
+      if(await readClassroomRole(tx,actor.userId)!=='teacher')return reply({success:false,error:'Vui lòng chọn vai trò giáo viên.'},403);
       const conflict=editorIdentityConflict(request,actor.userId);if(conflict)return conflict;
       const id=actor.userId,now=Date.now();
       const [exams,metrics,classes]=await Promise.all([

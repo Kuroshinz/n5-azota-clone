@@ -84,6 +84,7 @@ export interface RegisterInput {
   phone: string;
   email?: string;
   password: string;
+  classroomRole?: 'teacher'|'student';
 }
 
 // In-memory fallback user database when PostgreSQL is not configured locally (stored on globalThis for Next.js webpack consistency)
@@ -258,15 +259,15 @@ export class AuthService {
 
         // Normal users registered via UI will strictly receive USER role
         const effectiveRole = resolveEffectiveRole(cleanPhone, 'USER');
-        const user = await prisma.user.create({
-          data: {
-            fullName: input.fullName.trim(),
-            phone: cleanPhone,
-            email: cleanEmail,
-            passwordHash,
-            role: effectiveRole,
-          }
-        });
+        const data = {
+          fullName: input.fullName.trim(), phone: cleanPhone, email: cleanEmail,
+          passwordHash, role: effectiveRole,
+        };
+        const user = input.classroomRole ? await prisma.$transaction(async tx=>{
+          const created=await tx.user.create({data});
+          await tx.$executeRaw`INSERT INTO zenox_classroom_profiles(user_id,role) VALUES(${created.id},${input.classroomRole})`;
+          return created;
+        }) : await prisma.user.create({data});
 
         const sanitized = {
           id: user.id,

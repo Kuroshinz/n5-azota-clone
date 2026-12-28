@@ -79,7 +79,7 @@ async function run(req:NextRequest,action:(service:ClassroomService,actorId:stri
   }catch(error){return failure(error);}
 }
 export async function GET(req:NextRequest){
-  return run(req,async(service,actorId)=>reply({success:true,actorId,...await service.workspace(actorId)}));
+  return run(req,async(service,actorId)=>req.nextUrl.searchParams.get('roleOnly')==='1'?reply({success:true,actorId,role:await service.role(actorId)}):reply({success:true,actorId,...await service.workspace(actorId)}));
 }
 export async function POST(req:NextRequest){
   return run(req,async(service,actorId)=>{

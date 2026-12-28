@@ -1,6 +1,7 @@
 import {Prisma} from '@prisma/client';
 import {requireLockedCredential,type SessionIdentity} from './sessionAuthority';
 import {isAdminOrOwner} from './authService';
+import {readClassroomRole} from '../classroom/role';
 
 export type ExamMutationAuthority={actorId:string;adminOnly?:boolean;session?:SessionIdentity};
 export class ExamMutationForbidden extends Error {
@@ -20,4 +21,7 @@ export async function requireExamAuthority(tx:Prisma.TransactionClient,authority
     throw new ExamMutationForbidden();
   }
   requireLockedCredential(authority.session,actor);
+  // The account row lock serializes profile selection with authenticated writes.
+  // System admin authority remains separate from classroom roles.
+  if(authority.session&&!isAdminOrOwner(actor)&&await readClassroomRole(tx,actor.id)!=='teacher')throw new ExamMutationForbidden();
 }

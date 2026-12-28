@@ -13,7 +13,8 @@ import { calculateSubmissionScore } from '../server/submissionScore';
 import { validExamQuestionSet } from '../utils/examReview';
 import type { Exam, Question, StudentAnswerValue } from '../types/exam';
 
-export type ClassroomRole='teacher'|'student';
+import {readClassroomRole,type ClassroomRole} from './role';
+export type {ClassroomRole} from './role';
 type Assignment={id:string; exam_id:string; title:string; version:string; questions:Question[];result_policy:string;duration_minutes:number;attempt_limit:AttemptLimit;shuffle_questions:boolean;shuffle_options:boolean;opens_at:Date;closes_at:Date};
 // A roster token is a precondition, not authorization. The owner-only list
 // derives it from exactly the active members shown in that response.
@@ -25,11 +26,11 @@ export class ClassroomService {
   private async current(tx:Prisma.TransactionClient,actorId:string,mode:'share'|'update'='share',required?:ClassroomRole){
     if(this.identity.userId!==actorId)throw new InvalidAuthSession();
     await lockSessionActor(tx,this.identity,mode);
-    const [profile]=await tx.$queryRaw<{role:ClassroomRole}[]>`SELECT role FROM zenox_classroom_profiles WHERE user_id=${actorId}`;
-    const role=profile?.role??null;
+    const role=await readClassroomRole(tx,actorId);
     if(required&&role!==required)throw new Error(role?'CLASSROOM_ROLE_DENIED':'CLASSROOM_ROLE_REQUIRED');
     return role;
   }
+  async role(actorId:string){return this.db.$transaction(tx=>this.current(tx,actorId));}
   async setRole(actorId:string,role:ClassroomRole){
     return this.db.$transaction(async tx=>{
       const prior=await this.current(tx,actorId,'update');

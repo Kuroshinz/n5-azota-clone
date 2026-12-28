@@ -52,7 +52,8 @@ function weekReport(rows: HistorySubmission[], now: number) {
 
 export default function StudentDashboardPage() {
   const router = useRouter();
-  const { user, loading: authLoading, sessionUnavailable, refreshUser } = useAuth();
+  const { user, loading: authLoading, sessionUnavailable, refreshUser,classroomRole } = useAuth();
+  const student=classroomRole==='student';
 
   const [loadedExams, setExams] = useState<Exam[]>([]);
   const [loadedSubmissions, setSubmissions] = useState<HistorySubmission[]>([]);
@@ -190,11 +191,12 @@ export default function StudentDashboardPage() {
         <div className="zenox-section-header">
           <h2>{user ? 'Bảng làm việc của bạn' : 'Kho đề và luyện tập'}</h2>
           <div className="zenox-home-tabs" role="group" aria-label="Chọn nội dung">
-            <button type="button" aria-pressed={activeTab === 'my_exams'} onClick={() => openList('my_exams')}>
+            {!student&&<button type="button" aria-pressed={activeTab === 'my_exams'} onClick={() => openList('my_exams')}>
               <BookOpen size={17} aria-hidden="true" />
               {user ? 'Đề thi của tôi' : 'Đề thi công khai'}
               <span>{examsError||isLoading||authLoading?'—':exams.length}</span>
-            </button>
+            </button>}
+            {student&&<Link href="/classroom" className="flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-semibold text-indigo-700"><BookOpen size={17}/> Bài được giao</Link>}
             <button type="button" aria-pressed={activeTab === 'history'} onClick={() => openList('history')}>
               <History size={17} aria-hidden="true" /> Lịch sử làm bài <span>{historyError || isLoading ? '—' : submissions.length}</span>
             </button>
@@ -202,7 +204,7 @@ export default function StudentDashboardPage() {
         </div>
 
         {/* TAB 1: MY EXAMS (ĐỀ THI CỦA TÔI) */}
-        {activeTab === 'my_exams' && (
+        {activeTab === 'my_exams' && !student && (
           <div className="space-y-6">
             {/* Filter & Search Bar */}
             <div className="zenox-filterbar flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
@@ -435,7 +437,7 @@ export default function StudentDashboardPage() {
         )}
 
         {/* TAB 2: MY EXAM HISTORY (LỊCH SỬ BÀI ĐÃ LÀM CỦA TÔI) */}
-        {activeTab === 'history' && (
+        {(activeTab === 'history'||student) && (
           <div className="space-y-4">
             {isLoading || authLoading ? (
               <p role="status" className="zenox-empty-state">Đang tải lịch sử…</p>

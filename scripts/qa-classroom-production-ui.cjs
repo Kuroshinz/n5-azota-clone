@@ -28,9 +28,6 @@ assert.equal(dbUrl.search,'');assert.equal(dbUrl.hash,'');
    const id='qa-classroom-ui-'+tag;
    const question={id:1,type:'multiple_choice',rawText:'PRIVATE_IMPORT_METADATA',teacherMetadata:'PRIVATE_QUESTION_METADATA',content:'Câu hỏi giao đề QA? $x^2$',score:10,options:[{key:'A',content:'Chọn A',teacherMetadata:'PRIVATE_OPTION_METADATA'},{key:'B',content:'Chọn B'}],correctAnswer:'A'};
    const exam={id,title:id,durationMinutes:20,totalQuestions:1,isPublic:false,createdAt:new Date().toISOString(),questions:[question]};
-   let r=await teacher.request.post(base+'/api/exams',{data:{publish:true,exam}});assert.equal(r.status(),200,await r.text());
-   const unsupported={...exam,id:id+'-unsupported',title:id+'-unsupported',settings:{enableProctoring:true}};
-   r=await teacher.request.post(base+'/api/exams',{data:{publish:true,exam:unsupported}});assert.equal(r.status(),200,await r.text());
    const t=await teacher.newPage(),s=await student.newPage(),o=await outsider.newPage();
    await Promise.all([t,s,o].map(page=>page.goto(base+'/classroom')));
    for(const [page,role] of [[t,'Giáo viên'],[s,'Học sinh'],[o,'Học sinh']]){
@@ -38,6 +35,9 @@ assert.equal(dbUrl.search,'');assert.equal(dbUrl.hash,'');
     await page.getByRole('button',{name:'Xác nhận vai trò',exact:true}).click();
     await page.getByText('Đã xác nhận vai trò Classroom.',{exact:true}).waitFor();
    }
+   let r=await teacher.request.post(base+'/api/exams',{data:{publish:true,exam}});assert.equal(r.status(),200,await r.text());
+   const unsupported={...exam,id:id+'-unsupported',title:id+'-unsupported',settings:{enableProctoring:true}};
+   r=await teacher.request.post(base+'/api/exams',{data:{publish:true,exam:unsupported}});assert.equal(r.status(),200,await r.text());
    assert.equal(await t.getByLabel('Mã tham gia lớp').count(),0);
    assert.equal(await s.getByLabel('Tên lớp',{exact:true}).count(),0);
    const roleBlocked=await student.request.post(base+route,{data:{action:'create_class',name:'Forbidden'}});

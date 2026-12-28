@@ -7,7 +7,8 @@ import { passwordIsSupported } from '@/server/recoveryCodes';
 export async function POST(req: NextRequest) {
   try {
     const body = await req.json();
-    const { fullName, phone, email, password } = body;
+    const { fullName, phone, email, password, classroomRole } = body;
+    if(classroomRole!==undefined&&classroomRole!=='teacher'&&classroomRole!=='student')return NextResponse.json({success:false,error:'Vai trò không hợp lệ.'},{status:400});
 
     if (!fullName || typeof fullName !== 'string' || fullName.trim().length < 2) {
       return NextResponse.json({ success: false, error: 'Họ và tên tối thiểu 2 ký tự' }, { status: 400 });
@@ -24,7 +25,7 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ success: false, error: 'Mật khẩu tối thiểu 8 ký tự và tối đa 72 byte' }, { status: 400 });
     }
 
-    const {user,token} = await authService.registerSession({ fullName, phone, email, password });
+    const {user,token} = await authService.registerSession({ fullName, phone, email, password, ...(classroomRole?{classroomRole}:{}) });
 
     return sessionResponse(req,{success:true,user},token);
   } catch (err: any) {

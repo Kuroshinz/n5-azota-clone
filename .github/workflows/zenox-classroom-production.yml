@@ -1,7 +1,7 @@
 name: Zenox classroom production integration rehearsal
 on:
   push:
-    branches: [release/classroom-production-20261228, release/classroom-roles-20261228, release/exam-lifecycle-20261228, release/management-ui-20261228, release/classroom-shuffle-20261228, release/workspace-theme-20261228, release/snowfall-20261228, release/classroom-recovery-import-20261228]
+    branches: [release/classroom-production-20261228, release/classroom-roles-20261228, release/exam-lifecycle-20261228, release/management-ui-20261228, release/classroom-shuffle-20261228, release/workspace-theme-20261228, release/snowfall-20261228, release/classroom-recovery-import-20261228, release/account-role-20261228]
 permissions:
   contents: read
 jobs:
@@ -85,6 +85,7 @@ jobs:
             sleep 1
           done
           curl -fsS --noproxy '*' "http://127.0.0.1:$QA_PORT/login" >/dev/null
+          timeout 120s node scripts/qa-account-roles.cjs
           timeout 120s node scripts/qa-workspace-shell.cjs
           timeout 120s node scripts/qa-classroom-shuffle.cjs
           timeout 120s node scripts/qa-exam-lifecycle.cjs

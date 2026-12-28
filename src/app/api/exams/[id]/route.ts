@@ -1,4 +1,6 @@
 import {editorIdentityConflict} from '@/server/examEditorIdentity';
+import {readClassroomRole} from '@/classroom/role';
+import {isDatabaseConfigured} from '@/server/prisma';
 import {withExamRead} from '@/server/examReadSnapshot';
 import {ExamMutationForbidden} from '@/server/examAuthority';
 import {examPublicationError} from '@/utils/examPublication';
@@ -35,7 +37,7 @@ export async function GET(
         return NextResponse.json({ success: false, error: 'Exam not found' }, { status: 404,headers:{'Cache-Control':'private, no-store'} });
       }
 
-      const isAuthorOrAdmin = Boolean(currentUser && (currentUser.userId === exam.authorId || isAdminOrOwner(currentUser)));
+      const isAuthorOrAdmin = Boolean(currentUser && (isAdminOrOwner(currentUser) || (currentUser.userId === exam.authorId && (!isDatabaseConfigured || await readClassroomRole(tx,currentUser.userId)==='teacher'))));
 
       // If exam is private and caller is not the author or admin
       if (exam.isPublic === false && !isAuthorOrAdmin) {
