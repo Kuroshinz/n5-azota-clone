@@ -57,7 +57,7 @@ export class ClassroomService {
           FROM zenox_assignments a JOIN zenox_classrooms c ON c.id=a.classroom_id LEFT JOIN zenox_assignment_cancellations cancel ON cancel.assignment_id=a.id WHERE c.owner_id=${actorId} ORDER BY a.opens_at DESC`:[],
         role==='student'?tx.$queryRaw<{status:string;can_review:boolean;version:string;[key:string]:unknown}[]>`SELECT a.id,a.classroom_id AS class_id,c.name AS class_name,a.title,a.version,a.opens_at,a.closes_at,a.duration_minutes,a.attempt_limit,cancel.cancelled_at,
           rev.revoked_at,t.id AS attempt_id,t.attempt_no,t.submitted_at,
-          (t.submitted_at IS NOT NULL AND (a.attempt_limit IS NULL OR t.attempt_no<a.attempt_limit) AND cancel.assignment_id IS NULL AND rev.assignment_id IS NULL AND makeup.assignment_id IS NULL AND now()>=a.opens_at AND now()<a.closes_at) AS can_retake,COALESCE(ext.deadline,t.deadline) AS attempt_deadline,ext.minutes AS extended_minutes,makeup.opens_at AS makeup_opens_at,makeup.closes_at AS makeup_closes_at,
+          (t.id IS NOT NULL AND (t.submitted_at IS NOT NULL OR now()>COALESCE(ext.deadline,t.deadline)) AND (a.attempt_limit IS NULL OR t.attempt_no<a.attempt_limit) AND cancel.assignment_id IS NULL AND rev.assignment_id IS NULL AND makeup.assignment_id IS NULL AND now()>=a.opens_at AND now()<a.closes_at) AS can_retake,COALESCE(ext.deadline,t.deadline) AS attempt_deadline,ext.minutes AS extended_minutes,makeup.opens_at AS makeup_opens_at,makeup.closes_at AS makeup_closes_at,
           CASE WHEN t.submitted_at IS NOT NULL THEN 'submitted'
             WHEN cancel.cancelled_at IS NOT NULL THEN 'cancelled'
             WHEN rev.revoked_at IS NOT NULL THEN 'revoked'
@@ -404,6 +404,8 @@ export class ClassroomService {
       const [cancelled]=await tx.$queryRaw<{assignment_id:string}[]>`SELECT assignment_id FROM zenox_assignment_cancellations WHERE assignment_id=${assignmentId}`;
       if(cancelled)throw new Error('ASSIGNMENT_CANCELLED');
       if(attempt.submitted_at)throw new Error('ATTEMPT_ALREADY_SUBMITTED');
+      const [newerAttempt]=await tx.$queryRaw<{id:string}[]>`SELECT id FROM zenox_assignment_attempts WHERE assignment_id=${assignmentId} AND user_id=${attempt.user_id} AND attempt_no>${attempt.attempt_no} LIMIT 1`;
+      if(newerAttempt)throw new Error('RETAKE_STALE');
       const [{now}]=await tx.$queryRaw<{now:Date}[]>`SELECT clock_timestamp() AS now`;
       if(now.getTime()>assignment.closes_at.getTime()+7*86400000)throw new Error('EXTENSION_WINDOW_CLOSED');
       const deadline=new Date(Math.max(now.getTime(),attempt.deadline.getTime())+minutes*60000);
@@ -427,12 +429,15 @@ export class ClassroomService {
       let attemptNo=1;
       if(retakeFrom){
         const [prior]=await tx.$queryRaw<Attempt[]>`SELECT * FROM zenox_assignment_attempts WHERE assignment_id=${assignmentId} AND user_id=${studentId} AND id=${retakeFrom}`;
-        if(!prior||!prior.submitted_at)throw new Error('RETAKE_DENIED');
+        if(!prior)throw new Error('RETAKE_DENIED');
         // Replaying a lost acknowledgement returns the same successor.
         if(latest&&latest.attempt_no>prior.attempt_no){
           if(latest.attempt_no!==prior.attempt_no+1)throw new Error('RETAKE_STALE');
           attempt=latest;
         }else{
+          const [{now:retakeNow}]=await tx.$queryRaw<{now:Date}[]>`SELECT clock_timestamp() AS now`;
+          const [priorExtension]=await tx.$queryRaw<{deadline:Date}[]>`SELECT deadline FROM zenox_attempt_extensions WHERE attempt_id=${prior.id}`;
+          if(!prior.submitted_at&&retakeNow<=(priorExtension?.deadline??prior.deadline))throw new Error('RETAKE_DENIED');
           if(!hasAnotherAttempt(assignment.attempt_limit,prior.attempt_no))throw new Error('ATTEMPT_LIMIT_REACHED');
           const [makeup]=await tx.$queryRaw<{assignment_id:string}[]>`SELECT assignment_id FROM zenox_makeup_grants WHERE assignment_id=${assignmentId} AND user_id=${studentId}`;
           if(makeup)throw new Error('RETAKE_DENIED');

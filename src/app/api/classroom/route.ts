@@ -64,7 +64,7 @@ const failure=(error:unknown)=>{
     EXTENSION_WINDOW_CLOSED:[409,'Đã quá 7 ngày kể từ hạn giao đề.'],
     INVALID_EXTENSION:[400,'Thời gian gia hạn phải từ 5 đến 120 phút.'],
     ATTEMPT_LIMIT_REACHED:[409,'Bạn đã dùng hết số lượt làm bài.'],
-    RETAKE_DENIED:[409,'Chỉ làm lại sau khi đã nộp lượt trước và còn thời gian giao đề.'],
+    RETAKE_DENIED:[409,'Chỉ làm lại khi lượt trước đã nộp hoặc hết giờ, còn lượt và bài giao vẫn mở.'],
     RETAKE_STALE:[409,'Đã có lượt mới hơn. Hãy làm mới danh sách.'],
     ASSIGNMENT_EXPIRED:[409,'Lượt thi đã hết hạn. Bản nháp chưa bị xóa.'],
   };

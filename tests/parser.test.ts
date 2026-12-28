@@ -471,3 +471,14 @@ d) Mệnh đề thứ tư.`;
     expect(exam.questions[0].subItems).toHaveLength(4);
   });
 });
+
+
+describe('Imported structural formatting',()=>{
+  it('recognizes formatted option labels and fullwidth punctuation without changing formulas',()=>{
+    const result=parseExamText('Câu 1） Tính $x^2+1$\n- **A.** $2$\nB： $3$\n- *C. $4$\nD． $5$');
+    expect(result.totalQuestions).toBe(1);
+    expect(result.questions[0].options?.map(o=>o.content)).toEqual(['$2$','$3$','$4$','$5$']);
+    expect(result.questions[0].correctAnswer).toBe('C');
+    expect(result.questions[0].content).toContain('$x^2+1$');
+  });
+});

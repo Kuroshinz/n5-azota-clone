@@ -527,9 +527,6 @@ export default function CreateExamPage() {
             <div>
               <h1 className="text-lg font-bold text-gray-900 leading-tight flex items-center gap-2">
                 <span>Tạo đề thi</span>
-                <span className="rounded-full bg-indigo-50 px-2.5 py-0.5 text-[11px] font-bold text-indigo-700 border border-indigo-200">
-                  Chuẩn GDPT 2018
-                </span>
               </h1>
               <p className="text-xs text-gray-500 mt-0.5">
                 Nhập tệp, rà soát câu hỏi và cấu hình trước khi xuất bản.
@@ -574,6 +571,7 @@ export default function CreateExamPage() {
       </div>
 
       <main className="mx-auto min-w-0 max-w-7xl px-3 sm:px-6 pt-4 sm:pt-6">
+        <div className="mb-4 flex flex-wrap gap-2 rounded-xl border border-slate-200 bg-white p-3 text-sm"><span className="font-bold text-slate-800">{questions.length} câu đã bóc tách</span><span className="text-slate-500">·</span><span>{questions.filter(q=>q.type==='multiple_choice').length} trắc nghiệm</span><span>{questions.filter(q=>q.type==='true_false').length} đúng/sai</span><span>{questions.filter(q=>q.type==='short_answer').length} trả lời ngắn</span></div>
         {publishError && (
           <p role="alert" className="mb-4 rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm text-rose-900">{publishError}</p>
         )}

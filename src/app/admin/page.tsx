@@ -1047,6 +1047,7 @@ function AdminForAccount() {
 
       {/* Main Admin Content */}
       <main className="mx-auto max-w-7xl px-3 sm:px-6 pt-6">
+        {activeTab==='overview'&&<div className="mb-5 grid grid-cols-2 gap-3 lg:grid-cols-4" aria-label="Thao tác quản trị nhanh">{([{tab:'users',label:'Người dùng',Icon:Users},{tab:'exams',label:'Kho đề',Icon:FileText},{tab:'submissions',label:'Bài nộp',Icon:CheckSquare},{tab:'system',label:'Hệ thống',Icon:Activity}] as const).map(({tab,label,Icon})=><button key={tab} onClick={()=>setActiveTab(tab)} className="flex items-center gap-3 rounded-xl border border-slate-200 bg-white p-4 text-left font-semibold text-slate-800 hover:border-indigo-300 hover:bg-indigo-50"><Icon size={20} className="text-indigo-600"/>{label}<ChevronRight size={15} className="ml-auto text-slate-400"/></button>)}</div>}
         {statsError && (
           <div role="alert" className="mb-4 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-950">
             <p className="font-semibold">Chưa xác minh được dữ liệu hệ thống</p>

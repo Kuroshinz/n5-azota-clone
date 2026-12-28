@@ -175,10 +175,14 @@ export function parseExamText(rawText: string, metadata?: Partial<Exam>): Exam {
 
   // Step 1: Normalize formulas and split inline options ("A. ... B. ... C. ... D. ...")
   const source = rawText.trim()
+    // Normalize structural labels only; leave mathematical punctuation and answer text intact.
+    .replace(/^[ \t]*(?:[-+]\s+)?(\*\*|__)(\*?[A-Da-d])[.):：．]\1[ \t]*/gm, '$2. ')
+    .replace(/^[ \t]*(?:[-+]\s+)?(\*?[A-Da-d])[：．][ \t]*/gm, '$1. ')
+    .replace(/^[ \t]*((?:Câu|Bài|Question)[ \t]*\d+)[)）:：．][ \t]*/gim, '$1: ')
     .replace(/^ {0,3}#{1,6}[ \t]+(?=(?:\*\*|__)?(?:Câu|Bài|Question)\s*\d|(?:\*\*|__)?(?:BẢNG ĐÁP ÁN|BẢNG TRẢ LỜI|ANSWER KEY))/gim, '')
     .replace(/^(\*\*|__)((?:Câu|Bài|Question)\s*\d+\s*[.:]?|(?:Đáp án|Đáp số|Key|Hướng dẫn giải)[ \t]*[.:]?|BẢNG ĐÁP ÁN|BẢNG TRẢ LỜI|ANSWER KEY)\1(?=[ \t.:]|$)/gim, '$2')
     .replace(/^(\*\*|__)((?:Đáp án|Đáp số|Key)[ \t]*[:.][^\r\n]+)\1[ \t]*$/gim, '$2')
-    .replace(/^[ \t]*[-+][ \t]+(?=(?:[A-D]|[a-d])[.):][ \t])/gm, '');
+    .replace(/^[ \t]*[-+][ \t]+(?=\*?(?:[A-D]|[a-d])[.):][ \t])/gm, '');
   let text = normalizeInlineChoiceLines(normalizeMathFormulas(source));
 
   // Step 2: Extract document title if not explicitly provided

@@ -40,5 +40,30 @@ try{for(const viewport of [{width:1280,height:800},{width:390,height:844}]){
   await t.getByRole('button',{name:'Xem sổ điểm'}).click();await t.getByRole('button',{name:'Lịch sử 2 lượt'}).click();
   await t.getByText('Lịch sử lượt làm',{exact:true}).waitFor();
   console.log('PASS',viewport,'two classroom attempts in one tab, cap and teacher/student history');
+  // Reproduce a real expired, unsubmitted attempt while an unlimited assignment is still open.
+  await t.goto(base+'/classroom');await t.getByLabel('Đề của tôi').selectOption(id);
+  await t.getByLabel('Số lượt làm',{exact:true}).selectOption('unlimited');
+  await t.getByLabel('Thời lượng mỗi lượt').fill('1');
+  const past=new Date(Date.now()-5*60000-new Date().getTimezoneOffset()*60000).toISOString().slice(0,16);
+  await t.getByLabel('Mở bài',{exact:true}).fill(past);
+  await t.getByRole('button',{name:'Giao đề',exact:true}).click();
+  await t.getByText('Đã giao đề và lưu phiên bản cố định.',{exact:true}).waitFor();
+  const second=(await (await teacher.request.get(base+route)).json()).owned.find(a=>a.id!==assignment.id&&a.title===id);
+  assert.ok(second);assert.equal(second.attempt_limit,null);
+  const {PrismaClient}=require('@prisma/client'),prisma=new PrismaClient(),expiredId=require('node:crypto').randomUUID();
+  try{await prisma.$executeRawUnsafe("INSERT INTO zenox_assignment_attempts (id,assignment_id,user_id,started_at,deadline,attempt_no) VALUES ($1,$2,$3,now()-interval '3 minutes',now()-interval '2 minutes',1)",expiredId,second.id,learner.id);}
+  finally{await prisma.$disconnect();}
+  await s.goto(base+'/classroom');
+  await s.getByRole('button',{name:'Bắt đầu lượt mới',exact:true}).click();
+  await s.getByRole('radio',{name:'A. Chọn A'}).waitFor();
+  const wsAfter=(await (await student.request.get(base+route)).json()).assigned.find(a=>a.id===second.id);
+  assert.equal(wsAfter.attempt_no,2);
+  const denied=await student.request.post(base+route,{data:{action:'start',assignmentId:second.id,retakeFrom:wsAfter.attempt_id}});assert.equal(denied.status(),409);
+  const replay=await post(student,{action:'start',assignmentId:second.id,retakeFrom:expiredId});assert.equal(replay.attempt.id,wsAfter.attempt_id);
+  await s.getByRole('radio',{name:'A. Chọn A'}).check();await s.getByRole('button',{name:'Nộp bài giao'}).click();
+  await s.getByText('Đã nộp: 10/10 điểm',{exact:true}).last().waitFor();
+  const expiredHistory=await post(teacher,{action:'history',assignmentId:second.id,studentId:learner.id});
+  assert.deepEqual(expiredHistory.rows.map(x=>[x.attempt_no,x.score]),[[2,10],[1,null]]);
+  console.log('PASS',viewport,'expired unlimited assignment permits a fresh attempt, protects live attempt, preserves history');
   await teacher.close();await student.close();
 }}finally{await browser.close();}})().catch(e=>{console.error(e);process.exitCode=1});
