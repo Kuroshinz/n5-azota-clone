@@ -619,3 +619,38 @@ body,
 }
 
 .zx-class-loading{display:grid;gap:12px;min-width:0}.zx-class-loading .zx-load-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}.zx-class-loading .zx-load-grid>div{min-height:84px;background:#f7f8fc;border:1px solid var(--zenox-line);border-radius:9px}.zx-class-loading .zx-load-block{height:104px;background:#f7f8fc;border:1px solid var(--zenox-line);border-radius:9px}@media(max-width:660px){.zx-class-loading .zx-load-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+
+
+/* Seasonal decoration: never captures input or appears during an exam. */
+.zx-snow {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  overflow: hidden;
+  pointer-events: none;
+  contain: strict;
+}
+.zx-snow > span {
+  position: absolute;
+  top: -12px;
+  left: var(--snow-x);
+  width: var(--snow-size);
+  height: var(--snow-size);
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 0 2px 1px rgba(102, 130, 183, .32);
+  animation: zx-snow-fall var(--snow-duration) linear var(--snow-delay) infinite;
+}
+@keyframes zx-snow-fall {
+  0% { transform: translate3d(0, -12px, 0); opacity: 0; }
+  12% { opacity: .85; }
+  85% { opacity: .72; }
+  100% { transform: translate3d(var(--snow-drift), calc(100vh + 24px), 0); opacity: 0; }
+}
+.zd:has([data-zenox-taking-exam="true"]) .zx-snow { display: none; }
+@media (max-width: 660px) {
+  .zx-snow > span:nth-child(n+15) { display: none; }
+}
+@media (prefers-reduced-motion: reduce), print {
+  .zx-snow { display: none; }
+}

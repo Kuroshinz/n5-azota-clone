@@ -492,7 +492,7 @@ export default function ClassroomWorkspace(){
   const studentClasses=data?classroomOptions(data.myMemberships,data.assigned):[];
   const studentAssignments=data?classroomAssignments(studentClasses.some(c=>c.id===studentClass)?studentClass:'',data.assigned):[];
   const jump=(id:string)=>document.getElementById(id)?.scrollIntoView({block:'start',behavior:'smooth'});
-  return <div className="zenox-workspace min-w-0 min-h-screen pb-24">
+  return <div className="zenox-workspace min-w-0 min-h-screen pb-24" data-zenox-taking-exam={attempt&&!identityChanged?'true':undefined}>
     <Navbar/>
     <main className="zx-classroom mx-auto max-w-7xl space-y-5 px-3 sm:px-6 py-5 sm:py-8">
       <header className="zx-page-heading"><h1 className="text-2xl font-bold text-slate-900">Classroom</h1><p className="mt-1 text-sm text-slate-500">{data?.role==='teacher'?'Quản lý lớp, thành viên và bài tập':data?.role==='student'?'Lớp và bài tập của bạn':'Không gian lớp học trực tuyến'}</p></header>

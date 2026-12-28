@@ -27,6 +27,7 @@ try{for(const viewport of [{width:1280,height:800},{width:390,height:844}]){
   const assignment=(await (await teacher.request.get(base+route)).json()).owned.find(a=>a.title===id);
   assert.equal(assignment.attempt_limit,2);
   await s.goto(base+'/classroom');await s.getByRole('button',{name:'Bắt đầu bài giao',exact:true}).click();
+  await s.locator('[data-zenox-taking-exam="true"]').waitFor();assert.equal(await s.locator('.zx-snow').isVisible(),false);
   await s.getByRole('radio',{name:'A. Chọn A'}).check();await s.getByRole('button',{name:'Nộp bài giao'}).click();
   await s.getByText('Đã nộp: 10/10 điểm',{exact:true}).waitFor();
   await s.getByRole('button',{name:'Làm lại bài giao'}).click();await s.getByRole('radio',{name:'B. Chọn B'}).check();

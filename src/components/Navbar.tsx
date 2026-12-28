@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { GraduationCap, Home, Settings, LogOut, BookOpen, Plus, History, Shield, ChevronRight, LogIn, UsersRound, LayoutDashboard } from 'lucide-react';
 import { useAuth } from '@/context/AuthContext';
+import Snowfall from './Snowfall';
 
 function section(path: string) {
   if(path === '/') return 'Trang chủ';
@@ -35,7 +36,7 @@ export function Workspace({children}: {children: React.ReactNode}) {
     return () => window.removeEventListener('hashchange', sync);
   }, [path]);
 
-  if (['/login','/register','/forgot-password'].includes(path)) return <div className="zx-auth">{children}</div>;
+  if (['/login','/register','/forgot-password'].includes(path)) return <div className="zx-auth"><Snowfall/>{children}</div>;
   if (path.endsWith('/print')) return <>{children}</>;
   const result = path.includes('/result/');
   if (path.startsWith('/exam/') && !path.endsWith('/leaderboard') && !result)
@@ -57,6 +58,7 @@ export function Workspace({children}: {children: React.ReactNode}) {
   }
   return (
     <div className={'zd zx-inner' + (compact ? ' small' : '')}>
+      <Snowfall/>
       <nav className="zd-side" aria-label="Điều hướng chính">
         <button className="zd-brand" aria-label="Thu gọn hoặc mở rộng menu" aria-expanded={!compact} onClick={toggle}>
           <GraduationCap size={26}/><span>Zenox Exam</span><span>«</span>

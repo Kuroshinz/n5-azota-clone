@@ -13,6 +13,8 @@ try{
   const nav=page.getByRole('navigation',{name:'Điều hướng chính'}),header=page.getByRole('navigation',{name:'Vị trí hiện tại'});
   await nav.waitFor();await header.waitFor();
   await page.waitForFunction(()=>document.querySelector('.zd-side [aria-label="Đăng xuất"]'));
+  const snow=page.locator('.zx-snow');assert.equal(await snow.count(),1);assert.equal(await snow.isVisible(),true);assert.equal(await snow.evaluate(el=>getComputedStyle(el).pointerEvents),'none');
+  const particles=await snow.locator('span').evaluateAll(elements=>elements.filter(el=>getComputedStyle(el).display!=='none').length);assert.equal(particles,(await page.viewportSize()).width<=660?14:30);
   const value=await page.evaluate(()=>{
    const a=document.querySelector('.zd-side'),b=document.querySelector('.zx-bar'),w=document.querySelector('.zd');const r=a.getBoundingClientRect(),q=b.getBoundingClientRect(),s=getComputedStyle(a),t=getComputedStyle(b);
    return {sidebar:[r.x,r.y,r.width,r.height],sidebarColor:s.backgroundColor,sidebarRadius:s.borderTopLeftRadius,header:[q.x,q.width,q.height],headerColor:t.backgroundColor,canvas:getComputedStyle(w).backgroundColor,active:getComputedStyle(a.querySelector('[aria-current="page"]')).backgroundColor,overflow:document.documentElement.scrollWidth>innerWidth+1};
@@ -31,5 +33,9 @@ try{
  const compact=await page.locator('.zd-side').evaluate(el=>el.getBoundingClientRect().width);assert.ok(compact<expanded.sidebar[2]);
  await page.goto(base+'/classroom');await page.waitForFunction(()=>document.querySelector('.zd.small'));assert.equal(await page.locator('.zd-side').evaluate(el=>el.getBoundingClientRect().width),compact);
  await page.getByRole('button',{name:'Thu gọn hoặc mở rộng menu'}).click();await page.waitForFunction(()=>!document.querySelector('.zd.small'));
+ await page.emulateMedia({reducedMotion:'reduce'});assert.equal(await page.locator('.zx-snow').isVisible(),false);
+ await page.emulateMedia({reducedMotion:'no-preference'});assert.equal(await page.locator('.zx-snow').isVisible(),true);
+ const guest=await browser.newContext();const login=await guest.newPage();await login.goto(base+'/login');assert.equal(await login.locator('.zx-snow').isVisible(),true);await guest.close();
+ console.log('PASS snowfall is non-interactive, responsive, and respects reduced motion');
  await ctx.close();
 }finally{await browser.close()}})().catch(e=>{console.error(e);process.exitCode=1});
