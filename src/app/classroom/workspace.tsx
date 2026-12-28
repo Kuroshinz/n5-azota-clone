@@ -533,7 +533,7 @@ export default function ClassroomWorkspace(){
             {activeAssignment?.status==='in_progress'&&activeAssignment.attempt_deadline!==attempt.deadline&&<button disabled={busy} className="rounded-xl border px-4 py-2 text-sm" onClick={()=>begin(activeAssignment.id)}>Đồng bộ thời gian lượt thi</button>}
             {(!protectedDraft||Object.keys(answers).length>0)&&<button disabled={busy} className="rounded-xl border px-4 py-2 text-sm" onClick={download}>Tải bản nháp</button>}
             {protectedDraft&&<button className="rounded-xl border px-4 py-2 text-sm" onClick={()=>downloadSaved(attempt.id)}>Tải bản nháp gốc đã lưu</button>}
-            <button disabled={busy} className="rounded-xl border px-4 py-2 text-sm" onClick={()=>{if(confirmLeaveDraft()){setAttempt(null);draft.current=null;replaceAnswers({});}}}>Về danh sách</button>
+            <button disabled={busy} className="rounded-xl border px-4 py-2 text-sm" onClick={()=>{if(confirmLeaveDraft()){setAttempt(null);draft.current=null;replaceAnswers({});void refresh();}}}>Về danh sách</button>
           </div>
         </section>}
         {result&&<p role="status" className="rounded-xl border border-emerald-200 bg-emerald-50 p-3 font-bold">{result.score===null?'Đã nộp bài. Điểm chưa được công bố.':'Đã nộp bài: '+result.score+'/'+result.totalScore+' điểm'}</p>}
@@ -591,7 +591,7 @@ export default function ClassroomWorkspace(){
               {a.status==='closed'&&<p className="text-sm font-semibold text-rose-700">Đã hết hạn giao đề</p>}
               {a.makeup_closes_at&&<p className="text-xs font-semibold text-indigo-700">Cửa sổ làm bù đến {display(a.makeup_closes_at)}</p>}
               {!!a.extended_minutes&&<p className="text-xs font-semibold text-indigo-700">Đã gia hạn {a.extended_minutes} phút cho lượt này</p>}
-              {a.status==='expired'&&<p className="rounded-lg bg-amber-50 p-2 text-sm font-semibold text-amber-800">Lượt trước đã hết giờ. {a.can_retake?'Bạn có thể bắt đầu lượt mới; bản nháp cũ vẫn được giữ.':'Không còn lượt hợp lệ để làm lại. Hãy liên hệ giáo viên nếu cần gia hạn.'}</p>}
+              {a.status==='expired'&&<div className="rounded-lg bg-amber-50 p-2 text-sm text-amber-800"><p className="font-semibold">Lượt thi đã hết hạn</p><p>{a.can_retake?'Bạn có thể bắt đầu lượt mới; bản nháp cũ vẫn được giữ.':'Không còn lượt hợp lệ để làm lại. Hãy liên hệ giáo viên nếu cần gia hạn.'}</p></div>}
               {a.status==='in_progress'&&a.attempt_deadline&&<p className="text-xs text-indigo-700">Hạn lượt đang làm: {display(a.attempt_deadline)}</p>}
               {a.submitted_at?<div className="space-y-2"><p className="text-sm text-emerald-700 font-semibold">{a.score===null?'Đã nộp. Điểm chưa được công bố.':'Đã nộp: '+a.score+'/'+a.total_score+' điểm'}</p>
                 {a.attempt_id&&hasSaved(a.attempt_id)&&<button disabled={busy} className="rounded-lg border px-3 py-2 text-sm" onClick={()=>downloadSaved(a.attempt_id!)}>Tải bản nháp còn lại của bài đã nộp</button>}
