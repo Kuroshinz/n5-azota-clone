@@ -1,4 +1,6 @@
 'use client';
+import Link from 'next/link';
+import {classroomAssignmentErrors,validClassroomDuration,type ClassroomContractError} from '@/classroom/assignmentContract';
 import {CLASSROOM_MAX_ANSWER_TEXT,classroomAnswerTooLong,classroomSheetTooLarge} from '@/classroom/answerLimits';
 import {withAnswer} from '@/utils/answerLimits';
 import {classCreationKey,readClassCreationIntent,matchesClassCreationReceipt,type ClassCreationIntent} from '@/classroom/classCreationIntent';
@@ -22,8 +24,8 @@ import type { Question as ReviewQuestion, StudentAnswerValue } from '@/types/exa
 
 type ClassRow={id:string;name:string;join_code:string|null;rosterRevision:string};
 type Member={class_id:string;user_id:string;full_name:string;phone:string;approval_id:string|null};
-type ExamRow={id:string;title:string;editRevision:string|null};
-type Assignment={id:string;class_id:string;class_name:string;title:string;version?:string;opens_at:string;closes_at:string;duration_minutes:number;attempt_limit?:number|null;attempt_no?:number|null;can_retake?:boolean;cancelled_at:string|null;status?:'submitted'|'cancelled'|'expired'|'in_progress'|'not_open'|'closed'|'available'|'revoked';revoked_at?:string|null;revoked_count?:number;attempt_deadline?:string|null;extended_minutes?:number|null;makeup_closes_at?:string|null;attempt_id?:string|null;submitted_at?:string|null;score?:number|null;total_score?:number|null;assigned_count?:number;submitted_count?:number;can_review?:boolean};
+type ExamRow={id:string;title:string;editRevision:string|null;durationMinutes:number;totalQuestions:number;eligibility:{ok:true;policy:string;shuffleQuestions:boolean;shuffleOptions:boolean}|{ok:false;code:ClassroomContractError|'INVALID_EXAM'}};
+type Assignment={id:string;class_id:string;class_name:string;title:string;version?:string;opens_at:string;closes_at:string;duration_minutes:number;attempt_limit?:number|null;shuffle_questions?:boolean;shuffle_options?:boolean;attempt_no?:number|null;can_retake?:boolean;cancelled_at:string|null;status?:'submitted'|'cancelled'|'expired'|'in_progress'|'not_open'|'closed'|'available'|'revoked';revoked_at?:string|null;revoked_count?:number;attempt_deadline?:string|null;extended_minutes?:number|null;makeup_closes_at?:string|null;attempt_id?:string|null;submitted_at?:string|null;score?:number|null;total_score?:number|null;assigned_count?:number;submitted_count?:number;can_review?:boolean};
 type JoinRequest={id:string;class_id:string;full_name:string;created_at:string};
 type MyRequest={id:string;class_name:string;status:'pending'|'approved'|'rejected'|'withdrawn';created_at:string;decided_at:string|null};
 type ClassroomRole='teacher'|'student';
@@ -49,6 +51,9 @@ export default function ClassroomWorkspace(){
   const [studentClass,setStudentClass]=useState('');
   const [name,setName]=useState(''),[joinCode,setJoinCode]=useState(''),[examId,setExamId]=useState('');
   const [limit,setLimit]=useState('1');
+  const [durationOverride,setDurationOverride]=useState('');
+  const [assignmentFilter,setAssignmentFilter]=useState<'all'|'open'|'upcoming'|'closed'|'cancelled'>('all');
+  const directLinkScrolled=useRef(false);
   const [history,setHistory]=useState<HistoryPage|null>(null);
   const [opens,setOpens]=useState(''),[closes,setCloses]=useState('');
   const [classPending,setClassPending]=useState<ClassCreationIntent|null>(null),[classStorageBlocked,setClassStorageBlocked]=useState(false);
@@ -103,7 +108,7 @@ export default function ClassroomWorkspace(){
       confirmedActor.current=body.actorId;
       setReview(last=>last&&last.actorId===body.actorId&&body.assigned.some((a:Assignment)=>a.id===last.paper.assignmentId&&a.version===last.paper.version&&a.can_review)?last:null);
       setGradebook(last=>sameActor&&body.owned.some((a:Assignment)=>a.id===last?.id)?last:null);
-      if(!sameActor){setResult(null);setHistory(null);setLimit('1');}
+      if(!sameActor){setResult(null);setHistory(null);setLimit('1');setDurationOverride('');setAssignmentFilter('all');}
       setDuplicateReceipt(last=>last?.actorId===body.actorId?last:null);
       try{
         const raw=sessionStorage.getItem(assignmentIntentKey(body.actorId));
@@ -116,7 +121,7 @@ export default function ClassroomWorkspace(){
         if(saved)setName(saved.name);
       }catch{setClassPending(null);setClassStorageBlocked(true);}
       setData(body);setSelected(last=>{const requested=new URLSearchParams(window.location.search).get('class');return body.classes.some((c:ClassRow)=>c.id===last)?last:body.classes.some((c:ClassRow)=>c.id===requested)?requested!:body.classes[0]?.id||'';});
-      setExamId(last=>body.exams.some((e:ExamRow)=>e.id===last)?last:body.exams[0]?.id||'');
+      setExamId(last=>{const requested=new URLSearchParams(window.location.search).get('exam');return body.exams.some((e:ExamRow)=>e.id===last)?last:body.exams.some((e:ExamRow)=>e.id===requested)?requested!:body.exams.find((e:ExamRow)=>e.eligibility?.ok)?.id||body.exams[0]?.id||'';});
       setError('');
       return body as Workspace;
     }catch(e){
@@ -126,6 +131,7 @@ export default function ClassroomWorkspace(){
       throw e;
     }finally{if(generation===refreshGeneration.current){refreshPending.current=false;setRefreshing(false);}}
   }
+  useEffect(()=>{if(data?.role==='teacher'&&!directLinkScrolled.current&&new URLSearchParams(window.location.search).has('exam')){directLinkScrolled.current=true;document.getElementById('classroom-library')?.scrollIntoView({block:'start'});}},[data]);
   function refreshFromUi(){
     // A workspace refresh has current totals, not individual grade rows.
     // Never present an older open gradebook as if refreshed with those totals.
@@ -268,12 +274,17 @@ export default function ClassroomWorkspace(){
         intent=parsed;raw=saved;
       }else{
         if(assignPending){setAssignStorageBlocked(true);return;}
-        const sourceRevision=data.exams.find(e=>e.id===examId)?.editRevision;
+        const source=data.exams.find(e=>e.id===examId);
+        const sourceRevision=source?.editRevision;
+        if(!source||source.eligibility?.ok===false){setError(source?.eligibility?.ok===false?classroomAssignmentErrors[source.eligibility.code]:'Chọn đề trước khi giao.');return;}
+        const duration=durationOverride===''?undefined:Number(durationOverride);
+        if(!validClassroomDuration(duration??source.durationMinutes)){setError('Nhập thời lượng bài từ 1 đến 300 phút.');return;}
+        if(!data.members.some(m=>m.class_id===selected)){setError('Lớp chưa có học sinh đang hoạt động. Hãy thêm học sinh trước khi giao đề.');return;}
         const rosterRevision=data.classes.find(c=>c.id===selected)?.rosterRevision;
         if(!validAssignmentRevision(sourceRevision)||!validAssignmentRevision(rosterRevision)){
           setError('Chưa xác nhận được phiên bản đề và danh sách lớp. Hãy tải lại và kiểm tra trước khi giao.');return;
         }
-        const fresh={actorId,requestId:crypto.randomUUID(),classId:selected,examId,sourceRevision,rosterRevision,attemptLimit:limit==='unlimited'?null:Number(limit),opensAt:fromLocalDateTime(opens),closesAt:fromLocalDateTime(closes)};
+        const fresh={actorId,requestId:crypto.randomUUID(),classId:selected,examId,sourceRevision,rosterRevision,attemptLimit:limit==='unlimited'?null:Number(limit),...duration!==undefined?{durationMinutes:duration}:{},opensAt:fromLocalDateTime(opens),closesAt:fromLocalDateTime(closes)};
         raw=JSON.stringify(fresh);
         const parsed=readAssignmentIntent(raw,actorId);
         if(!parsed){setError('Kiểm tra đề, lớp và thời gian giao bài.');return;}
@@ -469,6 +480,15 @@ export default function ClassroomWorkspace(){
     }catch{setError('Không đọc được bản nháp trên thiết bị.');}
   }
   const dashboard=data?classroomDashboard(selected,data):null;
+  const sourceExam=data?.exams.find(e=>e.id===examId);
+  const durationValid=validClassroomDuration(durationOverride===''?sourceExam?.durationMinutes:Number(durationOverride));
+  const rosterCount=data?.members.filter(m=>m.class_id===selected).length??0;
+  const scheduleValid=Boolean(opens&&closes&&Date.parse(closes)>Date.parse(opens));
+  const assignmentCanSubmit=Boolean(sourceExam?.eligibility?.ok&&validAssignmentRevision(sourceExam.editRevision)&&rosterCount&&durationValid&&scheduleValid);
+  const assignmentStatus=(a:Assignment)=>a.cancelled_at?'cancelled':Date.parse(a.opens_at)>serverClock.now()?'upcoming':Date.parse(a.closes_at)<=serverClock.now()?'closed':'open';
+  const ownedAssignments=data?classroomAssignments(selected,data.owned):[];
+  const visibleAssignments=ownedAssignments.filter(a=>assignmentFilter==='all'||assignmentStatus(a)===assignmentFilter);
+  const setWindow=(hours:number)=>{const now=serverClock.now();setOpens(toLocalDateTime(new Date(now-60000).toISOString()));setCloses(toLocalDateTime(new Date(now+hours*3600000).toISOString()));};
   const studentClasses=data?classroomOptions(data.myMemberships,data.assigned):[];
   const studentAssignments=data?classroomAssignments(studentClasses.some(c=>c.id===studentClass)?studentClass:'',data.assigned):[];
   const jump=(id:string)=>document.getElementById(id)?.scrollIntoView({block:'start',behavior:'smooth'});
@@ -646,7 +666,7 @@ export default function ClassroomWorkspace(){
           <h2 className="flex items-center gap-2 font-bold text-lg"><BookOpen size={20} className="text-indigo-600"/>Giao đề cho lớp</h2>
           <p className="font-semibold text-indigo-700 break-words">{dashboard.name}</p>
           <p className="text-sm text-slate-600">Danh sách đang xác nhận gồm {data.members.filter(m=>m.class_id===selected).length} học sinh; nếu đề hoặc danh sách thay đổi, hệ thống sẽ yêu cầu kiểm tra lại. Thời gian mở/hạn nộp dưới đây thay cho giờ và mã PIN của đề nguồn. Thời lượng, câu hỏi, đáp án và chế độ xem kết quả được giữ cố định.</p>
-          <p className="text-sm text-amber-800">Chưa hỗ trợ đề bật giám sát, đảo câu/phương án hoặc audio. Các đề này sẽ không được giao.</p>
+          <p className="text-xs text-slate-600">Hỗ trợ đảo câu và phương án theo từng lượt làm. Kiểm tra tương thích trước khi giao; đề bật giám sát hoặc audio chưa được hỗ trợ.</p>
           {(assignPending||assignStorageBlocked)&&<div role="status" className="rounded-xl border border-amber-300 bg-amber-50 p-3 space-y-2 text-sm text-amber-950">
             <p className="font-semibold">{assignStorageBlocked?'Không xác minh được yêu cầu giao đề đã lưu.':'Chưa xác nhận yêu cầu giao đề.'}</p>
             {assignPending&&<p className="break-words">{data.classes.find(c=>c.id===assignPending.classId)?.name??assignPending.classId} · {data.exams.find(e=>e.id===assignPending.examId)?.title??assignPending.examId} · {display(assignPending.opensAt)} – {display(assignPending.closesAt)}</p>}
@@ -657,18 +677,27 @@ export default function ClassroomWorkspace(){
             </div>
           </div>}
           <form className="zx-assign-form space-y-3" onSubmit={e=>{e.preventDefault();assignPaper();}}>
-            <label className="block text-sm font-semibold">Đề của tôi<select aria-label="Đề của tôi" disabled={busy||!!assignPending||assignStorageBlocked} className={field} value={examId} onChange={e=>setExamId(e.target.value)} required><option value="">Chọn đề</option>{data.exams.map(e=><option key={e.id} value={e.id}>{e.title}</option>)}</select></label>
-            {examId&&!validAssignmentRevision(data.exams.find(e=>e.id===examId)?.editRevision)&&<p role="alert" className="text-sm text-rose-700">Chưa xác nhận được phiên bản đề này. Hãy kiểm tra đề nguồn trước khi giao.</p>}
+            <label className="block text-sm font-semibold">Đề của tôi<select aria-label="Đề của tôi" disabled={busy||!!assignPending||assignStorageBlocked} className={field} value={examId} onChange={e=>{setExamId(e.target.value);setDurationOverride('');}} required><option value="">Chọn đề</option>{data.exams.map(e=><option key={e.id} value={e.id}>{e.title}{e.eligibility?.ok===false?' (chưa hỗ trợ)':''}</option>)}</select></label>
+            {!sourceExam&&<p className="text-sm text-slate-600">Chưa chọn đề. <Link className="font-semibold text-indigo-700 underline" href="/teacher/exams">Mở kho đề</Link></p>}
+            {sourceExam&&<div className="rounded-lg border bg-white p-3 space-y-2 text-sm"><div className="flex flex-wrap justify-between gap-2"><strong className="break-words">{sourceExam.title}</strong><Link href={'/teacher/edit/'+encodeURIComponent(sourceExam.id)} className="text-indigo-700 font-semibold">Kiểm tra đề</Link></div><p className="text-slate-600">{sourceExam.totalQuestions} câu · {sourceExam.durationMinutes} phút ở đề nguồn</p>
+              {sourceExam.eligibility?.ok?(<p className="font-semibold text-emerald-700">Có thể giao{sourceExam.eligibility.shuffleQuestions?' · Đảo câu':''}{sourceExam.eligibility.shuffleOptions?' · Đảo phương án':''}</p>):sourceExam.eligibility?.ok===false?<p role="alert" className="text-rose-700">{classroomAssignmentErrors[sourceExam.eligibility.code]}</p>:<p role="alert">Chưa xác nhận được cấu hình đề. Làm mới danh sách.</p>}
+              {!validAssignmentRevision(sourceExam.editRevision)&&<p role="alert" className="text-rose-700">Chưa xác nhận được phiên bản đề này. Hãy kiểm tra đề nguồn trước khi giao.</p>}</div>}
+            {!rosterCount&&<div className="rounded-lg bg-amber-50 p-3 text-sm text-amber-900">Lớp chưa có học sinh đang hoạt động. <button type="button" onClick={()=>jump('classroom-own')} className="font-semibold underline">Mời hoặc duyệt học sinh</button>.</div>}
+            <label className="block text-sm font-semibold">Thời lượng mỗi lượt (phút)<input type="number" min={1} max={300} step={1} aria-label="Thời lượng mỗi lượt" className={field} disabled={busy||!!assignPending||assignStorageBlocked} value={durationOverride} onChange={e=>setDurationOverride(e.target.value)} placeholder={validClassroomDuration(sourceExam?.durationMinutes)?String(sourceExam?.durationMinutes):'Nhập 1–300 phút'} /></label>
+            {!durationValid&&sourceExam&&<p role="alert" className="text-sm text-amber-800">Thời lượng đề nguồn không nằm trong giới hạn 1–300 phút. Nhập thời lượng riêng của bài giao.</p>}
+            <div className="flex flex-wrap gap-2" aria-label="Chọn nhanh thời gian giao"><span className="text-xs self-center text-slate-600">Mở ngay:</span>{[[1,'1 giờ'],[24,'1 ngày'],[168,'7 ngày']].map(([hours,label])=><button key={hours} type="button" disabled={busy||!!assignPending||assignStorageBlocked} className="rounded-lg border bg-white px-3 py-1.5 text-xs font-semibold" onClick={()=>setWindow(Number(hours))}>{label}</button>)}</div>
             <div className="grid sm:grid-cols-2 gap-3">
               <label className="min-w-0 text-sm font-semibold">Mở bài (giờ địa phương)<input type="datetime-local" aria-label="Mở bài" disabled={busy||!!assignPending||assignStorageBlocked} className={field} value={opens} onChange={e=>setOpens(e.target.value)} required/></label>
               <label className="min-w-0 text-sm font-semibold">Hạn nộp (giờ địa phương)<input type="datetime-local" aria-label="Hạn nộp" disabled={busy||!!assignPending||assignStorageBlocked} className={field} value={closes} onChange={e=>setCloses(e.target.value)} required/></label>
             </div>
             <label className="block text-sm font-semibold">Số lượt làm cho mỗi học sinh<select aria-label="Số lượt làm" className={field} value={limit} disabled={busy||!!assignPending||assignStorageBlocked} onChange={e=>setLimit(e.target.value)}>{[1,2,3,5,10,20,50,100].map(n=><option key={n} value={String(n)}>{n} lượt</option>)}<option value="unlimited">Không giới hạn</option></select></label>
-            <button disabled={busy||!examId||!validAssignmentRevision(data.exams.find(e=>e.id===examId)?.editRevision)||!!assignPending||assignStorageBlocked} className={button}>Giao đề</button>
+            <p className="text-sm text-slate-600">Giao cho {rosterCount} học sinh đang tham gia · {limit==='unlimited'?'Không giới hạn lượt':limit+' lượt/người'}</p><button disabled={busy||!assignmentCanSubmit||!!assignPending||assignStorageBlocked} className={button+' w-full'}>Giao đề</button>
           </form>
           <h3 className="zx-class-subhead flex items-center gap-2 font-bold text-base pt-2"><ClipboardList size={19}/>Kho đề chung</h3>
           {dashboard.assignments===0&&<p className="text-sm text-slate-500">Lớp này chưa có đề được giao.</p>}
-          <ul className="divide-y text-sm">{classroomAssignments(selected,data.owned).map(a=><li key={a.id} className="py-3"><p className="font-bold break-words">{a.title}</p><p className="text-slate-600">{a.submitted_count}/{a.assigned_count} đã nộp{Boolean(a.revoked_count)&&' · '+a.revoked_count+' đã thu hồi'} · Hạn {display(a.closes_at)} · {a.attempt_limit===null?'Không giới hạn lượt':(a.attempt_limit??1)+' lượt/người'}</p>
+          <div className="flex justify-between items-center gap-2"><p className="text-xs text-slate-600">{visibleAssignments.length}/{ownedAssignments.length} bài giao</p><select aria-label="Lọc bài giao" className="rounded-lg border px-2 py-2 text-sm" value={assignmentFilter} onChange={e=>setAssignmentFilter(e.target.value as typeof assignmentFilter)}><option value="all">Tất cả</option><option value="open">Đang mở</option><option value="upcoming">Sắp mở</option><option value="closed">Đã đóng</option><option value="cancelled">Đã hủy</option></select></div>
+          <ul className="divide-y text-sm">{visibleAssignments.map(a=><li key={a.id} className="py-3"><div className="flex flex-wrap justify-between gap-2"><p className="font-bold break-words">{a.title}</p><span className="rounded-md bg-slate-100 text-slate-700 px-2 py-1 text-xs font-semibold">{{open:'Đang mở',upcoming:'Sắp mở',closed:'Đã đóng',cancelled:'Đã hủy'}[assignmentStatus(a)]}</span></div><p className="text-slate-600">{a.submitted_count}/{a.assigned_count} đã nộp{Boolean(a.revoked_count)&&' · '+a.revoked_count+' đã thu hồi'} · Hạn {display(a.closes_at)} · {a.attempt_limit===null?'Không giới hạn lượt':(a.attempt_limit??1)+' lượt/người'}</p>
+            <div className="mt-2 h-2 w-full rounded-full bg-slate-100 overflow-hidden" role="progressbar" aria-label="Tỉ lệ học sinh đã nộp" aria-valuemin={0} aria-valuemax={100} aria-valuenow={a.assigned_count?Math.min(100,Math.round(100*(a.submitted_count??0)/a.assigned_count)):0}><div className="bg-indigo-600 h-full rounded-full" style={{width:(a.assigned_count?Math.min(100,Math.round(100*(a.submitted_count??0)/a.assigned_count)):0)+'%'}}/></div>
             {a.cancelled_at&&<p className="text-rose-700 font-semibold">Đã hủy · {display(a.cancelled_at)}</p>}
             <div className="flex flex-wrap gap-2 mt-2">
               <button disabled={busy} className="rounded-lg border px-3 py-2" onClick={()=>openGradebook(a)}>Xem sổ điểm</button>

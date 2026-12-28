@@ -5,16 +5,16 @@ import { lockSessionActor,type SessionIdentity } from '../server/sessionAuthorit
 import { InvalidAuthSession } from '../server/authErrors';
 import {attemptLimitOrDefault,hasAnotherAttempt,type AttemptLimit} from './attemptPolicy';
 import {prisma} from '../server/prisma';
-import { classroomAssignmentContract } from './assignmentContract';
+import { classroomAssignmentContract,validClassroomDuration } from './assignmentContract';
+import {classroomAttemptPaper} from './attemptPaper';
 import { answersFitQuestions, readStoredAnswers } from '../server/submissionPayload';
 import { examVersion, rowEditRevision } from '../server/examVersion';
-import { studentQuestion } from '../server/studentPaper';
 import { calculateSubmissionScore } from '../server/submissionScore';
 import { validExamQuestionSet } from '../utils/examReview';
 import type { Exam, Question, StudentAnswerValue } from '../types/exam';
 
 export type ClassroomRole='teacher'|'student';
-type Assignment={id:string; exam_id:string; title:string; version:string; questions:Question[];result_policy:string;duration_minutes:number;attempt_limit:AttemptLimit;opens_at:Date;closes_at:Date};
+type Assignment={id:string; exam_id:string; title:string; version:string; questions:Question[];result_policy:string;duration_minutes:number;attempt_limit:AttemptLimit;shuffle_questions:boolean;shuffle_options:boolean;opens_at:Date;closes_at:Date};
 // A roster token is a precondition, not authorization. The owner-only list
 // derives it from exactly the active members shown in that response.
 const rosterRevision=(classId:string,ids:string[])=>createHash('sha256').update(JSON.stringify(['classroom-roster-v1',classId,[...ids].sort()])).digest('hex');
@@ -50,7 +50,7 @@ export class ClassroomService {
           FROM zenox_class_members m JOIN zenox_classrooms c ON c.id=m.classroom_id JOIN users u ON u.id=m.user_id
           WHERE c.owner_id=${actorId} AND m.active=true ORDER BY u."fullName",u.id`:[],
         role==='teacher'?tx.exam.findMany({where:{authorId:actorId},orderBy:{createdAt:'desc'},select:{id:true,title:true,durationMinutes:true,totalQuestions:true,authorId:true,isPublic:true,createdAt:true,questionsJson:true,settingsJson:true}}):[],
-        role==='teacher'?tx.$queryRaw`SELECT a.id,a.classroom_id AS class_id,c.name AS class_name,a.title,a.version,a.opens_at,a.closes_at,a.duration_minutes,a.attempt_limit,cancel.cancelled_at,
+        role==='teacher'?tx.$queryRaw`SELECT a.id,a.classroom_id AS class_id,c.name AS class_name,a.title,a.version,a.opens_at,a.closes_at,a.duration_minutes,a.attempt_limit,a.shuffle_questions,a.shuffle_options,cancel.cancelled_at,
           (SELECT count(*)::int FROM zenox_assignment_roster r WHERE r.assignment_id=a.id) AS assigned_count,
           (SELECT count(*)::int FROM zenox_assignment_revocations r WHERE r.assignment_id=a.id) AS revoked_count,
           (SELECT count(DISTINCT t.user_id)::int FROM zenox_assignment_attempts t WHERE t.assignment_id=a.id AND t.submitted_at IS NOT NULL) AS submitted_count
@@ -91,7 +91,13 @@ export class ClassroomService {
         tx.$queryRaw<{now:Date}[]>`SELECT now() AS now`,
       ]);
       const classSummaries=classes.map(c=>({...c,rosterRevision:rosterRevision(c.id,members.filter(m=>m.class_id===c.id).map(m=>m.user_id))}));
-      const examSummaries=exams.map(e=>{let editRevision:string|null=null;try{editRevision=rowEditRevision(e);}catch{}return {id:e.id,title:e.title,editRevision};});
+      const examSummaries=exams.map(e=>{
+        let editRevision:string|null=null;let eligibility:ReturnType<typeof classroomAssignmentContract>|{ok:false;code:'INVALID_EXAM'}={ok:false,code:'INVALID_EXAM'};
+        try{editRevision=rowEditRevision(e);const questions:unknown=JSON.parse(e.questionsJson);
+          if(validExamQuestionSet(questions))eligibility=classroomAssignmentContract(e.settingsJson,questions,validClassroomDuration(e.durationMinutes)?e.durationMinutes:45);
+        }catch{}
+        return {id:e.id,title:e.title,editRevision,durationMinutes:e.durationMinutes,totalQuestions:e.totalQuestions,eligibility};
+      });
       // Only an eligible start/continue or permitted review needs the version.
       // Never expose the grading hash to a revoked, closed or not-yet-open learner.
       const assignedSummaries=assigned.map(({version,...row})=>['available','in_progress'].includes(row.status)||row.can_review||row.can_retake?{...row,version}:row);
@@ -104,14 +110,14 @@ export class ClassroomService {
       // The submitted attempt and its immutable snapshot are the only sources.
       // No read of the mutable source exam, another learner's answers, or an
       // unsubmitted assignment is permitted.
-      const [row]=await tx.$queryRaw<{id:string;title:string;version:string;questions:unknown;answers:unknown;score:number;total_score:number;submitted_at:Date}[]>`SELECT a.id,a.title,a.version,a.questions,t.answers,t.score,t.total_score,t.submitted_at
+      const [row]=await tx.$queryRaw<{id:string;title:string;version:string;questions:unknown;answers:unknown;score:number;total_score:number;submitted_at:Date;attempt_id:string;shuffle_questions:boolean;shuffle_options:boolean}[]>`SELECT a.id,a.title,a.version,a.questions,t.answers,t.score,t.total_score,t.submitted_at,t.id AS attempt_id,a.shuffle_questions,a.shuffle_options
         FROM zenox_assignment_attempts t JOIN zenox_assignments a ON a.id=t.assignment_id
         WHERE a.id=${assignmentId} AND t.user_id=${studentId}
           AND t.submitted_at IS NOT NULL AND a.result_policy='score_and_answers' ORDER BY t.attempt_no DESC LIMIT 1`;
       if(!row)throw new Error('ASSIGNMENT_REVIEW_DENIED');
       const stored=readStoredAnswers(JSON.stringify(row.answers));
       if(stored.answersUnavailable||!validExamQuestionSet(row.questions)||!answersFitQuestions(row.questions,stored.answers))throw new Error('ASSIGNMENT_REVIEW_UNAVAILABLE');
-      return {assignmentId:row.id,title:row.title,version:row.version,questions:row.questions.map(q=>studentQuestion(q,true)),answers:stored.answers,
+      return {assignmentId:row.id,title:row.title,version:row.version,questions:classroomAttemptPaper(row.questions,row.attempt_id,row.shuffle_questions,row.shuffle_options,true),answers:stored.answers,
         score:row.score,totalScore:row.total_score,submittedAt:row.submitted_at};
     },{isolationLevel:Prisma.TransactionIsolationLevel.RepeatableRead});
   }
@@ -266,7 +272,7 @@ export class ClassroomService {
       if(member.active)await tx.$executeRaw`UPDATE zenox_class_members SET active=false WHERE classroom_id=${classId} AND user_id=${studentId}`;
     });
   }
-  async assign(ownerId:string,classId:string,examId:string,opens:Date,closes:Date,requestId?:string,confirmation?:{sourceRevision:string;rosterRevision:string},recoverOnly=false,requestedAttemptLimit?:AttemptLimit) {
+  async assign(ownerId:string,classId:string,examId:string,opens:Date,closes:Date,requestId?:string,confirmation?:{sourceRevision:string;rosterRevision:string},recoverOnly=false,requestedAttemptLimit?:AttemptLimit,requestedDuration?:number) {
     const attemptLimit=attemptLimitOrDefault(requestedAttemptLimit);
     // Existing ID column supplies durable idempotency without a schema change.
     // The key is scoped to the authenticated owner, not supplied as a raw row ID.
@@ -276,11 +282,11 @@ export class ClassroomService {
       if(!classes.length)throw new Error('CLASS_ACCESS_DENIED');
       const confirmPrior=async()=>{
         if(!requestId)return false;
-        const [prior]=await tx.$queryRaw<{owner_id:string;classroom_id:string;exam_id:string;opens_at:Date;closes_at:Date;attempt_limit:AttemptLimit}[]>`
-          SELECT c.owner_id,a.classroom_id,a.exam_id,a.opens_at,a.closes_at,a.attempt_limit FROM zenox_assignments a JOIN zenox_classrooms c ON c.id=a.classroom_id WHERE a.id=${id}`;
+        const [prior]=await tx.$queryRaw<{owner_id:string;classroom_id:string;exam_id:string;opens_at:Date;closes_at:Date;attempt_limit:AttemptLimit;duration_minutes:number}[]>`
+          SELECT c.owner_id,a.classroom_id,a.exam_id,a.opens_at,a.closes_at,a.attempt_limit,a.duration_minutes FROM zenox_assignments a JOIN zenox_classrooms c ON c.id=a.classroom_id WHERE a.id=${id}`;
         if(!prior)return false;
         if(prior.owner_id!==ownerId||prior.classroom_id!==classId||prior.exam_id!==examId||
-          prior.opens_at.getTime()!==opens.getTime()||prior.closes_at.getTime()!==closes.getTime()||prior.attempt_limit!==attemptLimit)throw new Error('ASSIGNMENT_REQUEST_CHANGED');
+          prior.opens_at.getTime()!==opens.getTime()||prior.closes_at.getTime()!==closes.getTime()||prior.attempt_limit!==attemptLimit||(requestedDuration!==undefined&&prior.duration_minutes!==requestedDuration))throw new Error('ASSIGNMENT_REQUEST_CHANGED');
         return true;
       };
       // A retry must return the original sealed paper/roster even if the source
@@ -301,12 +307,13 @@ export class ClassroomService {
       let questions:unknown;
       try{questions=JSON.parse(paper.questionsJson);}catch{throw new Error('INVALID_EXAM');}
       if(!validExamQuestionSet(questions))throw new Error('INVALID_EXAM');
-      const contract=classroomAssignmentContract(paper.settingsJson,questions,paper.durationMinutes);
+      const duration=requestedDuration??paper.durationMinutes;
+      const contract=classroomAssignmentContract(paper.settingsJson,questions,duration);
       if(!contract.ok)throw new Error(contract.code);
       const policy=contract.policy;
       const version=examVersion({id:paper.id,questions});
-      const inserted=await tx.$executeRaw`INSERT INTO zenox_assignments (id,classroom_id,exam_id,title,version,questions,result_policy,duration_minutes,opens_at,closes_at,attempt_limit)
-        VALUES (${id},${classId},${paper.id},${paper.title},${version},${JSON.stringify(questions)}::jsonb,${policy},${paper.durationMinutes},${opens},${closes},${attemptLimit}) ON CONFLICT (id) DO NOTHING`;
+      const inserted=await tx.$executeRaw`INSERT INTO zenox_assignments (id,classroom_id,exam_id,title,version,questions,result_policy,duration_minutes,opens_at,closes_at,attempt_limit,shuffle_questions,shuffle_options)
+        VALUES (${id},${classId},${paper.id},${paper.title},${version},${JSON.stringify(questions)}::jsonb,${policy},${duration},${opens},${closes},${attemptLimit},${contract.shuffleQuestions},${contract.shuffleOptions}) ON CONFLICT (id) DO NOTHING`;
       if(!inserted){
         // Different classes can race on the same owner-scoped key. The
         // unique primary key serializes insertion; re-check the winner.
@@ -447,7 +454,7 @@ export class ClassroomService {
       const [extension]=await tx.$queryRaw<{deadline:Date}[]>`SELECT deadline FROM zenox_attempt_extensions WHERE attempt_id=${attempt.id}`;
       const deadline=extension?.deadline??attempt.deadline;
       if(!attempt.submitted_at&&now>deadline)throw new Error('ASSIGNMENT_EXPIRED');
-      const questions=attempt.submitted_at?[]:assignment.questions.map(q=>studentQuestion(q));
+      const questions=attempt.submitted_at?[]:classroomAttemptPaper(assignment.questions,attempt.id,assignment.shuffle_questions,assignment.shuffle_options);
       return {id:attempt.id,actorId:studentId,assignmentId:assignment.id,deadline,serverNow:now.getTime(),version:assignment.version,submitted:!!attempt.submitted_at,questions,...retakeFrom?{retakeFrom}:{}};
     });
   }

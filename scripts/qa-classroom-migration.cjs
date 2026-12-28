@@ -20,6 +20,9 @@ const db=new PrismaClient();
  assert.equal(roles.status,0,roles.stderr||roles.stdout);
  const lifecycle=spawnSync(process.execPath,['node_modules/prisma/build/index.js','db','execute','--url',process.env.DATABASE_URL,'--file','prisma/exam-lifecycle-v3.sql'],{encoding:'utf8'});
  assert.equal(lifecycle.status,0,lifecycle.stderr||lifecycle.stdout);
+ const shuffle=spawnSync(process.execPath,['node_modules/prisma/build/index.js','db','execute','--url',process.env.DATABASE_URL,'--file','prisma/classroom-v4-shuffle.sql'],{encoding:'utf8'});
+ assert.equal(shuffle.status,0,shuffle.stderr||shuffle.stdout);
+ assert.equal((await db.$queryRaw`SELECT count(*)::int AS n FROM information_schema.columns WHERE table_schema='public' AND table_name='zenox_assignments' AND column_name IN ('shuffle_questions','shuffle_options') AND is_nullable='NO' AND column_default='false'`)[0].n,2);
  assert.deepEqual(await snapshot(),before);
  assert.equal((await db.$queryRaw`SELECT version FROM zenox_classroom_schema_v1`)[0].version,1);
  const security=await db.$queryRaw`SELECT c.relname,c.relrowsecurity,

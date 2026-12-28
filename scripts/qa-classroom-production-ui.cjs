@@ -82,9 +82,9 @@ assert.equal(dbUrl.search,'');assert.equal(dbUrl.hash,'');
     assert.equal(approved.status(),200,await approved.text());return approved;
    };
    await t.getByLabel('Đề của tôi').selectOption(unsupported.id);
-   pending=wait(t,'assign');await t.getByRole('button',{name:'Giao đề',exact:true}).click();
-   r=await pending;assert.equal(r.status(),409);assert.equal((await r.json()).code,'CLASSROOM_PROCTORING_UNSUPPORTED');
    await t.getByText('Bài giao lớp chưa hỗ trợ giám sát thi. Hãy chọn đề không bật giám sát.',{exact:true}).waitFor();
+   assert.ok(await t.getByRole('button',{name:'Giao đề',exact:true}).isDisabled());
+   r=await teacher.request.post(base+route,{data:{action:'assign',classId,examId:unsupported.id,opensAt:new Date(Date.now()-60000).toISOString(),closesAt:new Date(Date.now()+3600000).toISOString()}});assert.equal(r.status(),409);assert.equal((await r.json()).code,'CLASSROOM_PROCTORING_UNSUPPORTED');
    assert.equal((await (await teacher.request.get(base+route)).json()).owned.length,0);
    await t.getByLabel('Đề của tôi').selectOption(id);
    const setDuration=async duration=>{

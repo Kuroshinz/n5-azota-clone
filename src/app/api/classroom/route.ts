@@ -1,5 +1,6 @@
 import {CLASSROOM_MAX_ANSWERS,classroomAnswerTooLong} from '@/classroom/answerLimits';
 import {validAttemptLimit} from '@/classroom/attemptPolicy';
+import {classroomAssignmentErrors,validClassroomDuration} from '@/classroom/assignmentContract';
 import {validAssignmentRevision} from '@/classroom/assignmentIntent';
 import { NextRequest,NextResponse } from 'next/server';
 import { getAuthUser } from '@/server/authService';
@@ -44,12 +45,12 @@ const failure=(error:unknown)=>{
     EMPTY_ASSIGNMENT_ROSTER:[409,'Lớp chưa có học sinh đang hoạt động. Hãy thêm học sinh trước khi giao đề.'],
     INVALID_ASSIGNMENT_SCORE:[409,'Cấu hình điểm của bài giao không hợp lệ. Chưa ghi điểm; hãy tải bản nháp và liên hệ giáo viên.'],
     INVALID_ASSIGNMENT_ANSWERS:[400,'Câu trả lời không khớp phiên bản đề đã giao; chưa lưu điểm. Bản nháp vẫn được giữ.'],
-    INVALID_CLASSROOM_SETTINGS:[409,'Cấu hình đề nguồn không hợp lệ hoặc có tùy chọn chưa hỗ trợ. Hãy kiểm tra cấu hình trước khi giao.'],
-    CLASSROOM_PROCTORING_UNSUPPORTED:[409,'Bài giao lớp chưa hỗ trợ giám sát thi. Hãy chọn đề không bật giám sát.'],
+    INVALID_CLASSROOM_SETTINGS:[409,classroomAssignmentErrors.INVALID_CLASSROOM_SETTINGS],
+    CLASSROOM_PROCTORING_UNSUPPORTED:[409,classroomAssignmentErrors.CLASSROOM_PROCTORING_UNSUPPORTED],
     CLASSROOM_SHUFFLE_UNSUPPORTED:[409,'Bài giao lớp chưa hỗ trợ đảo câu hoặc đảo phương án. Hãy chọn đề giữ nguyên thứ tự.'],
-    CLASSROOM_AUDIO_UNSUPPORTED:[409,'Bài giao lớp chưa hỗ trợ câu hỏi nghe audio. Hãy chọn đề không có audio.'],
-    CLASSROOM_QUESTION_LIMIT:[409,'Bài giao lớp hỗ trợ tối đa 500 câu, 1–300 phút, mã câu tối đa 9 chữ số và đáp án ngắn tối đa 2.000 ký tự.'],
-    INVALID_EXAM:[409,'Đề nguồn chưa hợp lệ. Hãy kiểm tra câu hỏi và đáp án.'],
+    CLASSROOM_AUDIO_UNSUPPORTED:[409,classroomAssignmentErrors.CLASSROOM_AUDIO_UNSUPPORTED],
+    CLASSROOM_QUESTION_LIMIT:[409,classroomAssignmentErrors.CLASSROOM_QUESTION_LIMIT],
+    INVALID_EXAM:[409,classroomAssignmentErrors.INVALID_EXAM],
     ASSIGNMENT_REVIEW_DENIED:[403,'Bạn chưa nộp bài này hoặc đề không cho xem đáp án.'],
     ASSIGNMENT_REVIEW_UNAVAILABLE:[503,'Chưa thể xác minh dữ liệu bài đã nộp; điểm lưu vẫn được giữ.'],
     ASSIGNMENT_CLOSED:[409,'Bài giao chưa mở hoặc đã hết hạn.'],
@@ -120,15 +121,16 @@ export async function POST(req:NextRequest){
           !body.opensAt||!body.closesAt||examScheduleError({startTime:body.opensAt,endTime:body.closesAt})||
           (body.requestId!==undefined&&!joinCode(body.requestId))||
           (body.attemptLimit!==undefined&&!validAttemptLimit(body.attemptLimit))||
+          (body.durationMinutes!==undefined&&!validClassroomDuration(body.durationMinutes))||
           (body.recoverOnly!==undefined&&(body.recoverOnly!==true||!joinCode(body.requestId)))||
           ((body.sourceRevision!==undefined||body.rosterRevision!==undefined)&&(!validAssignmentRevision(body.sourceRevision)||!validAssignmentRevision(body.rosterRevision))))
           return reply({success:false,code:'INVALID_ASSIGNMENT_REQUEST',error:'Thông tin giao đề không hợp lệ.'},400);
         const opens=new Date(body.opensAt),closes=new Date(body.closesAt);
         const assignmentId=await service.assign(actorId,body.classId,body.examId,opens,closes,body.requestId,
-          body.sourceRevision===undefined?undefined:{sourceRevision:body.sourceRevision,rosterRevision:body.rosterRevision},body.recoverOnly===true,body.attemptLimit);
+          body.sourceRevision===undefined?undefined:{sourceRevision:body.sourceRevision,rosterRevision:body.rosterRevision},body.recoverOnly===true,body.attemptLimit,body.durationMinutes);
         // The service has committed a new row or confirmed the exact stored
         // owner, class, source and schedule of the prior idempotent request.
-        return reply({success:true,id:assignmentId,...body.requestId===undefined?{}:{receipt:{actorId,requestId:body.requestId.toLowerCase(),classId:body.classId,examId:body.examId,opensAt:opens.toISOString(),closesAt:closes.toISOString(),...body.attemptLimit!==undefined?{attemptLimit:body.attemptLimit}:{}}}});
+        return reply({success:true,id:assignmentId,...body.requestId===undefined?{}:{receipt:{actorId,requestId:body.requestId.toLowerCase(),classId:body.classId,examId:body.examId,opensAt:opens.toISOString(),closesAt:closes.toISOString(),...body.attemptLimit!==undefined?{attemptLimit:body.attemptLimit}:{},...body.durationMinutes!==undefined?{durationMinutes:body.durationMinutes}:{}}}});
       }
       case 'cancel_assignment':
         if(!id(body.assignmentId))return bad();

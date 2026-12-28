@@ -508,6 +508,7 @@ function TeacherExamWorkspace({actorId}:{actorId:string}) {
                     <span>Xem bảng điểm bài nộp{submissionsCount===null?'':' ('+submissionsCount+')'}</span>
                   </Link>
 
+                  <Link href={'/classroom?exam='+encodeURIComponent(exam.id)+'#classroom-library'} className="w-full flex items-center justify-center gap-2 rounded-lg border border-indigo-200 bg-white py-2.5 text-xs font-bold text-indigo-700 hover:bg-indigo-50"><Users className="h-4 w-4"/>Giao cho lớp</Link>
                   {/* Row 1.5: Làm thử & Nhân bản */}
                   <div className="flex flex-wrap items-center gap-2">
                     <Link
