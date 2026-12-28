@@ -69,7 +69,7 @@ async function declaredOversize(){
   p.on('dialog',async d=>{if(d.type()==='alert')alerts.push(d.message());await d.accept();});
   p.on('request',r=>{if(r.url().includes('/api/parser/')&&r.method()==='POST')fallbacks++;});
   await p.goto(base+'/teacher/create');
-  const source=p.getByLabel('Văn bản nguồn của đề thi'),fileInput=p.locator('input[type=file]');
+  const source=p.getByLabel('Văn bản nguồn của đề thi'),fileInput=p.locator('input[type=file][accept*=\".docx\"]');
   // A genuine local Word import works before and after failed reads.
   await fileInput.setInputFiles(valid);await source.waitFor();
   assert.ok((await source.inputValue()).includes('QA parser DOCX fallback'));
@@ -77,7 +77,7 @@ async function declaredOversize(){
   for(const [kind,file,message] of [...invalid,['txt',{name:'too-large.txt',mimeType:'text/plain',buffer:Buffer.alloc(8*1024*1024+1,65)},'8 triệu ký tự']]){
     await p.getByRole('button',{name:'Kéo thả file (PDF / Word)'}).click();
     const before=alerts.length;await fileInput.setInputFiles(file);
-    await p.waitForFunction(()=>!document.querySelector('input[type=file]')?.disabled);
+    await p.waitForFunction(()=>!document.querySelector('input[type=file][accept*=\".docx\"]')?.disabled);
     for(let i=0;i<100&&alerts.length===before;i++)await p.waitForTimeout(100);
     assert.equal(alerts.length,before+1);assert.ok(alerts.at(-1).includes(message),alerts.at(-1));
     await p.getByRole('button',{name:'Soạn thảo & Chỉnh sửa'}).click();

@@ -34,7 +34,7 @@ async function wordFixture(){
     };
   });
   await p.goto(base+'/teacher/create');
-  const file=p.locator('input[type=file]'),source=p.getByLabel('Văn bản nguồn của đề thi'),upload=p.getByRole('button',{name:'Kéo thả file (PDF / Word)'});
+  const file=p.locator('input[type=file][accept*=\".docx\"]'),source=p.getByLabel('Văn bản nguồn của đề thi'),upload=p.getByRole('button',{name:'Kéo thả file (PDF / Word)'});
   await file.setInputFiles(valid);await source.waitFor();
   assert.ok((await source.inputValue()).includes('QA parser DOCX fallback'));
   assert.deepEqual(await p.evaluate(()=>[window.qaDocxWorker.created,window.qaDocxWorker.terminated]),[1,1]);
@@ -59,7 +59,7 @@ async function wordFixture(){
   await p.goto(base+'/teacher/edit/'+id);
   await p.getByTitle('Nạp lại hoặc bổ sung câu hỏi từ file Word, PDF hoặc TXT').click();
   const dlg=p.getByRole('dialog',{name:'Nạp câu hỏi từ tệp'});
-  await dlg.locator('input[type=file]').setInputFiles(valid);
+  await dlg.locator('input[type=file][accept*=\".docx\"]').setInputFiles(valid);
   await dlg.getByRole('button',{name:'Nạp 1 câu hỏi vào đề',exact:true}).waitFor();
   assert.deepEqual(await p.evaluate(()=>[window.qaDocxWorker.created,window.qaDocxWorker.terminated]),[1,1]);
   await dlg.getByRole('button',{name:'Nạp 1 câu hỏi vào đề',exact:true}).click();await dlg.waitFor({state:'hidden'});

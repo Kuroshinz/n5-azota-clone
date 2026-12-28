@@ -47,7 +47,7 @@ async function wordFixture(){
     File.prototype.arrayBuffer=function(){if(this.name.startsWith('qa-server-'))return Promise.reject(new Error('QA client unavailable'));return read.call(this);};
   });
   await p.goto(base+'/teacher/create');
-  const source=p.getByLabel('Văn bản nguồn của đề thi'),fileInput=p.locator('input[type=file]');
+  const source=p.getByLabel('Văn bản nguồn của đề thi'),fileInput=p.locator('input[type=file][accept*=\".docx\"]');
   for(const [kind,file,expected] of [['pdf',pdf,'QA parser PDF fallback'],['docx',docx,'QA parser DOCX fallback']]){
     if(kind==='docx') await p.getByRole('button',{name:'Kéo thả file (PDF / Word)'}).click();
     const pending=p.waitForResponse(r=>r.url().endsWith('/api/parser/'+kind)&&r.request().method()==='POST');

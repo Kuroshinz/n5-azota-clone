@@ -38,11 +38,19 @@ async function word(image){
   assert.equal(r.status(),413,await r.text());assert.equal(r.headers()['cache-control'],'private, no-store');assert.ok((await r.json()).error.includes('Kết quả phân tích'));
   const p=await teacher.newPage();p.on('dialog',d=>d.accept());
   await p.goto(base+'/teacher/create');
-  await p.locator('input[type=file]').setInputFiles(docx);
+  await p.locator('input[type=file][accept*=\".docx\"]').setInputFiles(docx);
   const source=p.getByLabel('Văn bản nguồn của đề thi');await source.waitFor();assert.ok((await source.inputValue()).includes(dataUrl));
   await p.getByRole('button',{name:'Xem trước bài thi',exact:true}).click();
   await p.waitForFunction(url=>[...document.querySelectorAll('img')].some(img=>img.getAttribute('src')===url&&img.naturalWidth===1),dataUrl);
   await p.reload();await source.waitFor();assert.ok((await source.inputValue()).includes(dataUrl));
+  // Manual image selection is separate from document import, and renders the exact bytes.
+  await p.getByRole('button',{name:'Soạn thảo & Chỉnh sửa'}).click();
+  const add=p.getByRole('button',{name:'Thêm ảnh vào câu hỏi',exact:true});
+  await add.waitFor();const manual=png(8),manualUrl='data:image/png;base64,'+manual.toString('base64');
+  const chooser=p.waitForEvent('filechooser');await add.click();await (await chooser).setFiles({name:'manual.png',mimeType:'image/png',buffer:manual});
+  await p.getByText('Đã chèn ảnh.',{exact:true}).waitFor();
+  await p.getByRole('button',{name:'Xem trước bài thi',exact:true}).click();
+  await p.waitForFunction(url=>[...document.querySelectorAll('img')].some(img=>img.getAttribute('src')===url&&img.naturalWidth===1),manualUrl);
   assert.equal(await prisma.exam.count({where:{authorId:actor}}),0);
   console.log('PASS',viewport,'real DOCX image exact bytes, visible PNG, draft reload, bounded response rejected with no-store');
   await teacher.close();

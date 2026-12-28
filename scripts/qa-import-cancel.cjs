@@ -23,7 +23,7 @@ for(const viewport of [{width:1280,height:800},{width:390,height:844}]){
     };
   });
   await p.goto(base+'/teacher/create');
-  const source=p.getByLabel('Văn bản nguồn của đề thi'),tab=p.getByRole('button',{name:'Soạn thảo & Chỉnh sửa'}),upload=p.getByRole('button',{name:'Kéo thả file (PDF / Word)'}),file=p.locator('input[type=file]'),save=p.getByRole('button',{name:'Xuất bản đề',exact:true});
+  const source=p.getByLabel('Văn bản nguồn của đề thi'),tab=p.getByRole('button',{name:'Soạn thảo & Chỉnh sửa'}),upload=p.getByRole('button',{name:'Kéo thả file (PDF / Word)'}),file=p.locator('input[type=file][accept*=\".docx\"]'),save=p.getByRole('button',{name:'Xuất bản đề',exact:true});
   const first='Câu 1: QA original draft?\n*A. Đúng\nB. Sai';
   const newer='Câu 1: QA typed after cancel?\nA. Sai\n*B. Đúng';
   const final='Câu 1: QA second file?\n*A. Đúng\nB. Sai';
