@@ -39,6 +39,8 @@ import {
   Trophy,
   PlayCircle,
   CopyPlus,
+  List,
+  LayoutGrid,
 } from 'lucide-react';
 
 export default function TeacherExamsPage() {
@@ -64,6 +66,7 @@ function TeacherExamWorkspace({actorId}:{actorId:string}) {
   const [deleteError,setDeleteError]=useState('');
   const [deleteConfirmation,setDeleteConfirmation]=useState('');
   const [period, setPeriod] = useState<Period>('all');
+  const [viewMode,setViewMode]=useState<'list'|'cards'>('list');
   const [byTime, setByTime] = useState(false);
   const [now, setNow] = useState(Date.now);
   const [failed, setFailed] = useState(false);
@@ -300,12 +303,12 @@ function TeacherExamWorkspace({actorId}:{actorId:string}) {
     <div className="min-h-screen bg-slate-50 pb-20">
       <Navbar />
 
-      <main className="mx-auto max-w-7xl px-4 sm:px-6 pt-6 space-y-6">
+      <main className="zx-exam-library mx-auto max-w-7xl px-4 sm:px-6 pt-6 space-y-5">
         {/* Header */}
-        <div className="flex flex-wrap items-center justify-between gap-4">
+        <div className="zx-page-heading flex flex-wrap items-center justify-between gap-4">
           <div>
             <h1 className="text-xl sm:text-2xl font-black text-gray-900 tracking-tight">
-              Quản lý đề thi của tôi
+              Kho đề thi
             </h1>
             <p className="text-xs text-gray-500 mt-1">
               Theo dõi lịch mở đề, chia sẻ phòng thi và xem bảng điểm.
@@ -331,7 +334,7 @@ function TeacherExamWorkspace({actorId}:{actorId:string}) {
             <button type="button" disabled={cloningId!==null} onClick={()=>void submitCloneIntent(pendingClone)} className="rounded-lg bg-indigo-600 px-3 py-2 font-semibold text-white disabled:opacity-50">Thử xác nhận bản sao</button>
           </div>}
 
-        <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+        <div className="zx-library-periods grid grid-cols-2 gap-2 sm:grid-cols-4">
           {(Object.keys(periods) as Period[]).map(key => (
             <button key={key} aria-pressed={key === period} onClick={() => setPeriod(key)}
               className={`flex items-center justify-between rounded-2xl border p-4 text-sm font-semibold ${key === period ? 'border-indigo-600 bg-indigo-600 text-white' : 'border-slate-200 bg-white text-slate-700 hover:border-indigo-300'}`}>
@@ -341,7 +344,7 @@ function TeacherExamWorkspace({actorId}:{actorId:string}) {
           ))}
         </div>
         {/* Search & Filter Bar */}
-        <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 bg-white p-3.5 rounded-2xl border border-gray-200/80 shadow-xs">
+        <div className="zx-library-toolbar flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 bg-white p-3.5 rounded-xl border border-gray-200/80">
           <div className="relative flex-1">
             <Search className="absolute left-3 top-2.5 h-4 w-4 text-gray-400" />
             <input
@@ -367,6 +370,7 @@ function TeacherExamWorkspace({actorId}:{actorId:string}) {
             <option value="time">Sắp mở hoặc đóng trước</option>
           </select>
         </div>
+        <div className="zx-library-view flex items-center justify-between gap-2"><p className="text-sm font-semibold text-slate-600" aria-live="polite">{!failed&&!isLoading?filteredExams.length+" đề phù hợp":"Danh sách đề thi"}</p><div className="zx-view-switch" role="group" aria-label="Kiểu hiển thị kho đề"><button type="button" aria-label="Dạng danh sách" aria-pressed={viewMode==='list'} onClick={()=>setViewMode('list')}><List size={18}/><span>Danh sách</span></button><button type="button" aria-label="Dạng thẻ" aria-pressed={viewMode==='cards'} onClick={()=>setViewMode('cards')}><LayoutGrid size={17}/><span>Thẻ</span></button></div></div>
         {isLoading && <p role="status">Đang tải đề thi…</p>}
         {failed && <p role="alert" className="rounded-xl bg-rose-50 p-5 text-rose-800">
           Không tải được danh sách đề. Xác nhận lại đúng tài khoản nếu phiên đăng nhập thay đổi. <button className="font-bold underline" onClick={loadExams}>Thử lại</button>
@@ -400,7 +404,7 @@ function TeacherExamWorkspace({actorId}:{actorId:string}) {
 
         {checkingShare&&<p role="status" className="mb-3 text-sm text-slate-600">Đang xác nhận phiên bản đề để chia sẻ…</p>}
         {/* Exams Grid */}
-        <div className="grid grid-cols-1 gap-6 md:grid-cols-2 2xl:grid-cols-3">
+        <div className={viewMode==='list'?'zx-exam-list':'zx-exam-cards grid grid-cols-1 gap-4 md:grid-cols-2 2xl:grid-cols-3'}>
           {filteredExams.map(exam => {
             const submissionsCount = typeof exam.submissionCount==='number'&&Number.isSafeInteger(exam.submissionCount)&&exam.submissionCount>=0?exam.submissionCount:null;
             const state = periodOf(exam.settings, now);
@@ -411,9 +415,9 @@ function TeacherExamWorkspace({actorId}:{actorId:string}) {
             return (
               <div
                 key={exam.id}
-                className="group flex min-w-0 flex-col justify-between rounded-2xl border border-gray-200/80 bg-white p-5 shadow-xs transition hover:shadow-md hover:border-indigo-300"
+                className="group zx-exam-row flex min-w-0 flex-col justify-between rounded-xl border border-gray-200/80 bg-white p-4 transition hover:border-indigo-300"
               >
-                <div>
+                <div className="zx-exam-info">
                   <div className="mb-3 flex items-center justify-between">
                     <button type="button" disabled={checkingShare} onClick={() => copy(exam, 'code')} aria-label={'Sao chép mã đề ' + examCode(exam.id)}
                       className="inline-flex items-center gap-1.5 rounded-full bg-indigo-50 px-2.5 py-1.5 text-xs font-bold text-indigo-700 hover:bg-indigo-100">
@@ -493,7 +497,7 @@ function TeacherExamWorkspace({actorId}:{actorId:string}) {
                   </div>
                 </div>
 
-                <div className="mt-6 border-t border-gray-100 pt-4 space-y-2">
+                <div className="zx-exam-actions mt-4 border-t border-gray-100 pt-4 space-y-2">
                   {/* Primary Action: View Submissions / Gradebook */}
                   <Link
                     href={`/teacher/submissions/${exam.id}`}

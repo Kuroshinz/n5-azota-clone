@@ -36,6 +36,7 @@ export function Workspace({children}: {children: React.ReactNode}) {
 
   if (['/login','/register','/forgot-password'].includes(path)) return <div className="zx-auth">{children}</div>;
   if (path.endsWith('/print')) return <>{children}</>;
+  const managed = ['/teacher/dashboard','/teacher/exams','/classroom'].includes(path);
   const result = path.includes('/result/');
   if (path.startsWith('/exam/') && !path.endsWith('/leaderboard') && !result)
     return <div className="zx-focus">{children}</div>;
@@ -55,7 +56,7 @@ export function Workspace({children}: {children: React.ReactNode}) {
     try { localStorage.setItem('zenox:compact', compact ? '0' : '1'); } catch {}
   }
   return (
-    <div className={'zd' + (compact ? ' small' : '') + (path === '/' ? '' : ' zx-inner')}>
+    <div className={'zd' + (compact ? ' small' : '') + (path === '/' ? '' : ' zx-inner') + (managed ? ' zx-manage' : '')}>
       <nav className="zd-side" aria-label="Điều hướng chính">
         <button className="zd-brand" aria-label="Thu gọn hoặc mở rộng menu" aria-expanded={!compact} onClick={toggle}>
           <GraduationCap size={26}/><span>Zenox Exam</span><span>«</span>

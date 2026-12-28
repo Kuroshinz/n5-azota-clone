@@ -579,3 +579,89 @@ body,
 
 @media(min-width:961px){.zd.small .zd-side>*{justify-content:center;padding-inline:0}}
 @media(max-width:380px){.zd-side .zd-foot{display:none}.zd-side>*{padding-inline:2px}}
+
+
+/* Dedicated management workspace: neutral surfaces, compact rows, and a stable navigation rail. */
+.zx-manage{--manage-line:#e0e5ef;--manage-accent:#4b50c8;--manage-ink:#222b45;--manage-bg:#f3f5fa;background:var(--manage-bg);color:var(--manage-ink)}
+.zx-manage .zd-side{background:#fff;color:#536078;border:1px solid var(--manage-line);border-radius:14px;box-shadow:0 4px 18px #27345d08;padding:12px;gap:4px}
+.zx-manage .zd-side>*{border-radius:8px;font-size:14px;padding:12px 10px;gap:10px}
+.zx-manage .zd-side>*:hover{background:#f0f2fa;color:var(--manage-accent)}
+.zx-manage .zd-side .zd-on,.zx-manage .zd-side .zd-on:hover{background:#e9ebfc;color:#353db2;box-shadow:inset 3px 0 #555bda}
+.zx-manage .zd-side .zd-brand{color:#27345d;padding:12px 8px 20px;margin-bottom:10px;border-bottom:1px solid var(--manage-line);border-radius:0;font-size:17px}
+.zx-manage .zd-side .zd-brand svg{color:var(--manage-accent)}
+.zx-manage .zd-side .zd-brand span:last-child{color:#77839a}
+.zx-manage .zd-side :focus-visible{outline-color:#555bda}
+.zx-manage .zx-bar{background:#fff;border-bottom:1px solid var(--manage-line);color:var(--manage-ink);height:60px}
+.zx-manage .zx-bar>a:first-child{color:var(--manage-accent)}
+.zx-manage .zx-bar>a:last-child{background:#e9ebfc;color:#353db2}
+.zx-manage .zx-dashboard,.zx-manage .zx-classroom,.zx-manage .zx-exam-library{max-width:88rem}
+.zx-manage .zx-dashboard>header,.zx-manage .zx-classroom>header,.zx-manage .zx-exam-library>.zx-page-heading{background:transparent;border:0;box-shadow:none;padding:0;margin:0;max-width:none}
+.zx-page-heading h1{font-size:clamp(1.55rem,2.1vw,2rem);letter-spacing:-.032em;font-weight:750;color:#222b45}
+.zx-page-heading>div:first-child p{font-size:.875rem}
+.zx-manage .zx-dashboard>div,.zx-manage .zx-dashboard>section,.zx-manage .zx-classroom>section{min-width:0}
+.zx-manage .zx-dashboard .zx-panel,.zx-classroom #classroom-own,.zx-classroom #classroom-library,.zx-classroom #classroom-assigned,.zx-classroom #classroom-join{border:1px solid var(--manage-line);border-radius:12px;box-shadow:0 2px 4px #26376005}
+.zx-dashboard .zx-metric{padding:16px;min-height:125px}
+.zx-metric-icon,.zx-class-avatar{display:inline-flex;align-items:center;justify-content:center;flex:none;width:38px;height:38px;border-radius:10px;background:#e9ebfc;color:#4b50c8}
+.zx-metric:nth-child(2) .zx-metric-icon{background:#e4f3ee;color:#25795e}
+.zx-metric:nth-child(3) .zx-metric-icon{background:#fff1df;color:#a66b13}
+.zx-metric:nth-child(4) .zx-metric-icon{background:#e8f1fd;color:#3266ae}
+.zx-dashboard .zx-panel>div:first-child h2,.zx-dashboard .zx-panel>h2{font-size:1rem;letter-spacing:-.015em}
+.zx-dashboard .zx-class-shortcut{display:grid;grid-template-columns:40px minmax(0,1fr);column-gap:12px;align-items:center;border-radius:9px;min-height:80px}
+.zx-class-shortcut .zx-class-avatar{grid-row:span 3}
+.zx-class-shortcut p{margin-top:0}
+.zx-class-shortcut:hover{background:#f8f9ff}
+.zx-recent-panel li,.zx-dashboard-split li{padding:13px 0}
+.zx-library-periods button{border-radius:10px;padding:12px 15px;font-size:13px;min-height:62px}
+.zx-library-toolbar{border-color:var(--manage-line)}
+.zx-library-toolbar input{font-size:14px;min-height:40px}
+.zx-library-toolbar select{min-height:40px;border-radius:8px}
+.zx-library-view{margin-top:12px}
+.zx-view-switch{display:inline-flex;align-items:center;gap:3px;background:#fff;border:1px solid var(--manage-line);border-radius:9px;padding:3px}
+.zx-view-switch button{display:inline-flex;align-items:center;justify-content:center;gap:6px;font-size:12px;font-weight:600;color:#66748a;padding:7px 10px;border-radius:6px}
+.zx-view-switch button[aria-pressed=true]{background:#e9ebfc;color:#353db2}
+.zx-exam-list{display:flex;flex-direction:column;gap:10px}
+.zx-exam-row{border-color:var(--manage-line);box-shadow:0 2px 4px #26376005}
+.zx-exam-row .zx-exam-info{min-width:0}
+.zx-exam-row h3{font-size:16px;line-height:1.45}
+.zx-exam-row .zx-exam-actions button,.zx-exam-row .zx-exam-actions a{border-radius:7px;min-height:34px}
+.zx-exam-row .zx-exam-actions button:disabled{opacity:.55}
+.zx-exam-cards .zx-exam-row{height:100%}
+.zx-class-overview{border-color:var(--manage-line);color:var(--manage-ink)}
+.zx-class-overview h2{font-size:1.25rem}
+.zx-class-overview .zx-class-metric{background:#f7f8fd;border-color:#e5e8f2;min-width:0}
+.zx-class-overview .zx-class-metric dd{margin-top:4px}
+.zx-class-management{display:grid;grid-template-columns:minmax(0,1fr);gap:16px;align-items:start}
+.zx-class-picker button{min-width:0;min-height:96px;border-radius:9px}
+.zx-class-picker button[aria-pressed=true]{box-shadow:inset 0 0 0 1px #777de3}
+.zx-class-picker .zx-class-avatar{width:32px;height:32px;margin-bottom:7px;border-radius:8px}
+.zx-class-invite{border:1px solid #dfe3f6;background:#f6f7ff;border-radius:10px;padding:14px}
+.zx-class-subhead{padding-top:12px;border-top:1px solid var(--manage-line);color:#394663}
+.zx-assign-form{background:#f7f8fc;border:1px solid var(--manage-line);border-radius:10px;padding:14px}
+.zx-classroom .zx-class-own label select,.zx-classroom .zx-class-library label input,.zx-classroom .zx-class-library label select{margin-top:5px}
+.zx-classroom #classroom-library li{overflow-wrap:anywhere}
+@media(min-width:1150px){
+  .zx-manage:not(.small){--rail:220px}
+  .zx-manage.zx-inner{padding-left:calc(var(--rail) + 34px);padding-right:18px}
+  .zx-exam-list .zx-exam-row{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);align-items:center;gap:24px;padding:18px 20px}
+  .zx-exam-list .zx-exam-row .zx-exam-actions{border-top:0;border-left:1px solid var(--manage-line);padding:0 0 0 18px;margin:0}
+  .zx-class-management{grid-template-columns:minmax(0,1fr) minmax(0,1.25fr)}
+  .zx-class-management .zx-class-picker{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@media(max-width:960px){
+  .zx-manage .zd-side{border-radius:12px 12px 0 0;padding:5px 5px calc(6px + env(safe-area-inset-bottom));gap:2px}
+  .zx-manage .zd-side>*{font-size:10px;padding:8px 4px;gap:4px}
+  .zx-manage .zd-side .zd-on,.zx-manage .zd-side .zd-on:hover{box-shadow:inset 0 -2px #555bda}
+  .zx-manage .zx-bar{height:52px}
+  .zx-dashboard .zx-metric{padding:12px;min-height:116px}
+  .zx-metric-icon{width:32px;height:32px}
+  .zx-view-switch button{padding:6px 8px}
+}
+@media(max-width:440px){
+  .zx-dashboard .zx-metric p:first-child{font-size:12px}
+  .zx-library-periods button{padding:10px;font-size:12px}
+  .zx-view-switch button span{display:none}
+  .zx-class-management{gap:12px}
+  .zx-class-picker{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .zx-classroom #classroom-own,.zx-classroom #classroom-library{padding:12px}
+  .zx-class-invite,.zx-assign-form{padding:11px}
+}
