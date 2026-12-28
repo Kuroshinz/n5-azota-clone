@@ -351,6 +351,7 @@ function TeacherExamWorkspace({actorId}:{actorId:string}) {
               type="text"
               value={searchQuery}
               onChange={e => setSearchQuery(e.target.value)}
+              aria-label="Tìm kiếm đề thi"
               placeholder="Tìm kiếm theo tiêu đề hoặc mã đề..."
               className="w-full pl-9 pr-3 py-2 text-xs rounded-xl border border-gray-200 focus:outline-hidden focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition"
             />

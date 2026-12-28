@@ -34,8 +34,12 @@ try{
  const page=await t.newPage();await page.goto(base+'/teacher/dashboard');await page.getByRole('heading',{name:'Tổng quan giảng dạy'}).waitFor();
  await page.getByText('QA independent class',{exact:true}).waitFor();
  await page.setViewportSize({width:390,height:844});assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));await page.setViewportSize({width:1280,height:800});
+ const comparison=await post(t,route,{action:'create_class',name:'QA second managed class'});
+ await page.reload();await page.getByRole('link',{name:/QA second managed class/}).waitFor();
  await page.getByRole('link',{name:/QA independent class/}).click();
  await page.getByLabel('Lớp đang chọn').waitFor();assert.equal(await page.getByLabel('Lớp đang chọn').inputValue(),cls.id);
+ await page.getByLabel('Lớp đang chọn').selectOption(comparison.id);assert.equal(await page.getByLabel('Lớp đang chọn').inputValue(),comparison.id);
+ await page.getByLabel('Lớp đang chọn').selectOption(cls.id);
  await page.getByRole('heading',{name:'Giao đề cho lớp'}).waitFor();
  for(const width of [390,1280]){await page.setViewportSize({width,height:844});assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'Classroom overflow '+width);}
 
