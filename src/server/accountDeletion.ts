@@ -2,6 +2,7 @@ import {requireLockedCredential,type SessionIdentity} from './sessionAuthority';
 import { Prisma } from '@prisma/client';
 import { isAdminOrOwner, isOwner } from './authService';
 import { prisma } from './prisma';
+import {hasClassroomAccountDependencies} from '../classroom/deletionDependencies';
 import {accountEditRevision,type AccountRevisionRow,type AccountRevision} from './accountRevision';
 
 export const accountDeletionBlocked = 'Không thể xóa tài khoản đã tạo đề hoặc có bài nộp. Giữ lại tài khoản để bảo toàn lịch sử và quyền xem kết quả.';
@@ -44,6 +45,7 @@ export async function deleteUnusedAccounts(actorId: string, ids: string[], expec
     }
     const examCount = await tx.exam.count({where:{authorId:{in:targets}}});
     const submissionCount = await tx.submission.count({where:{userId:{in:targets}}});
+    if(await hasClassroomAccountDependencies(tx,targets))throw new AccountDeletionConflict(409,'USER_HAS_RECORDS','Không thể xóa tài khoản có lịch sử Classroom.');
     if (examCount || submissionCount) {
       throw new AccountDeletionConflict(409, 'USER_HAS_RECORDS', accountDeletionBlocked);
     }

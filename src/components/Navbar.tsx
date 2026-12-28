@@ -3,10 +3,11 @@
 import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
-import { GraduationCap, Home, Settings, LogOut, BookOpen, Plus, History, Shield, ChevronRight, LogIn } from 'lucide-react';
+import { GraduationCap, Home, Settings, LogOut, BookOpen, Plus, History, Shield, ChevronRight, LogIn, UsersRound } from 'lucide-react';
 import { useAuth } from '@/context/AuthContext';
 
 function section(path: string) {
+  if (path === '/classroom') return 'Classroom';
   if (path === '/admin') return 'Quản trị hệ thống';
   if (path === '/settings') return 'Cài đặt tài khoản';
   if (path === '/teacher/create') return 'Tạo đề mới';
@@ -42,6 +43,7 @@ export function Workspace({children}: {children: React.ReactNode}) {
     { href:'/', title:'Trang chủ', icon:Home, active:path === '/' && !history },
     { href:'/teacher/exams', title:'Quản lý đề', icon:BookOpen, active:path.startsWith('/teacher/') && path !== '/teacher/create' },
     { href:'/teacher/create', title:'Tạo đề mới', icon:Plus, active:path === '/teacher/create' },
+    ...(user ? [{href:'/classroom',title:'Classroom',icon:UsersRound,active:path==='/classroom'}] : []),
     { href:'/#history', title:'Lịch sử', icon:History, active:history || result },
     ...(user?.role === 'ADMIN' || user?.role === 'OWNER' ? [{ href:'/admin', title:'Quản trị', icon:Shield, active:path === '/admin' }] : []),
     { href:'/settings', title:'Cài đặt', icon:Settings, active:path === '/settings' }

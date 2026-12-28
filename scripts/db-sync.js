@@ -1,16 +1,11 @@
-const { execSync } = require('child_process');
-
-if (process.env.DATABASE_URL) {
-  try {
-    console.log('DATABASE_URL detected. Synchronizing Prisma schema to database...');
-    // No --accept-data-loss: if a schema change would drop data, the build fails
-    // instead of silently deleting users, exams or submissions.
-    execSync('npx prisma db push', { stdio: 'inherit' });
-    console.log('Database synchronization completed successfully.');
-  } catch (error) {
-    console.error('Database sync encountered an issue:', error.message);
-  }
-} else {
-  console.log('Notice: DATABASE_URL environment variable is not defined yet.');
-  console.log('Skipping prisma db push. Please configure DATABASE_URL in Vercel Project Settings.');
-}
+const {execSync}=require('node:child_process');
+const {PrismaClient}=require('@prisma/client');
+(async()=>{
+  if(!process.env.DATABASE_URL){console.log('DATABASE_URL not configured; skipping schema synchronization.');return;}
+  const db=new PrismaClient();
+  try{
+    const [row]=await db.$queryRaw`SELECT to_regclass('public.zenox_classroom_schema_v1') IS NOT NULL AS classroom`;
+    if(row?.classroom){console.log('Classroom schema is managed by explicit SQL migrations. Skipping prisma db push to protect classroom history.');return;}
+  }finally{await db.$disconnect();}
+  execSync('npx prisma db push',{stdio:'inherit'});
+})().catch(()=>{console.error('Database synchronization could not be verified. No automatic data-loss operation was requested.');process.exitCode=1});
