@@ -16,6 +16,8 @@ const db=new PrismaClient();
  assert.equal((await db.$queryRaw`SELECT to_regclass('public.zenox_classroom_schema_v1') IS NULL AS missing`)[0].missing,true);
  const apply=spawnSync(process.execPath,['node_modules/prisma/build/index.js','db','execute','--url',process.env.DATABASE_URL,'--file','prisma/classroom-v1.sql'],{encoding:'utf8'});
  assert.equal(apply.status,0,apply.stderr||apply.stdout);
+ const roles=spawnSync(process.execPath,['node_modules/prisma/build/index.js','db','execute','--url',process.env.DATABASE_URL,'--file','prisma/classroom-v2-roles.sql'],{encoding:'utf8'});
+ assert.equal(roles.status,0,roles.stderr||roles.stdout);
  assert.deepEqual(await snapshot(),before);
  assert.equal((await db.$queryRaw`SELECT version FROM zenox_classroom_schema_v1`)[0].version,1);
  const security=await db.$queryRaw`SELECT c.relname,c.relrowsecurity,
@@ -23,7 +25,7 @@ const db=new PrismaClient();
    has_table_privilege('authenticated',c.oid,'SELECT,INSERT,UPDATE,DELETE') AS authenticated_access
    FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
    WHERE n.nspname='public' AND c.relkind='r' AND c.relname LIKE 'zenox_%'`;
- assert.equal(security.length,12);
+ assert.equal(security.length,13);
  assert.ok(security.every(r=>r.relrowsecurity&&!r.anon_access&&!r.authenticated_access));
  console.log('PASS additive migration preserved all synthetic users, exams and submissions exactly; RLS and revoked client privileges verified');
 }finally{await db.$disconnect()}})().catch(e=>{console.error(e);process.exitCode=1});

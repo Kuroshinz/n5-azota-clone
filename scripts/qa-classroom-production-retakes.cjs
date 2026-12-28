@@ -10,6 +10,7 @@ try{for(const viewport of [{width:1280,height:800},{width:390,height:844}]){
   async function register(ctx,phone,name){const r=await ctx.request.post(base+'/api/auth/register',{data:{phone,fullName:name,password:'QA-Retake-12345'}});assert.equal(r.status(),200,await r.text());return (await r.json()).user;}
   await register(teacher,'09643'+tag,'QA Retake Teacher');const learner=await register(student,'09644'+tag,'QA Retake Student');
   async function post(ctx,data){const r=await ctx.request.post(base+route,{data});assert.equal(r.status(),200,await r.text());return r.json();}
+  await post(teacher,{action:'set_role',role:'teacher'});await post(student,{action:'set_role',role:'student'});
   const created=await post(teacher,{action:'create_class',name:'QA Retake '+tag});
   const ws=await (await teacher.request.get(base+route)).json();
   const request=await post(student,{action:'request_join',joinCode:ws.classes.find(c=>c.id===created.id).join_code});

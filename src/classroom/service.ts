@@ -13,6 +13,7 @@ import { calculateSubmissionScore } from '../server/submissionScore';
 import { validExamQuestionSet } from '../utils/examReview';
 import type { Exam, Question, StudentAnswerValue } from '../types/exam';
 
+export type ClassroomRole='teacher'|'student';
 type Assignment={id:string; exam_id:string; title:string; version:string; questions:Question[];result_policy:string;duration_minutes:number;attempt_limit:AttemptLimit;opens_at:Date;closes_at:Date};
 // A roster token is a precondition, not authorization. The owner-only list
 // derives it from exactly the active members shown in that response.
@@ -21,26 +22,40 @@ type Attempt={id:string;assignment_id:string;user_id:string;attempt_no:number;st
 export class ClassroomService {
   private readonly db=prisma;
   constructor(private readonly identity:SessionIdentity){}
-  private async current(tx:Prisma.TransactionClient,actorId:string,mode:'share'|'update'='share'){
+  private async current(tx:Prisma.TransactionClient,actorId:string,mode:'share'|'update'='share',required?:ClassroomRole){
     if(this.identity.userId!==actorId)throw new InvalidAuthSession();
     await lockSessionActor(tx,this.identity,mode);
+    const [profile]=await tx.$queryRaw<{role:ClassroomRole}[]>`SELECT role FROM zenox_classroom_profiles WHERE user_id=${actorId}`;
+    const role=profile?.role??null;
+    if(required&&role!==required)throw new Error(role?'CLASSROOM_ROLE_DENIED':'CLASSROOM_ROLE_REQUIRED');
+    return role;
+  }
+  async setRole(actorId:string,role:ClassroomRole){
+    return this.db.$transaction(async tx=>{
+      const prior=await this.current(tx,actorId,'update');
+      if(prior&&prior!==role)throw new Error('CLASSROOM_ROLE_FIXED');
+      await tx.$executeRaw`INSERT INTO zenox_classroom_profiles(user_id,role) VALUES(${actorId},${role}) ON CONFLICT(user_id) DO NOTHING`;
+      const [profile]=await tx.$queryRaw<{role:ClassroomRole}[]>`SELECT role FROM zenox_classroom_profiles WHERE user_id=${actorId}`;
+      if(profile?.role!==role)throw new Error('CLASSROOM_ROLE_FIXED');
+      return role;
+    });
   }
   async workspace(actorId:string){
     return this.db.$transaction(async tx=>{
-      await this.current(tx,actorId);
+      const role=await this.current(tx,actorId);
       const [classes,members,exams,owned,assigned,joinRequests,myRequests,myMemberships,clock]=await Promise.all([
-        tx.$queryRaw<{id:string;name:string;join_code:string|null}[]>`SELECT id,name,join_code FROM zenox_classrooms WHERE owner_id=${actorId} ORDER BY created_at DESC`,
-        tx.$queryRaw<{class_id:string;user_id:string;full_name:string;phone:string|null;approval_id:string|null}[]>`SELECT m.classroom_id AS class_id,u.id AS user_id,u."fullName" AS full_name,u.phone,
+        role==='teacher'?tx.$queryRaw<{id:string;name:string;join_code:string|null}[]>`SELECT id,name,join_code FROM zenox_classrooms WHERE owner_id=${actorId} ORDER BY created_at DESC`:[],
+        role==='teacher'?tx.$queryRaw<{class_id:string;user_id:string;full_name:string;phone:string|null;approval_id:string|null}[]>`SELECT m.classroom_id AS class_id,u.id AS user_id,u."fullName" AS full_name,u.phone,
           (SELECT j.id FROM zenox_class_join_requests j WHERE j.classroom_id=m.classroom_id AND j.user_id=m.user_id AND j.status='approved' ORDER BY j.decided_at DESC,j.id DESC LIMIT 1) AS approval_id
           FROM zenox_class_members m JOIN zenox_classrooms c ON c.id=m.classroom_id JOIN users u ON u.id=m.user_id
-          WHERE c.owner_id=${actorId} AND m.active=true ORDER BY u."fullName",u.id`,
-        tx.exam.findMany({where:{authorId:actorId},orderBy:{createdAt:'desc'},select:{id:true,title:true,durationMinutes:true,totalQuestions:true,authorId:true,isPublic:true,createdAt:true,questionsJson:true,settingsJson:true}}),
-        tx.$queryRaw`SELECT a.id,a.classroom_id AS class_id,c.name AS class_name,a.title,a.version,a.opens_at,a.closes_at,a.duration_minutes,a.attempt_limit,cancel.cancelled_at,
+          WHERE c.owner_id=${actorId} AND m.active=true ORDER BY u."fullName",u.id`:[],
+        role==='teacher'?tx.exam.findMany({where:{authorId:actorId},orderBy:{createdAt:'desc'},select:{id:true,title:true,durationMinutes:true,totalQuestions:true,authorId:true,isPublic:true,createdAt:true,questionsJson:true,settingsJson:true}}):[],
+        role==='teacher'?tx.$queryRaw`SELECT a.id,a.classroom_id AS class_id,c.name AS class_name,a.title,a.version,a.opens_at,a.closes_at,a.duration_minutes,a.attempt_limit,cancel.cancelled_at,
           (SELECT count(*)::int FROM zenox_assignment_roster r WHERE r.assignment_id=a.id) AS assigned_count,
           (SELECT count(*)::int FROM zenox_assignment_revocations r WHERE r.assignment_id=a.id) AS revoked_count,
           (SELECT count(DISTINCT t.user_id)::int FROM zenox_assignment_attempts t WHERE t.assignment_id=a.id AND t.submitted_at IS NOT NULL) AS submitted_count
-          FROM zenox_assignments a JOIN zenox_classrooms c ON c.id=a.classroom_id LEFT JOIN zenox_assignment_cancellations cancel ON cancel.assignment_id=a.id WHERE c.owner_id=${actorId} ORDER BY a.opens_at DESC`,
-        tx.$queryRaw<{status:string;can_review:boolean;version:string;[key:string]:unknown}[]>`SELECT a.id,a.classroom_id AS class_id,c.name AS class_name,a.title,a.version,a.opens_at,a.closes_at,a.duration_minutes,a.attempt_limit,cancel.cancelled_at,
+          FROM zenox_assignments a JOIN zenox_classrooms c ON c.id=a.classroom_id LEFT JOIN zenox_assignment_cancellations cancel ON cancel.assignment_id=a.id WHERE c.owner_id=${actorId} ORDER BY a.opens_at DESC`:[],
+        role==='student'?tx.$queryRaw<{status:string;can_review:boolean;version:string;[key:string]:unknown}[]>`SELECT a.id,a.classroom_id AS class_id,c.name AS class_name,a.title,a.version,a.opens_at,a.closes_at,a.duration_minutes,a.attempt_limit,cancel.cancelled_at,
           rev.revoked_at,t.id AS attempt_id,t.attempt_no,t.submitted_at,
           (t.submitted_at IS NOT NULL AND (a.attempt_limit IS NULL OR t.attempt_no<a.attempt_limit) AND cancel.assignment_id IS NULL AND rev.assignment_id IS NULL AND makeup.assignment_id IS NULL AND now()>=a.opens_at AND now()<a.closes_at) AS can_retake,COALESCE(ext.deadline,t.deadline) AS attempt_deadline,ext.minutes AS extended_minutes,makeup.opens_at AS makeup_opens_at,makeup.closes_at AS makeup_closes_at,
           CASE WHEN t.submitted_at IS NOT NULL THEN 'submitted'
@@ -61,17 +76,18 @@ export class ClassroomService {
           LEFT JOIN zenox_makeup_grants makeup ON makeup.assignment_id=r.assignment_id AND makeup.user_id=r.user_id
           LEFT JOIN zenox_assignment_cancellations cancel ON cancel.assignment_id=a.id
           LEFT JOIN zenox_assignment_revocations rev ON rev.assignment_id=r.assignment_id AND rev.user_id=r.user_id
-          WHERE r.user_id=${actorId} ORDER BY a.opens_at DESC`,
-        tx.$queryRaw`SELECT j.id,j.classroom_id AS class_id,u."fullName" AS full_name,j.created_at
+          WHERE r.user_id=${actorId} ORDER BY a.opens_at DESC`:[],
+        role==='teacher'?tx.$queryRaw`SELECT j.id,j.classroom_id AS class_id,u."fullName" AS full_name,j.created_at
           FROM zenox_class_join_requests j JOIN zenox_classrooms c ON c.id=j.classroom_id JOIN users u ON u.id=j.user_id
-          WHERE c.owner_id=${actorId} AND j.status='pending' ORDER BY j.created_at,j.id`,
-        tx.$queryRaw`SELECT j.id,c.name AS class_name,j.status,j.created_at,j.decided_at
+          WHERE c.owner_id=${actorId} AND j.status='pending' ORDER BY j.created_at,j.id`:[],
+        role==='student'?tx.$queryRaw`SELECT j.id,c.name AS class_name,j.status,j.created_at,j.decided_at
           FROM zenox_class_join_requests j JOIN zenox_classrooms c ON c.id=j.classroom_id
-          WHERE j.user_id=${actorId} ORDER BY j.created_at DESC,j.id DESC LIMIT 30`,
-        tx.$queryRaw`SELECT m.classroom_id AS class_id,c.name AS class_name,
+          WHERE j.user_id=${actorId} ORDER BY j.created_at DESC,j.id DESC LIMIT 30`:[],
+        role==='student'?tx.$queryRaw`SELECT m.classroom_id AS class_id,c.name AS class_name,u."fullName" AS teacher_name,
+          (SELECT count(*)::int FROM zenox_class_members cm WHERE cm.classroom_id=c.id AND cm.active=true) AS member_count,
           (SELECT j.id FROM zenox_class_join_requests j WHERE j.classroom_id=m.classroom_id AND j.user_id=m.user_id AND j.status='approved' ORDER BY j.decided_at DESC,j.id DESC LIMIT 1) AS approval_id
-          FROM zenox_class_members m JOIN zenox_classrooms c ON c.id=m.classroom_id
-          WHERE m.user_id=${actorId} AND m.active=true ORDER BY c.name,c.id`,
+          FROM zenox_class_members m JOIN zenox_classrooms c ON c.id=m.classroom_id JOIN users u ON u.id=c.owner_id
+          WHERE m.user_id=${actorId} AND m.active=true ORDER BY c.name,c.id`:[],
         tx.$queryRaw<{now:Date}[]>`SELECT now() AS now`,
       ]);
       const classSummaries=classes.map(c=>({...c,rosterRevision:rosterRevision(c.id,members.filter(m=>m.class_id===c.id).map(m=>m.user_id))}));
@@ -79,12 +95,12 @@ export class ClassroomService {
       // Only an eligible start/continue or permitted review needs the version.
       // Never expose the grading hash to a revoked, closed or not-yet-open learner.
       const assignedSummaries=assigned.map(({version,...row})=>['available','in_progress'].includes(row.status)||row.can_review||row.can_retake?{...row,version}:row);
-      return {classes:classSummaries,members,exams:examSummaries,owned,assigned:assignedSummaries,joinRequests,myRequests,myMemberships,serverNow:clock[0].now.getTime()};
+      return {role,classes:classSummaries,members,exams:examSummaries,owned,assigned:assignedSummaries,joinRequests,myRequests,myMemberships,serverNow:clock[0].now.getTime()};
     },{isolationLevel:Prisma.TransactionIsolationLevel.RepeatableRead});
   }
   async review(studentId:string,assignmentId:string){
     return this.db.$transaction(async tx=>{
-      await this.current(tx,studentId);
+      await this.current(tx,studentId,'share','student');
       // The submitted attempt and its immutable snapshot are the only sources.
       // No read of the mutable source exam, another learner's answers, or an
       // unsubmitted assignment is permitted.
@@ -101,7 +117,7 @@ export class ClassroomService {
   }
   async gradebook(ownerId:string,assignmentId:string){
     return this.db.$transaction(async tx=>{
-      await this.current(tx,ownerId);
+      await this.current(tx,ownerId,'share','teacher');
       const found=await tx.$queryRaw<{id:string}[]>`SELECT a.id FROM zenox_assignments a JOIN zenox_classrooms c ON c.id=a.classroom_id WHERE a.id=${assignmentId} AND c.owner_id=${ownerId}`;
       if(!found.length)throw new Error('CLASS_ACCESS_DENIED');
       return tx.$queryRaw`SELECT r.user_id,u."fullName" AS full_name,t.id AS attempt_id,t.attempt_no,t.started_at,COALESCE(ext.deadline,t.deadline) AS deadline,t.submitted_at,t.score,t.total_score,ext.minutes AS extended_minutes,makeup.closes_at AS makeup_closes_at,rev.revoked_at,
@@ -128,10 +144,11 @@ export class ClassroomService {
   }
   async history(actorId:string,assignmentId:string,studentId:string,before?:number){
     return this.db.$transaction(async tx=>{
-      await this.current(tx,actorId);
+      const role=await this.current(tx,actorId);
+      if(!role)throw new Error('CLASSROOM_ROLE_REQUIRED');
       const [access]=await tx.$queryRaw<{owner:boolean;result_policy:string}[]>`SELECT c.owner_id=${actorId} AS owner,a.result_policy
         FROM zenox_assignments a JOIN zenox_classrooms c ON c.id=a.classroom_id JOIN zenox_assignment_roster r ON r.assignment_id=a.id
-        WHERE a.id=${assignmentId} AND r.user_id=${studentId} AND (c.owner_id=${actorId} OR r.user_id=${actorId})`;
+        WHERE a.id=${assignmentId} AND r.user_id=${studentId} AND ((${role}='teacher' AND c.owner_id=${actorId}) OR (${role}='student' AND r.user_id=${actorId}))`;
       if(!access)throw new Error('ASSIGNMENT_ACCESS_DENIED');
       const visible=access.owner||access.result_policy!=='hidden';
       const rows=await tx.$queryRaw<{id:string;attempt_no:number;started_at:Date;submitted_at:Date|null;score:number|null;total_score:number|null}[]>`
@@ -148,7 +165,7 @@ export class ClassroomService {
       // disabled, unknown, active-member and own-class codes do not enroll.
       if(!classroom||classroom.owner_id===studentId)return null;
       const classId=classroom.id;
-      await this.current(tx,studentId,'update');
+      await this.current(tx,studentId,'update','student');
       const [student]=await tx.$queryRaw<{id:string}[]>`SELECT id FROM users WHERE id=${studentId} FOR UPDATE`;
       if(!student)throw new Error('CLASS_ACCESS_DENIED');
       const [member]=await tx.$queryRaw<{active:boolean}[]>`SELECT active FROM zenox_class_members WHERE classroom_id=${classId} AND user_id=${studentId}`;
@@ -172,10 +189,12 @@ export class ClassroomService {
       const [classroom]=await tx.$queryRaw<{owner_id:string}[]>`SELECT owner_id FROM zenox_classrooms WHERE id=${reference.classroom_id} FOR UPDATE`;
       const [request]=await tx.$queryRaw<{user_id:string;status:string}[]>`SELECT user_id,status FROM zenox_class_join_requests WHERE id=${requestId} FOR UPDATE`;
       if(!request||!classroom||(decision==='withdrawn'?request.user_id!==actorId:classroom.owner_id!==actorId))throw new Error('CLASS_JOIN_DENIED');
-      await this.current(tx,actorId);
+      await this.current(tx,actorId,'share',decision==='withdrawn'?'student':'teacher');
       if(request.status===decision)return;
       if(request.status!=='pending')throw new Error('CLASS_JOIN_DECIDED');
       if(decision==='approved'){
+        const [profile]=await tx.$queryRaw<{role:ClassroomRole}[]>`SELECT role FROM zenox_classroom_profiles WHERE user_id=${request.user_id}`;
+        if(profile?.role!=='student')throw new Error('CLASSROOM_ROLE_DENIED');
         await tx.$executeRaw`INSERT INTO zenox_class_members(classroom_id,user_id) VALUES(${reference.classroom_id},${request.user_id}) ON CONFLICT(classroom_id,user_id) DO UPDATE SET active=true`;
       }
       await tx.$executeRaw`UPDATE zenox_class_join_requests SET status=${decision},decided_at=clock_timestamp(),decided_by=${actorId} WHERE id=${requestId}`;
@@ -183,7 +202,7 @@ export class ClassroomService {
   }
   async createClass(ownerId:string,name:string,requestId?:string){
     return this.db.$transaction(async tx=>{
-      await this.current(tx,ownerId);
+      await this.current(tx,ownerId,'share','teacher');
       // Reuse the existing class primary key for owner-scoped idempotency.
       // Never overwrite a previously confirmed classroom or rotate its code.
       const id=requestId?'class-'+createHash('sha256').update(JSON.stringify(['classroom-class-v1',ownerId,requestId.toLowerCase()])).digest('hex'):randomUUID(),joinCode=randomUUID();
@@ -199,7 +218,7 @@ export class ClassroomService {
     return this.db.$transaction(async tx=>{
       const [classroom]=await tx.$queryRaw<{join_code:string|null}[]>`SELECT join_code FROM zenox_classrooms WHERE id=${classId} AND owner_id=${ownerId} FOR UPDATE`;
       if(!classroom)throw new Error('CLASS_ACCESS_DENIED');
-      await this.current(tx,ownerId);
+      await this.current(tx,ownerId,'share','teacher');
       if(classroom.join_code!==expectedCode)throw new Error('CLASS_JOIN_CODE_CHANGED');
       const joinCode=enable?randomUUID():null;
       await tx.$executeRaw`UPDATE zenox_classrooms SET join_code=${joinCode} WHERE id=${classId}`;
@@ -211,7 +230,9 @@ export class ClassroomService {
     await this.db.$transaction(async tx=>{
       const [c]=await tx.$queryRaw<{id:string}[]>`SELECT id FROM zenox_classrooms WHERE id=${classId} AND owner_id=${ownerId} FOR UPDATE`;
       if(!c)throw new Error('CLASS_ACCESS_DENIED');
-      await this.current(tx,ownerId);
+      await this.current(tx,ownerId,'share','teacher');
+      const [profile]=await tx.$queryRaw<{role:ClassroomRole}[]>`SELECT role FROM zenox_classroom_profiles WHERE user_id=${studentId}`;
+      if(profile?.role!=='student')throw new Error('CLASSROOM_ROLE_DENIED');
       await tx.$executeRaw`INSERT INTO zenox_class_members (classroom_id,user_id) VALUES(${classId},${studentId})
         ON CONFLICT (classroom_id,user_id) DO UPDATE SET active=true`;
     });
@@ -220,7 +241,7 @@ export class ClassroomService {
     return this.db.$transaction(async tx=>{
       const [classroom]=await tx.$queryRaw<{id:string}[]>`SELECT id FROM zenox_classrooms WHERE id=${classId} AND owner_id=${ownerId} FOR UPDATE`;
       if(!classroom)throw new Error('CLASS_ACCESS_DENIED');
-      await this.current(tx,ownerId);
+      await this.current(tx,ownerId,'share','teacher');
       const [member]=await tx.$queryRaw<{active:boolean;approval_id:string|null}[]>`SELECT m.active,
         (SELECT j.id FROM zenox_class_join_requests j WHERE j.classroom_id=m.classroom_id AND j.user_id=m.user_id AND j.status='approved' ORDER BY j.decided_at DESC,j.id DESC LIMIT 1) AS approval_id
         FROM zenox_class_members m WHERE m.classroom_id=${classId} AND m.user_id=${studentId}`;
@@ -235,7 +256,7 @@ export class ClassroomService {
       const [classroom]=await tx.$queryRaw<{id:string}[]>`SELECT c.id FROM zenox_classrooms c WHERE c.id=${classId}
         AND EXISTS(SELECT 1 FROM zenox_class_members m WHERE m.classroom_id=c.id AND m.user_id=${studentId}) FOR UPDATE OF c`;
       if(!classroom)throw new Error('CLASS_ACCESS_DENIED');
-      await this.current(tx,studentId);
+      await this.current(tx,studentId,'share','student');
       const [member]=await tx.$queryRaw<{active:boolean;approval_id:string|null}[]>`SELECT m.active,
         (SELECT j.id FROM zenox_class_join_requests j WHERE j.classroom_id=m.classroom_id AND j.user_id=m.user_id AND j.status='approved' ORDER BY j.decided_at DESC,j.id DESC LIMIT 1) AS approval_id
         FROM zenox_class_members m WHERE m.classroom_id=${classId} AND m.user_id=${studentId}`;
@@ -264,11 +285,11 @@ export class ClassroomService {
       };
       // A retry must return the original sealed paper/roster even if the source
       // has since been edited or students subsequently joined/left the class.
-      if(await confirmPrior()){await this.current(tx,ownerId);return id;}
+      if(await confirmPrior()){await this.current(tx,ownerId,'share','teacher');return id;}
       if(recoverOnly)throw new Error('ASSIGNMENT_CONFIRMATION_REQUIRED');
       const rows=await tx.$queryRaw<{id:string;title:string;durationMinutes:number;totalQuestions:number;authorId:string;isPublic:boolean;createdAt:Date;questionsJson:string;settingsJson:string}[]>`SELECT id,title,"durationMinutes","totalQuestions","authorId","isPublic","createdAt","questionsJson","settingsJson" FROM exams WHERE id=${examId} AND "authorId"=${ownerId} FOR SHARE`;
       const paper=rows[0];if(!paper)throw new Error('EXAM_ACCESS_DENIED');
-      await this.current(tx,ownerId);
+      await this.current(tx,ownerId,'share','teacher');
       if(confirmation){
         let current:string;try{current=rowEditRevision(paper);}catch{throw new Error('INVALID_EXAM');}
         if(current!==confirmation.sourceRevision)throw new Error('ASSIGNMENT_SOURCE_CHANGED');
@@ -306,7 +327,7 @@ export class ClassroomService {
       const [assignment]=await tx.$queryRaw<{id:string}[]>`SELECT a.id FROM zenox_assignments a JOIN zenox_classrooms c ON c.id=a.classroom_id
         WHERE a.id=${assignmentId} AND c.owner_id=${ownerId} FOR UPDATE OF a`;
       if(!assignment)throw new Error('CLASS_ACCESS_DENIED');
-      await this.current(tx,ownerId);
+      await this.current(tx,ownerId,'share','teacher');
       await tx.$executeRaw`INSERT INTO zenox_assignment_cancellations (assignment_id,actor_id)
         VALUES (${assignmentId},${ownerId}) ON CONFLICT (assignment_id) DO NOTHING`;
     });
@@ -317,7 +338,7 @@ export class ClassroomService {
       const [assignment]=await tx.$queryRaw<{id:string;attempt_limit:AttemptLimit}[]>`SELECT a.id,a.attempt_limit FROM zenox_assignments a JOIN zenox_classrooms c ON c.id=a.classroom_id
         WHERE a.id=${assignmentId} AND c.owner_id=${ownerId} FOR UPDATE OF a`;
       if(!assignment)throw new Error('CLASS_ACCESS_DENIED');
-      await this.current(tx,ownerId);
+      await this.current(tx,ownerId,'share','teacher');
       const [member]=await tx.$queryRaw<{user_id:string}[]>`SELECT user_id FROM zenox_assignment_roster WHERE assignment_id=${assignmentId} AND user_id=${studentId}`;
       if(!member)throw new Error('ASSIGNMENT_ACCESS_DENIED');
       const [existing]=await tx.$queryRaw<{revoked_at:Date}[]>`SELECT revoked_at FROM zenox_assignment_revocations WHERE assignment_id=${assignmentId} AND user_id=${studentId}`;
@@ -340,7 +361,7 @@ export class ClassroomService {
       const [assignment]=await tx.$queryRaw<Assignment[]>`SELECT a.* FROM zenox_assignments a JOIN zenox_classrooms c ON c.id=a.classroom_id
         WHERE a.id=${assignmentId} AND c.owner_id=${ownerId} FOR UPDATE OF a`;
       if(!assignment)throw new Error('CLASS_ACCESS_DENIED');
-      await this.current(tx,ownerId);
+      await this.current(tx,ownerId,'share','teacher');
       const [member]=await tx.$queryRaw<{user_id:string}[]>`SELECT user_id FROM zenox_assignment_roster WHERE assignment_id=${assignmentId} AND user_id=${studentId}`;
       if(!member)throw new Error('ASSIGNMENT_ACCESS_DENIED');
       const [revoked]=await tx.$queryRaw<{revoked_at:Date}[]>`SELECT revoked_at FROM zenox_assignment_revocations WHERE assignment_id=${assignmentId} AND user_id=${studentId}`;
@@ -365,7 +386,7 @@ export class ClassroomService {
       const [assignment]=await tx.$queryRaw<Assignment[]>`SELECT a.* FROM zenox_assignments a JOIN zenox_classrooms c ON c.id=a.classroom_id
         WHERE a.id=${assignmentId} AND c.owner_id=${ownerId} FOR UPDATE OF a`;
       if(!assignment)throw new Error('CLASS_ACCESS_DENIED');
-      await this.current(tx,ownerId);
+      await this.current(tx,ownerId,'share','teacher');
       const [attempt]=await tx.$queryRaw<Attempt[]>`SELECT * FROM zenox_assignment_attempts WHERE id=${attemptId} AND assignment_id=${assignmentId} FOR UPDATE`;
       if(!attempt)throw new Error('ASSIGNMENT_ACCESS_DENIED');
       const [revoked]=await tx.$queryRaw<{revoked_at:Date}[]>`SELECT revoked_at FROM zenox_assignment_revocations WHERE assignment_id=${assignmentId} AND user_id=${attempt.user_id}`;
@@ -389,7 +410,7 @@ export class ClassroomService {
       const [assignment]=await tx.$queryRaw<Assignment[]>`SELECT a.* FROM zenox_assignments a JOIN zenox_assignment_roster r ON a.id=r.assignment_id
         WHERE a.id=${assignmentId} AND r.user_id=${studentId} FOR UPDATE OF a`;
       if(!assignment)throw new Error('ASSIGNMENT_ACCESS_DENIED');
-      await this.current(tx,studentId);
+      await this.current(tx,studentId,'share','student');
       const [cancelled]=await tx.$queryRaw<{assignment_id:string}[]>`SELECT assignment_id FROM zenox_assignment_cancellations WHERE assignment_id=${assignmentId}`;
       if(cancelled)throw new Error('ASSIGNMENT_CANCELLED');
       const [revoked]=await tx.$queryRaw<{revoked_at:Date}[]>`SELECT revoked_at FROM zenox_assignment_revocations WHERE assignment_id=${assignmentId} AND user_id=${studentId}`;
@@ -437,7 +458,7 @@ export class ClassroomService {
       const [assignment]=await tx.$queryRaw<Assignment[]>`SELECT * FROM zenox_assignments WHERE id=${reference.assignment_id} FOR SHARE`;
       const [attempt]=await tx.$queryRaw<Attempt[]>`SELECT * FROM zenox_assignment_attempts WHERE id=${attemptId} AND user_id=${studentId} FOR UPDATE`;
       if(!attempt)throw new Error('ASSIGNMENT_ACCESS_DENIED');
-      await this.current(tx,studentId);
+      await this.current(tx,studentId,'share','student');
       const visible=(score:number|null,totalScore:number|null,alreadySubmitted:boolean)=>({...(assignment.result_policy==='hidden'?{score:null,totalScore:null}:{score,totalScore}),alreadySubmitted,receipt:{actorId:studentId,assignmentId:assignment.id,version:assignment.version,attemptId:attempt.id}});
       if(attempt.submitted_at)return visible(attempt.score,attempt.total_score,true);
       const [cancelled]=await tx.$queryRaw<{assignment_id:string}[]>`SELECT assignment_id FROM zenox_assignment_cancellations WHERE assignment_id=${assignment.id}`;

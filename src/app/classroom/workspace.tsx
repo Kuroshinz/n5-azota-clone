@@ -25,8 +25,9 @@ type ExamRow={id:string;title:string;editRevision:string|null};
 type Assignment={id:string;class_id:string;class_name:string;title:string;version?:string;opens_at:string;closes_at:string;duration_minutes:number;attempt_limit?:number|null;attempt_no?:number|null;can_retake?:boolean;cancelled_at:string|null;status?:'submitted'|'cancelled'|'expired'|'in_progress'|'not_open'|'closed'|'available'|'revoked';revoked_at?:string|null;revoked_count?:number;attempt_deadline?:string|null;extended_minutes?:number|null;makeup_closes_at?:string|null;attempt_id?:string|null;submitted_at?:string|null;score?:number|null;total_score?:number|null;assigned_count?:number;submitted_count?:number;can_review?:boolean};
 type JoinRequest={id:string;class_id:string;full_name:string;created_at:string};
 type MyRequest={id:string;class_name:string;status:'pending'|'approved'|'rejected'|'withdrawn';created_at:string;decided_at:string|null};
-type MyMembership={class_id:string;class_name:string;approval_id:string|null};
-type Workspace={serverNow:number;myMemberships:MyMembership[];joinRequests:JoinRequest[];myRequests:MyRequest[];actorId:string;classes:ClassRow[];members:Member[];exams:ExamRow[];owned:Assignment[];assigned:Assignment[]};
+type ClassroomRole='teacher'|'student';
+type MyMembership={class_id:string;class_name:string;approval_id:string|null;teacher_name:string;member_count:number};
+type Workspace={role:ClassroomRole|null;serverNow:number;myMemberships:MyMembership[];joinRequests:JoinRequest[];myRequests:MyRequest[];actorId:string;classes:ClassRow[];members:Member[];exams:ExamRow[];owned:Assignment[];assigned:Assignment[]};
 type Question={id:number;type?:string;content:string;score:number;options:{key:string;content:string}[];subItems?:{key:'a'|'b'|'c'|'d';content:string}[]};
 type Attempt={id:string;deadline:string;serverNow:number;version:string;submitted:boolean;questions:Question[]};
 type GradeRow={attempt_no?:number|null;status:GradeStatus;user_id:string;attempt_id:string|null;extended_minutes:number|null;can_extend:boolean;can_makeup:boolean;can_revoke:boolean;revoked_at:string|null;makeup_closes_at:string|null;full_name:string;started_at:string|null;deadline:string|null;submitted_at:string|null;score:number|null;total_score:number|null};
@@ -43,6 +44,7 @@ const draftKey=(actor:string,attempt:string)=>'zenox:classroom:'+actor+':'+attem
 
 export default function ClassroomWorkspace(){
   const [data,setData]=useState<Workspace|null>(null),[selected,setSelected]=useState('');
+  const [roleChoice,setRoleChoice]=useState<ClassroomRole|null>(null);
   const [studentClass,setStudentClass]=useState('');
   const [name,setName]=useState(''),[joinCode,setJoinCode]=useState(''),[examId,setExamId]=useState('');
   const [limit,setLimit]=useState('1');
@@ -91,11 +93,11 @@ export default function ClassroomWorkspace(){
     refreshPending.current=true;setRefreshing(true);
     try{
       const {response:r,data:body}=await examRequestJson(api,{cache:'no-store'});
-      if(!r.ok||!body.success||typeof body.actorId!=='string'||!body.actorId||!Number.isSafeInteger(body.serverNow)||body.serverNow<=0||!['classes','members','exams','owned','assigned','joinRequests','myRequests','myMemberships'].every(key=>Array.isArray(body[key])))throw new Error(body.error||'Không tải được lớp.');
+      if(!r.ok||!body.success||typeof body.actorId!=='string'||!body.actorId||![null,'student','teacher'].includes(body.role)||!Number.isSafeInteger(body.serverNow)||body.serverNow<=0||!['classes','members','exams','owned','assigned','joinRequests','myRequests','myMemberships'].every(key=>Array.isArray(body[key])))throw new Error(body.error||'Không tải được lớp.');
       if(generation!==refreshGeneration.current)return;
       serverClock.sync(body.serverNow);
       const sameActor=confirmedActor.current===body.actorId;
-      if(lastActor.current!==null&&lastActor.current!==body.actorId){setName('');setJoinCode('');setStudentClass('');}
+      if(lastActor.current!==null&&lastActor.current!==body.actorId){setName('');setJoinCode('');setStudentClass('');setRoleChoice(null);}
       lastActor.current=body.actorId;
       confirmedActor.current=body.actorId;
       setReview(last=>last&&last.actorId===body.actorId&&body.assigned.some((a:Assignment)=>a.id===last.paper.assignmentId&&a.version===last.paper.version&&a.can_review)?last:null);
@@ -539,26 +541,22 @@ export default function ClassroomWorkspace(){
             </div>;
           })}
         </section>}
-        <section className={panel+' scroll-mt-24'} id="classroom-dashboard">
-          <h2 className="font-bold text-lg">Dashboard lớp học</h2>
-          <nav aria-label="Menu lớp học" className="flex flex-wrap gap-2">
-            <button type="button" className="rounded-lg border px-3 py-2 text-sm" onClick={()=>jump('classroom-own')}>Lớp tôi quản lý</button>
-            {dashboard&&<button type="button" className="rounded-lg border px-3 py-2 text-sm" onClick={()=>jump('classroom-library')}>Kho đề chung &amp; sổ điểm</button>}
-            <button type="button" className="rounded-lg border px-3 py-2 text-sm" onClick={()=>jump('classroom-assigned')}>Bài của tôi</button>
-            <button type="button" className="rounded-lg border px-3 py-2 text-sm" onClick={()=>jump('classroom-join')}>Tham gia lớp</button>
-          </nav>
-          {dashboard&&<div className="rounded-xl bg-slate-50 p-3 space-y-3">
-            <div className="flex flex-wrap gap-2 items-center justify-between">
-              <h3 className="font-semibold break-words">{dashboard.name}</h3>
-              <button type="button" className="text-sm font-semibold text-indigo-700 underline" onClick={()=>jump('classroom-own')}>Đổi lớp / quản lý thành viên</button>
-            </div>
-            <dl className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-              {[[dashboard.members,'Thành viên'],[dashboard.pending,'Chờ duyệt'],[dashboard.assignments,'Đề đã giao'],[dashboard.submissions,'Bài đã nộp']].map(([value,label])=><div key={label} className="bg-white rounded-lg border p-3"><dt className="text-xs text-slate-600">{label}</dt><dd className="text-xl font-bold tabular-nums">{value}</dd></div>)}
-            </dl>
-          </div>}
-        </section>
+        {data.role===null?<section className="mx-auto max-w-3xl rounded-3xl border border-slate-200 bg-white p-5 sm:p-8 shadow-sm space-y-5">
+          <div><p className="text-sm font-semibold text-indigo-600">Thiết lập Classroom</p><h2 className="mt-1 text-2xl font-bold text-slate-900">Bạn tham gia với vai trò nào?</h2><p className="mt-2 text-sm text-slate-600">Vai trò được lưu cố định theo tài khoản. Hãy chọn đúng trước khi tiếp tục.</p></div>
+          <div className="grid gap-3 sm:grid-cols-2">
+            {([{role:'teacher',title:'Giáo viên',description:'Tạo lớp, duyệt thành viên, giao bài và quản lý kết quả.'},{role:'student',title:'Học sinh',description:'Tham gia lớp bằng mã, nhận bài và theo dõi kết quả học tập.'}] as const).map(item=><button type="button" aria-label={item.title} aria-pressed={roleChoice===item.role} disabled={busy} key={item.role} onClick={()=>setRoleChoice(item.role)} className={'min-h-[120px] rounded-2xl border-2 p-5 text-left transition '+(roleChoice===item.role?'border-indigo-600 bg-indigo-50':'border-slate-200 hover:border-indigo-300')}><span className="block text-lg font-bold">{item.title}</span><span className="mt-2 block text-sm text-slate-600">{item.description}</span></button>)}
+          </div>
+          <button disabled={busy||!roleChoice} className={button+' w-full sm:w-auto'} onClick={()=>{if(roleChoice)void action({action:'set_role',role:roleChoice},async()=>{await refresh();setRoleChoice(null);setNotice('Đã xác nhận vai trò Classroom.');});}}>Xác nhận vai trò</button>
+        </section>:<section className="rounded-2xl bg-slate-900 text-white p-5 sm:p-6 shadow-sm space-y-4" id="classroom-dashboard">
+          <div className="flex flex-wrap items-start justify-between gap-3"><div><p className="text-xs font-semibold text-indigo-200">{data.role==='teacher'?'Giáo viên':'Học sinh'}</p><h2 className="text-2xl font-bold">{data.role==='teacher'?'Quản lý lớp học':'Không gian học tập'}</h2><p className="mt-1 text-sm text-slate-300">{data.role==='teacher'?dashboard?.name||'Tạo lớp đầu tiên để bắt đầu':'Theo dõi lớp và bài được giao'}</p></div><button disabled={busy} className="rounded-xl bg-white/10 border border-white/20 px-3 py-2 text-sm" onClick={refreshFromUi}>Làm mới danh sách</button></div>
+          <dl className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+            {(data.role==='teacher'?[[data.classes.length,'Lớp quản lý'],[dashboard?.members??0,'Thành viên lớp'],[dashboard?.pending??0,'Chờ duyệt'],[dashboard?.assignments??0,'Đề đã giao']]:[[data.myMemberships.length,'Lớp tham gia'],[data.assigned.filter(a=>a.status==='available'||a.status==='in_progress').length,'Cần làm'],[data.assigned.filter(a=>a.status==='submitted').length,'Đã nộp'],[data.myRequests.filter(r=>r.status==='pending').length,'Chờ duyệt']]).map(([value,label])=><div key={label} className="rounded-xl bg-white/10 p-3"><dt className="text-xs text-slate-300">{label}</dt><dd className="text-2xl font-bold tabular-nums">{value}</dd></div>)}
+          </dl>
+          <nav aria-label="Menu lớp học" className="flex flex-wrap gap-2">{data.role==='teacher'?<><button type="button" className="rounded-lg bg-white/10 px-3 py-2 text-sm" onClick={()=>jump('classroom-own')}>Lớp tôi quản lý</button>{dashboard&&<button type="button" className="rounded-lg bg-white/10 px-3 py-2 text-sm" onClick={()=>jump('classroom-library')}>Kho đề chung &amp; sổ điểm</button>}</>:<><button type="button" className="rounded-lg bg-white/10 px-3 py-2 text-sm" onClick={()=>jump('classroom-join')}>Tham gia lớp</button><button type="button" className="rounded-lg bg-white/10 px-3 py-2 text-sm" onClick={()=>jump('classroom-assigned')}>Bài của tôi</button></>}</nav>
+        </section>}
+        {data.role==='student'&&<>
         <section className={panel+' scroll-mt-24'} id="classroom-assigned">
-          <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="font-bold text-lg">Bài được giao cho tôi</h2><button disabled={busy} className="rounded-lg border px-3 py-2 text-sm" onClick={refreshFromUi}>Làm mới danh sách</button></div>
+          <h2 className="font-bold text-lg">Bài được giao cho tôi</h2>
           {studentClasses.length>0&&<label className="block text-sm font-semibold">Lọc theo lớp<select aria-label="Lọc bài theo lớp" className={field} value={studentClasses.some(c=>c.id===studentClass)?studentClass:''} onChange={e=>setStudentClass(e.target.value)}><option value="">Tất cả lớp</option>{studentClasses.map(c=><option key={c.id} value={c.id}>{c.name}</option>)}</select></label>}
           {!studentAssignments.length&&<p className="text-sm text-slate-500">Chưa có bài được giao.</p>}
           <div className="grid sm:grid-cols-2 gap-3">
@@ -597,15 +595,18 @@ export default function ClassroomWorkspace(){
             <h3 className="text-sm font-semibold">Lớp tôi đang tham gia</h3>
             {!data.myMemberships.length&&<p className="text-xs text-slate-500">Bạn chưa tham gia lớp nào.</p>}
             <ul className="divide-y text-sm">{data.myMemberships.map(m=><li key={m.class_id} className="flex flex-wrap gap-2 items-center justify-between py-2">
-              <span className="min-w-0 break-words">{m.class_name}</span>
+              <div className="min-w-0 break-words"><button type="button" className="font-semibold text-indigo-700 text-left" onClick={()=>{setStudentClass(m.class_id);jump('classroom-assigned');}}>{m.class_name}</button><p className="text-xs text-slate-500">Giáo viên: {m.teacher_name} · {m.member_count} học sinh</p></div>
               <button disabled={busy} className="rounded-lg border px-2 py-1 text-rose-700" onClick={()=>{if(window.confirm('Rời lớp '+m.class_name+'? Bạn không nhận bài giao mới từ lớp này. Bài đã giao, bản nháp và điểm cũ vẫn được giữ.'))void action({action:'leave_class',classId:m.class_id,expectedApprovalId:m.approval_id},async()=>{await refresh();setNotice('Đã rời lớp; các bài được giao trước đó vẫn giữ nguyên.');});}}>Rời lớp</button>
             </li>)}</ul>
           </div>
           <ul className="divide-y text-sm">{data.myRequests.map(request=><li key={request.id} className="flex flex-wrap gap-2 items-center justify-between py-2"><span className="min-w-0 break-words">{request.class_name} · {{pending:'Chờ duyệt',approved:'Đã duyệt yêu cầu',rejected:'Đã từ chối',withdrawn:'Đã rút yêu cầu'}[request.status]}</span>
             {request.status==='pending'&&<button disabled={busy} className="rounded-lg border px-2 py-1" onClick={()=>void action({action:'withdraw_join',requestId:request.id},async()=>{await refresh();setNotice('Đã rút yêu cầu tham gia.');})}>Rút yêu cầu</button>}</li>)}</ul>
         </section>
+        </>}
+        {data.role==='teacher'&&<>
         <section className={panel+' scroll-mt-24'} id="classroom-own">
           <h2 className="font-bold text-lg">Lớp tôi quản lý</h2>
+          {data.classes.length>0&&<div className="grid gap-2 sm:grid-cols-3">{data.classes.map(c=><button type="button" aria-pressed={selected===c.id} key={c.id} disabled={busy} onClick={()=>setSelected(c.id)} className={"rounded-xl border p-3 text-left "+(selected===c.id?"border-indigo-600 bg-indigo-50":"border-slate-200")}><span className="block font-semibold break-words">{c.name}</span><span className="text-xs text-slate-500">{data.members.filter(m=>m.class_id===c.id).length} học sinh</span></button>)}</div>}
           <form className="flex flex-col sm:flex-row gap-2" onSubmit={e=>{e.preventDefault();createClass();}}>
             <input disabled={busy||Boolean(classPending)||classStorageBlocked} className={field} aria-label="Tên lớp" placeholder="Tên lớp (ví dụ 11A1)" value={name} onChange={e=>setName(e.target.value)} required maxLength={120}/>
             <button disabled={busy||classStorageBlocked} className={button}>{classPending?'Kiểm tra lại yêu cầu tạo lớp':'Tạo lớp'}</button>
@@ -622,6 +623,7 @@ export default function ClassroomWorkspace(){
                 <label className="block text-sm font-semibold">Mã tham gia lớp<input className={field} aria-label="Mã lớp để chia sẻ" readOnly value={current??''} placeholder="Đã đóng nhận yêu cầu"/></label>
                 <p className="text-xs text-slate-600">Đổi hoặc đóng mã chỉ chặn yêu cầu mới bằng mã cũ; học sinh, yêu cầu đang chờ và bài giao hiện có không đổi.</p>
                 <div className="flex flex-wrap gap-2">
+                  {current&&<button type="button" disabled={busy} className="rounded-lg border px-3 py-2 text-sm font-semibold text-indigo-700" onClick={()=>navigator.clipboard.writeText(current).then(()=>setNotice('Đã sao chép mã lớp.')).catch(()=>setError('Không thể sao chép tự động. Hãy sao chép mã trong ô phía trên.'))}>Sao chép mã lớp</button>}
                   <button disabled={busy} className="rounded-lg border px-3 py-2 text-sm font-semibold" onClick={()=>{if(!current||window.confirm('Đổi mã tham gia? Mã cũ sẽ không còn nhận yêu cầu mới.'))void action({action:'rotate_join_code',classId:selected,expectedCode:current},async()=>{await refresh();setNotice('Đã tạo mã tham gia mới.');});}}>{current?'Đổi mã tham gia':'Mở nhận yêu cầu'}</button>
                   {current&&<button disabled={busy} className="rounded-lg border px-3 py-2 text-sm font-semibold text-rose-700" onClick={()=>{if(window.confirm('Đóng nhận yêu cầu mới? Các yêu cầu đã gửi vẫn giữ nguyên.'))void action({action:'disable_join_code',classId:selected,expectedCode:current},async()=>{await refresh();setNotice('Đã đóng nhận yêu cầu mới.');});}}>Đóng nhận yêu cầu</button>}
                 </div>
@@ -709,6 +711,7 @@ export default function ClassroomWorkspace(){
             </div>}
             </li>)}</ul>
         </section>}
+        </>}
       </>}
     </main>
   </div>;

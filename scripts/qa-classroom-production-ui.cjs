@@ -33,6 +33,18 @@ assert.equal(dbUrl.search,'');assert.equal(dbUrl.hash,'');
    r=await teacher.request.post(base+'/api/exams',{data:{publish:true,exam:unsupported}});assert.equal(r.status(),200,await r.text());
    const t=await teacher.newPage(),s=await student.newPage(),o=await outsider.newPage();
    await Promise.all([t,s,o].map(page=>page.goto(base+'/classroom')));
+   for(const [page,role] of [[t,'Giáo viên'],[s,'Học sinh'],[o,'Học sinh']]){
+    await page.getByRole('button',{name:role,exact:true}).click();
+    await page.getByRole('button',{name:'Xác nhận vai trò',exact:true}).click();
+    await page.getByText('Đã xác nhận vai trò Classroom.',{exact:true}).waitFor();
+   }
+   assert.equal(await t.getByLabel('Mã tham gia lớp').count(),0);
+   assert.equal(await s.getByLabel('Tên lớp',{exact:true}).count(),0);
+   const blocked=await student.request.post(base+route,{data:{action:'create_class',name:'Forbidden'}});
+   assert.equal(blocked.status(),403);
+   const immutable=await teacher.request.post(base+route,{data:{action:'set_role',role:'student'}});
+   assert.equal(immutable.status(),409);
+   assert.equal((await (await teacher.request.get(base+route)).json()).role,'teacher');
    await t.getByLabel('Tên lớp',{exact:true}).fill('QA Lớp '+tag);
    const wait=(page,action)=>page.waitForResponse(res=>res.url().endsWith(route)&&res.request().method()==='POST'&&res.request().postDataJSON().action===action);
    let pending=wait(t,'create_class');await t.getByRole('button',{name:'Tạo lớp',exact:true}).click();
@@ -48,7 +60,7 @@ assert.equal(dbUrl.search,'');assert.equal(dbUrl.hash,'');
    await s.getByLabel('Mã tham gia lớp').fill(joinCode);
    pending=wait(s,'request_join');await s.getByRole('button',{name:'Gửi yêu cầu tham gia'}).click();
    r=await pending;assert.equal(r.status(),200,await r.text());const requestId=(await r.json()).requestId;
-   await s.getByText(/Chờ duyệt/).waitFor();
+   await s.getByText(/QA Lớp .* · Chờ duyệt/).waitFor();
    const deniedApprove=await outsider.request.post(base+route,{data:{action:'approve_join',requestId}});assert.equal(deniedApprove.status(),403);
    await t.getByRole('button',{name:'Làm mới danh sách'}).click();
    await t.getByRole('button',{name:'Duyệt tham gia'}).waitFor();

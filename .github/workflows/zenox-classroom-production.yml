@@ -1,7 +1,7 @@
 name: Zenox classroom production integration rehearsal
 on:
   push:
-    branches: [release/classroom-production-20261228]
+    branches: [release/classroom-production-20261228, release/classroom-roles-20261228]
 permissions:
   contents: read
 jobs:

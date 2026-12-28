@@ -25,6 +25,9 @@ const failure=(error:unknown)=>{
   const auth=authErrorResponse(error);if(auth)return auth;
   const code=error instanceof InvalidExamScore?'INVALID_ASSIGNMENT_SCORE':error instanceof Error?error.message:'';
   const known:Record<string,[number,string]>={
+    CLASSROOM_ROLE_REQUIRED:[403,'Hãy chọn vai trò Classroom trước khi tiếp tục.'],
+    CLASSROOM_ROLE_DENIED:[403,'Vai trò Classroom của bạn không được phép thực hiện thao tác này.'],
+    CLASSROOM_ROLE_FIXED:[409,'Vai trò Classroom đã được xác nhận và không thể tự thay đổi.'],
     CLASS_ACCESS_DENIED:[403,'Bạn không quản lý lớp này.'],
     EXAM_ACCESS_DENIED:[403,'Bạn không sở hữu đề này.'],
     ASSIGNMENT_ACCESS_DENIED:[403,'Bạn không được giao bài hoặc lượt thi này.'],
@@ -84,6 +87,9 @@ export async function POST(req:NextRequest){
     const bad=()=>reply({success:false,error:'Thông tin thao tác không hợp lệ.'},400);
     if(body.expectedActorId!==undefined&&body.expectedActorId!==actorId)return reply({success:false,code:'ATTEMPT_IDENTITY_CHANGED',error:'Phiên đăng nhập đã thay đổi. Hãy tải lại và dùng đúng tài khoản.'},409);
     switch(body.action){
+      case 'set_role':
+        if(body.role!=='teacher'&&body.role!=='student')return bad();
+        return reply({success:true,role:await service.setRole(actorId,body.role)});
       case 'create_class':{
         if(typeof body.name!=='string'||!body.name.trim()||body.name.trim().length>120||(body.requestId!==undefined&&!joinCode(body.requestId)))return bad();
         const name=body.name.trim(),requestId=body.requestId?.toLowerCase(),classId=await service.createClass(actorId,name,requestId);
