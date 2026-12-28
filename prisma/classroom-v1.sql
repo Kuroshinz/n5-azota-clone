@@ -189,6 +189,20 @@ CREATE INDEX zenox_assignment_exam_idx ON zenox_assignments(exam_id);
 CREATE INDEX zenox_assignment_class_idx ON zenox_assignments(classroom_id,opens_at DESC);
 CREATE INDEX zenox_assignment_roster_user_idx ON zenox_assignment_roster(user_id);
 CREATE TABLE zenox_classroom_schema_v1 (version integer PRIMARY KEY CHECK(version=1),applied_at timestamptz NOT NULL DEFAULT clock_timestamp());
+-- Server-only tables: no client-facing row policies. The database owner
+-- or a verified dedicated server role accesses them through the app API.
+ALTER TABLE zenox_classrooms ENABLE ROW LEVEL SECURITY;
+ALTER TABLE zenox_class_members ENABLE ROW LEVEL SECURITY;
+ALTER TABLE zenox_class_join_requests ENABLE ROW LEVEL SECURITY;
+ALTER TABLE zenox_assignments ENABLE ROW LEVEL SECURITY;
+ALTER TABLE zenox_assignment_cancellations ENABLE ROW LEVEL SECURITY;
+ALTER TABLE zenox_assignment_roster ENABLE ROW LEVEL SECURITY;
+ALTER TABLE zenox_assignment_roster_seals ENABLE ROW LEVEL SECURITY;
+ALTER TABLE zenox_assignment_revocations ENABLE ROW LEVEL SECURITY;
+ALTER TABLE zenox_assignment_attempts ENABLE ROW LEVEL SECURITY;
+ALTER TABLE zenox_makeup_grants ENABLE ROW LEVEL SECURITY;
+ALTER TABLE zenox_attempt_extensions ENABLE ROW LEVEL SECURITY;
+ALTER TABLE zenox_classroom_schema_v1 ENABLE ROW LEVEL SECURITY;
 INSERT INTO zenox_classroom_schema_v1(version) VALUES(1);
 REVOKE ALL ON TABLE zenox_classrooms, zenox_class_members, zenox_class_join_requests, zenox_assignments, zenox_assignment_cancellations, zenox_assignment_roster, zenox_assignment_roster_seals, zenox_assignment_revocations, zenox_assignment_attempts, zenox_makeup_grants, zenox_attempt_extensions, zenox_classroom_schema_v1 FROM PUBLIC;
 -- Supabase client roles must not read or mutate classroom records directly.

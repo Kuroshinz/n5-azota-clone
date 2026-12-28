@@ -8,11 +8,22 @@ const db=new PrismaClient();
  const exam=await db.exam.create({data:{id:'qa-migration-exam',title:'QA Existing Exam',authorId:u.id,questionsJson:'[]',durationMinutes:45,totalQuestions:0}});
  await db.submission.create({data:{id:'qa-migration-grade',examId:exam.id,userId:u.id,studentName:u.fullName,score:0,totalScore:10,answersJson:'{}',proctoringReportJson:'{}'}});
  const snapshot=()=>Promise.all([db.user.findMany({orderBy:{id:'asc'}}),db.exam.findMany({orderBy:{id:'asc'}}),db.submission.findMany({orderBy:{id:'asc'}})]);
+ // Emulate Supabase's client roles and default grants on new objects.
+ await db.$executeRawUnsafe('CREATE ROLE anon NOLOGIN');
+ await db.$executeRawUnsafe('CREATE ROLE authenticated NOLOGIN');
+ await db.$executeRawUnsafe('ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO anon, authenticated');
  const before=await snapshot();
  assert.equal((await db.$queryRaw`SELECT to_regclass('public.zenox_classroom_schema_v1') IS NULL AS missing`)[0].missing,true);
  const apply=spawnSync(process.execPath,['node_modules/prisma/build/index.js','db','execute','--url',process.env.DATABASE_URL,'--file','prisma/classroom-v1.sql'],{encoding:'utf8'});
  assert.equal(apply.status,0,apply.stderr||apply.stdout);
  assert.deepEqual(await snapshot(),before);
  assert.equal((await db.$queryRaw`SELECT version FROM zenox_classroom_schema_v1`)[0].version,1);
- console.log('PASS additive migration preserved all synthetic users, exams and submissions exactly');
+ const security=await db.$queryRaw`SELECT c.relname,c.relrowsecurity,
+   has_table_privilege('anon',c.oid,'SELECT,INSERT,UPDATE,DELETE') AS anon_access,
+   has_table_privilege('authenticated',c.oid,'SELECT,INSERT,UPDATE,DELETE') AS authenticated_access
+   FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
+   WHERE n.nspname='public' AND c.relkind='r' AND c.relname LIKE 'zenox_%'`;
+ assert.equal(security.length,12);
+ assert.ok(security.every(r=>r.relrowsecurity&&!r.anon_access&&!r.authenticated_access));
+ console.log('PASS additive migration preserved all synthetic users, exams and submissions exactly; RLS and revoked client privileges verified');
 }finally{await db.$disconnect()}})().catch(e=>{console.error(e);process.exitCode=1});
