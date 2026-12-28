@@ -15,6 +15,7 @@ import { QuestionCard } from '@/components/QuestionCard';
 import {mergeTrueFalseAnswer} from '@/utils/trueFalseAnswer';
 import {evaluateQuestion,formatQuestionPoints} from '@/utils/questionGrade';
 import { Navbar } from '@/components/Navbar';
+import { classroomDashboard, classroomOptions, classroomAssignments } from '../../../../qa/classroom/dashboard';
 import { fromLocalDateTime,toLocalDateTime } from '@/utils/examSettings';
 import type { Question as ReviewQuestion, StudentAnswerValue } from '@/types/exam';
 
@@ -40,6 +41,7 @@ const draftKey=(actor:string,attempt:string)=>'zenox:qa-classroom:'+actor+':'+at
 
 export default function ClassroomWorkspace(){
   const [data,setData]=useState<Workspace|null>(null),[selected,setSelected]=useState('');
+  const [studentClass,setStudentClass]=useState('');
   const [name,setName]=useState(''),[joinCode,setJoinCode]=useState(''),[examId,setExamId]=useState('');
   const [opens,setOpens]=useState(''),[closes,setCloses]=useState('');
   const [classPending,setClassPending]=useState<ClassCreationIntent|null>(null),[classStorageBlocked,setClassStorageBlocked]=useState(false);
@@ -89,7 +91,7 @@ export default function ClassroomWorkspace(){
       if(generation!==refreshGeneration.current)return;
       serverClock.sync(body.serverNow);
       const sameActor=confirmedActor.current===body.actorId;
-      if(lastActor.current!==null&&lastActor.current!==body.actorId){setName('');setJoinCode('');}
+      if(lastActor.current!==null&&lastActor.current!==body.actorId){setName('');setJoinCode('');setStudentClass('');}
       lastActor.current=body.actorId;
       confirmedActor.current=body.actorId;
       setReview(last=>last&&last.actorId===body.actorId&&body.assigned.some((a:Assignment)=>a.id===last.paper.assignmentId&&a.version===last.paper.version&&a.can_review)?last:null);
@@ -438,10 +440,14 @@ export default function ClassroomWorkspace(){
       else downloadText(raw,'text/plain;charset=utf-8','zenox-draft-'+attemptId+'-goc.txt');
     }catch{setError('Không đọc được bản nháp trên thiết bị.');}
   }
+  const dashboard=data?classroomDashboard(selected,data):null;
+  const studentClasses=data?classroomOptions(data.myMemberships,data.assigned):[];
+  const studentAssignments=data?classroomAssignments(studentClasses.some(c=>c.id===studentClass)?studentClass:'',data.assigned):[];
+  const jump=(id:string)=>document.getElementById(id)?.scrollIntoView({block:'start',behavior:'smooth'});
   return <div className="zenox-workspace min-w-0 min-h-screen pb-24">
     <Navbar/>
     <main className="mx-auto max-w-6xl space-y-4 px-3 sm:px-6 py-5">
-      <header><h1 className="text-2xl font-bold text-slate-900">Lớp học &amp; giao đề</h1>
+      <header><h1 className="text-2xl font-bold text-slate-900">Classroom</h1>
         <p className="text-sm text-amber-800 mt-1">Bản thử nghiệm localhost — không dùng cho lớp thật.</p></header>
       {error&&<div role="alert" className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm text-rose-900 break-words">{error}</div>}
       {notice&&<div role="status" className="rounded-xl bg-emerald-50 p-3 text-sm text-emerald-800">{notice}</div>}
@@ -508,11 +514,30 @@ export default function ClassroomWorkspace(){
             </div>;
           })}
         </section>}
-        <section className={panel}>
+        <section className={panel+' scroll-mt-24'} id="classroom-dashboard">
+          <h2 className="font-bold text-lg">Dashboard lớp học</h2>
+          <nav aria-label="Menu lớp học" className="flex flex-wrap gap-2">
+            <button type="button" className="rounded-lg border px-3 py-2 text-sm" onClick={()=>jump('classroom-own')}>Lớp tôi quản lý</button>
+            {dashboard&&<button type="button" className="rounded-lg border px-3 py-2 text-sm" onClick={()=>jump('classroom-library')}>Kho đề chung &amp; sổ điểm</button>}
+            <button type="button" className="rounded-lg border px-3 py-2 text-sm" onClick={()=>jump('classroom-assigned')}>Bài của tôi</button>
+            <button type="button" className="rounded-lg border px-3 py-2 text-sm" onClick={()=>jump('classroom-join')}>Tham gia lớp</button>
+          </nav>
+          {dashboard&&<div className="rounded-xl bg-slate-50 p-3 space-y-3">
+            <div className="flex flex-wrap gap-2 items-center justify-between">
+              <h3 className="font-semibold break-words">{dashboard.name}</h3>
+              <button type="button" className="text-sm font-semibold text-indigo-700 underline" onClick={()=>jump('classroom-own')}>Đổi lớp / quản lý thành viên</button>
+            </div>
+            <dl className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+              {[[dashboard.members,'Thành viên'],[dashboard.pending,'Chờ duyệt'],[dashboard.assignments,'Đề đã giao'],[dashboard.submissions,'Lượt đã nộp']].map(([value,label])=><div key={label} className="bg-white rounded-lg border p-3"><dt className="text-xs text-slate-600">{label}</dt><dd className="text-xl font-bold tabular-nums">{value}</dd></div>)}
+            </dl>
+          </div>}
+        </section>
+        <section className={panel+' scroll-mt-24'} id="classroom-assigned">
           <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="font-bold text-lg">Bài được giao cho tôi</h2><button disabled={busy} className="rounded-lg border px-3 py-2 text-sm" onClick={refreshFromUi}>Làm mới danh sách</button></div>
-          {!data.assigned.length&&<p className="text-sm text-slate-500">Chưa có bài được giao.</p>}
+          {studentClasses.length>0&&<label className="block text-sm font-semibold">Lọc theo lớp<select aria-label="Lọc bài theo lớp" className={field} value={studentClasses.some(c=>c.id===studentClass)?studentClass:''} onChange={e=>setStudentClass(e.target.value)}><option value="">Tất cả lớp</option>{studentClasses.map(c=><option key={c.id} value={c.id}>{c.name}</option>)}</select></label>}
+          {!studentAssignments.length&&<p className="text-sm text-slate-500">Chưa có bài được giao.</p>}
           <div className="grid sm:grid-cols-2 gap-3">
-            {data.assigned.map(a=><article className="min-w-0 rounded-xl border p-3 space-y-2" key={a.id}>
+            {studentAssignments.map(a=><article className="min-w-0 rounded-xl border p-3 space-y-2" key={a.id}>
               <h3 className="font-semibold break-words">{a.title}</h3><p className="text-sm break-words">{a.class_name}</p>
               <p className="text-xs text-slate-600">Mở: {display(a.opens_at)} · Hạn: {display(a.closes_at)} · {a.duration_minutes} phút</p>
               {a.cancelled_at&&<p className="text-sm font-semibold text-rose-700">Bài giao đã hủy</p>}
@@ -533,7 +558,7 @@ export default function ClassroomWorkspace(){
             </article>)}
           </div>
         </section>
-        <section className={panel}>
+        <section className={panel+' scroll-mt-24'} id="classroom-join">
           <h2 className="font-bold text-lg">Tham gia lớp</h2><p className="text-sm text-slate-600">Khi bạn gửi yêu cầu, giáo viên thấy tên của bạn; sau khi duyệt, giáo viên quản lý lớp có thể thấy số điện thoại đăng ký.</p>
           <form className="flex flex-col sm:flex-row gap-2" onSubmit={e=>{e.preventDefault();void action({action:'request_join',joinCode:joinCode.trim()},async()=>{await refresh();setJoinCode('');setNotice('Đã kiểm tra yêu cầu. Nếu lớp nhận yêu cầu, hãy chờ giáo viên duyệt.');});}}>
             <input disabled={busy} className={field} aria-label="Mã tham gia lớp" placeholder="Mã do giáo viên chia sẻ" value={joinCode} onChange={e=>setJoinCode(e.target.value)} required maxLength={36}/>
@@ -550,7 +575,7 @@ export default function ClassroomWorkspace(){
           <ul className="divide-y text-sm">{data.myRequests.map(request=><li key={request.id} className="flex flex-wrap gap-2 items-center justify-between py-2"><span className="min-w-0 break-words">{request.class_name} · {{pending:'Chờ duyệt',approved:'Đã duyệt yêu cầu',rejected:'Đã từ chối',withdrawn:'Đã rút yêu cầu'}[request.status]}</span>
             {request.status==='pending'&&<button disabled={busy} className="rounded-lg border px-2 py-1" onClick={()=>void action({action:'withdraw_join',requestId:request.id},async()=>{await refresh();setNotice('Đã rút yêu cầu tham gia.');})}>Rút yêu cầu</button>}</li>)}</ul>
         </section>
-        <section className={panel}>
+        <section className={panel+' scroll-mt-24'} id="classroom-own">
           <h2 className="font-bold text-lg">Lớp tôi quản lý</h2>
           <form className="flex flex-col sm:flex-row gap-2" onSubmit={e=>{e.preventDefault();createClass();}}>
             <input disabled={busy||Boolean(classPending)||classStorageBlocked} className={field} aria-label="Tên lớp" placeholder="Tên lớp (ví dụ 11A1)" value={name} onChange={e=>setName(e.target.value)} required maxLength={120}/>
@@ -584,8 +609,9 @@ export default function ClassroomWorkspace(){
             </ul>
           </>}
         </section>
-        {selected&&<section className={panel}>
+        {dashboard&&<section className={panel+' scroll-mt-24'} id="classroom-library">
           <h2 className="font-bold text-lg">Giao đề cho lớp</h2>
+          <p className="font-semibold text-indigo-700 break-words">{dashboard.name}</p>
           <p className="text-sm text-slate-600">Danh sách đang xác nhận gồm {data.members.filter(m=>m.class_id===selected).length} học sinh; nếu đề hoặc danh sách thay đổi, hệ thống sẽ yêu cầu kiểm tra lại. Thời gian mở/hạn nộp dưới đây thay cho giờ và mã PIN của đề nguồn. Thời lượng, câu hỏi, đáp án và chế độ xem kết quả được giữ cố định.</p>
           <p className="text-sm text-amber-800">Chưa hỗ trợ đề bật giám sát, đảo câu/phương án hoặc audio. Các đề này sẽ không được giao.</p>
           {(assignPending||assignStorageBlocked)&&<div role="status" className="rounded-xl border border-amber-300 bg-amber-50 p-3 space-y-2 text-sm text-amber-950">
@@ -606,7 +632,9 @@ export default function ClassroomWorkspace(){
             </div>
             <button disabled={busy||!examId||!validAssignmentRevision(data.exams.find(e=>e.id===examId)?.editRevision)||!!assignPending||assignStorageBlocked} className={button}>Giao đề</button>
           </form>
-          <ul className="divide-y text-sm">{data.owned.filter(a=>a.class_id===selected).map(a=><li key={a.id} className="py-3"><p className="font-bold break-words">{a.title}</p><p className="text-slate-600">{a.submitted_count}/{a.assigned_count} đã nộp{Boolean(a.revoked_count)&&' · '+a.revoked_count+' đã thu hồi'} · Hạn {display(a.closes_at)}</p>
+          <h3 className="font-bold text-base pt-2">Kho đề chung</h3>
+          {dashboard.assignments===0&&<p className="text-sm text-slate-500">Lớp này chưa có đề được giao.</p>}
+          <ul className="divide-y text-sm">{classroomAssignments(selected,data.owned).map(a=><li key={a.id} className="py-3"><p className="font-bold break-words">{a.title}</p><p className="text-slate-600">{a.submitted_count}/{a.assigned_count} đã nộp{Boolean(a.revoked_count)&&' · '+a.revoked_count+' đã thu hồi'} · Hạn {display(a.closes_at)}</p>
             {a.cancelled_at&&<p className="text-rose-700 font-semibold">Đã hủy · {display(a.cancelled_at)}</p>}
             <div className="flex flex-wrap gap-2 mt-2">
               <button disabled={busy} className="rounded-lg border px-3 py-2" onClick={()=>openGradebook(a)}>Xem sổ điểm</button>
