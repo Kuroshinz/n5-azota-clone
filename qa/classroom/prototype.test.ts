@@ -51,6 +51,40 @@ describe.skipIf(!enabled)('Classroom and immutable assignments — isolated Post
     expect(first.version).toMatch(/^[0-9a-f]{64}$/);
     const restarted=new ClassroomQA();try{expect((await restarted.start(f.student.id,f.assignmentId)).id).toBe(first.id);}finally{await restarted.close();}
   });
+  it('limits retakes per member, preserves both grades and deduplicates a replay',async()=>{
+    const z=await fixture();
+    const id=await service.assign(z.teacher.id,z.classId,z.paper.id,new Date(Date.now()-1000),new Date(Date.now()+60000),undefined,undefined,false,2);
+    const first=await service.start(z.student.id,id);
+    await expect(service.start(z.student.id,id,first.id)).rejects.toThrow('RETAKE_DENIED');
+    await service.submit(z.student.id,first.id,{1:'A'});
+    const [second,replay]=await Promise.all([service.start(z.student.id,id,first.id),service.start(z.student.id,id,first.id)]);
+    expect(second.id).not.toBe(first.id);expect(replay.id).toBe(second.id);
+    await service.submit(z.student.id,second.id,{1:'B'});
+    await expect(service.start(z.student.id,id,second.id)).rejects.toThrow('ATTEMPT_LIMIT_REACHED');
+    const history=await service.history(z.student.id,id,z.student.id);
+    expect(history.rows.map(r=>[r.attempt_no,r.score])).toEqual([[2,0],[1,10]]);
+    expect((await service.history(z.teacher.id,id,z.student.id)).rows).toEqual(history.rows);
+    await expect(service.history(z.outsider.id,id,z.student.id)).rejects.toThrow('ASSIGNMENT_ACCESS_DENIED');
+    const owner=await service.workspace(z.teacher.id);
+    expect((owner.owned as {id:string;submitted_count:number}[]).find(a=>a.id===id)?.submitted_count).toBe(1);
+    expect(await service.gradebook(z.teacher.id,id)).toHaveLength(1);
+  });
+  it('allows multiple unlimited attempts, pages history and hides scores from learners when configured',async()=>{
+    const z=await fixture();
+    await db.exam.update({where:{id:z.paper.id},data:{settingsJson:JSON.stringify({showResultAfterSubmit:'hidden'})}});
+    const id=await service.assign(z.teacher.id,z.classId,z.paper.id,new Date(Date.now()-1000),new Date(Date.now()+600000),undefined,undefined,false,null);
+    let current=await service.start(z.student.id,id);
+    for(let i=1;i<=21;i++){
+      await service.submit(z.student.id,current.id,{1:'A'});
+      if(i<21)current=await service.start(z.student.id,id,current.id);
+    }
+    const page=await service.history(z.student.id,id,z.student.id);
+    expect(page.rows).toHaveLength(20);expect(page.nextBefore).toBe(2);
+    expect(page.rows.every(r=>r.score===null&&r.total_score===null)).toBe(true);
+    const last=await service.history(z.student.id,id,z.student.id,page.nextBefore!);
+    expect(last.rows.map(r=>r.attempt_no)).toEqual([1]);expect(last.nextBefore).toBeNull();
+    expect((await service.history(z.teacher.id,id,z.student.id)).rows[0].score).toBe(10);
+  });
   it('retains the assigned answer key when source exam changes; simultaneous retries store one result',async()=>{
     const f=await fixture();
     const attempt=await service.start(f.student.id,f.assignmentId);

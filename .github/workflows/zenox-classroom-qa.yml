@@ -95,4 +95,5 @@ jobs:
           timeout 120s node scripts/qa-classroom-pending-receipt.cjs
           timeout 120s node scripts/qa-classroom-draft-exit.cjs
           timeout 120s node scripts/qa-classroom-credential.cjs
+          timeout 120s node scripts/qa-classroom-retakes.cjs
           timeout 120s node scripts/qa-classroom-ui.cjs

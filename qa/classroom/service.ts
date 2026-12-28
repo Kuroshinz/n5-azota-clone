@@ -3,6 +3,7 @@ import { Prisma, PrismaClient } from '@prisma/client';
 import { createHash, randomUUID } from 'node:crypto';
 import { lockSessionActor,type SessionIdentity } from '../../src/server/sessionAuthority';
 import { InvalidAuthSession } from '../../src/server/authErrors';
+import {attemptLimitOrDefault,hasAnotherAttempt,type AttemptLimit} from './attemptPolicy';
 import { classroomQaEnabled } from './guard';
 import { classroomAssignmentContract } from './assignmentContract';
 import { answersFitQuestions, readStoredAnswers } from '../../src/server/submissionPayload';
@@ -20,11 +21,11 @@ export function localClassroomDb() {
   return new PrismaClient({datasourceUrl:url});
 }
 
-type Assignment={id:string; exam_id:string; title:string; version:string; questions:Question[];result_policy:string;duration_minutes:number;opens_at:Date;closes_at:Date};
+type Assignment={id:string; exam_id:string; title:string; version:string; questions:Question[];result_policy:string;duration_minutes:number;attempt_limit:AttemptLimit;opens_at:Date;closes_at:Date};
 // A roster token is a precondition, not authorization. The owner-only list
 // derives it from exactly the active members shown in that response.
 const rosterRevision=(classId:string,ids:string[])=>createHash('sha256').update(JSON.stringify(['qa-roster-v1',classId,[...ids].sort()])).digest('hex');
-type Attempt={id:string;assignment_id:string;user_id:string;started_at:Date;deadline:Date;submitted_at:Date|null;score:number|null;total_score:number|null};
+type Attempt={id:string;assignment_id:string;user_id:string;attempt_no:number;started_at:Date;deadline:Date;submitted_at:Date|null;score:number|null;total_score:number|null};
 export class ClassroomQA {
   private readonly db=localClassroomDb();
   constructor(private readonly identity?:SessionIdentity){}
@@ -44,13 +45,14 @@ export class ClassroomQA {
           FROM qa_class_members m JOIN qa_classrooms c ON c.id=m.classroom_id JOIN users u ON u.id=m.user_id
           WHERE c.owner_id=${actorId} AND m.active=true ORDER BY u."fullName",u.id`,
         tx.exam.findMany({where:{authorId:actorId},orderBy:{createdAt:'desc'},select:{id:true,title:true,durationMinutes:true,totalQuestions:true,authorId:true,isPublic:true,createdAt:true,questionsJson:true,settingsJson:true}}),
-        tx.$queryRaw`SELECT a.id,a.classroom_id AS class_id,c.name AS class_name,a.title,a.version,a.opens_at,a.closes_at,a.duration_minutes,cancel.cancelled_at,
+        tx.$queryRaw`SELECT a.id,a.classroom_id AS class_id,c.name AS class_name,a.title,a.version,a.opens_at,a.closes_at,a.duration_minutes,a.attempt_limit,cancel.cancelled_at,
           (SELECT count(*)::int FROM qa_assignment_roster r WHERE r.assignment_id=a.id) AS assigned_count,
           (SELECT count(*)::int FROM qa_assignment_revocations r WHERE r.assignment_id=a.id) AS revoked_count,
-          (SELECT count(*)::int FROM qa_assignment_attempts t WHERE t.assignment_id=a.id AND t.submitted_at IS NOT NULL) AS submitted_count
+          (SELECT count(DISTINCT t.user_id)::int FROM qa_assignment_attempts t WHERE t.assignment_id=a.id AND t.submitted_at IS NOT NULL) AS submitted_count
           FROM qa_assignments a JOIN qa_classrooms c ON c.id=a.classroom_id LEFT JOIN qa_assignment_cancellations cancel ON cancel.assignment_id=a.id WHERE c.owner_id=${actorId} ORDER BY a.opens_at DESC`,
-        tx.$queryRaw<{status:string;can_review:boolean;version:string;[key:string]:unknown}[]>`SELECT a.id,a.classroom_id AS class_id,c.name AS class_name,a.title,a.version,a.opens_at,a.closes_at,a.duration_minutes,cancel.cancelled_at,
-          rev.revoked_at,t.id AS attempt_id,t.submitted_at,COALESCE(ext.deadline,t.deadline) AS attempt_deadline,ext.minutes AS extended_minutes,makeup.opens_at AS makeup_opens_at,makeup.closes_at AS makeup_closes_at,
+        tx.$queryRaw<{status:string;can_review:boolean;version:string;[key:string]:unknown}[]>`SELECT a.id,a.classroom_id AS class_id,c.name AS class_name,a.title,a.version,a.opens_at,a.closes_at,a.duration_minutes,a.attempt_limit,cancel.cancelled_at,
+          rev.revoked_at,t.id AS attempt_id,t.attempt_no,t.submitted_at,
+          (t.submitted_at IS NOT NULL AND (a.attempt_limit IS NULL OR t.attempt_no<a.attempt_limit) AND cancel.assignment_id IS NULL AND rev.assignment_id IS NULL AND makeup.assignment_id IS NULL AND now()>=a.opens_at AND now()<a.closes_at) AS can_retake,COALESCE(ext.deadline,t.deadline) AS attempt_deadline,ext.minutes AS extended_minutes,makeup.opens_at AS makeup_opens_at,makeup.closes_at AS makeup_closes_at,
           CASE WHEN t.submitted_at IS NOT NULL THEN 'submitted'
             WHEN cancel.cancelled_at IS NOT NULL THEN 'cancelled'
             WHEN rev.revoked_at IS NOT NULL THEN 'revoked'
@@ -64,7 +66,7 @@ export class ClassroomQA {
           (a.result_policy='score_and_answers' AND t.submitted_at IS NOT NULL) AS can_review
           FROM qa_assignment_roster r JOIN qa_assignments a ON a.id=r.assignment_id
           JOIN qa_classrooms c ON c.id=a.classroom_id
-          LEFT JOIN qa_assignment_attempts t ON t.assignment_id=a.id AND t.user_id=r.user_id
+          LEFT JOIN LATERAL (SELECT * FROM qa_assignment_attempts x WHERE x.assignment_id=a.id AND x.user_id=r.user_id ORDER BY x.attempt_no DESC LIMIT 1) t ON true
           LEFT JOIN qa_attempt_extensions ext ON ext.attempt_id=t.id
           LEFT JOIN qa_makeup_grants makeup ON makeup.assignment_id=r.assignment_id AND makeup.user_id=r.user_id
           LEFT JOIN qa_assignment_cancellations cancel ON cancel.assignment_id=a.id
@@ -86,7 +88,7 @@ export class ClassroomQA {
       const examSummaries=exams.map(e=>{let editRevision:string|null=null;try{editRevision=rowEditRevision(e);}catch{}return {id:e.id,title:e.title,editRevision};});
       // Only an eligible start/continue or permitted review needs the version.
       // Never expose the grading hash to a revoked, closed or not-yet-open learner.
-      const assignedSummaries=assigned.map(({version,...row})=>['available','in_progress'].includes(row.status)||row.can_review?{...row,version}:row);
+      const assignedSummaries=assigned.map(({version,...row})=>['available','in_progress'].includes(row.status)||row.can_review||row.can_retake?{...row,version}:row);
       return {classes:classSummaries,members,exams:examSummaries,owned,assigned:assignedSummaries,joinRequests,myRequests,myMemberships,serverNow:clock[0].now.getTime()};
     },{isolationLevel:Prisma.TransactionIsolationLevel.RepeatableRead});
   }
@@ -99,7 +101,7 @@ export class ClassroomQA {
       const [row]=await tx.$queryRaw<{id:string;title:string;version:string;questions:unknown;answers:unknown;score:number;total_score:number;submitted_at:Date}[]>`SELECT a.id,a.title,a.version,a.questions,t.answers,t.score,t.total_score,t.submitted_at
         FROM qa_assignment_attempts t JOIN qa_assignments a ON a.id=t.assignment_id
         WHERE a.id=${assignmentId} AND t.user_id=${studentId}
-          AND t.submitted_at IS NOT NULL AND a.result_policy='score_and_answers'`;
+          AND t.submitted_at IS NOT NULL AND a.result_policy='score_and_answers' ORDER BY t.attempt_no DESC LIMIT 1`;
       if(!row)throw new Error('ASSIGNMENT_REVIEW_DENIED');
       const stored=readStoredAnswers(JSON.stringify(row.answers));
       if(stored.answersUnavailable||!validExamQuestionSet(row.questions)||!answersFitQuestions(row.questions,stored.answers))throw new Error('ASSIGNMENT_REVIEW_UNAVAILABLE');
@@ -112,7 +114,7 @@ export class ClassroomQA {
       await this.current(tx,ownerId);
       const found=await tx.$queryRaw<{id:string}[]>`SELECT a.id FROM qa_assignments a JOIN qa_classrooms c ON c.id=a.classroom_id WHERE a.id=${assignmentId} AND c.owner_id=${ownerId}`;
       if(!found.length)throw new Error('CLASS_ACCESS_DENIED');
-      return tx.$queryRaw`SELECT r.user_id,u."fullName" AS full_name,t.id AS attempt_id,t.started_at,COALESCE(ext.deadline,t.deadline) AS deadline,t.submitted_at,t.score,t.total_score,ext.minutes AS extended_minutes,makeup.closes_at AS makeup_closes_at,rev.revoked_at,
+      return tx.$queryRaw`SELECT r.user_id,u."fullName" AS full_name,t.id AS attempt_id,t.attempt_no,t.started_at,COALESCE(ext.deadline,t.deadline) AS deadline,t.submitted_at,t.score,t.total_score,ext.minutes AS extended_minutes,makeup.closes_at AS makeup_closes_at,rev.revoked_at,
         CASE WHEN t.submitted_at IS NOT NULL THEN 'submitted'
           WHEN cancel.cancelled_at IS NOT NULL THEN 'cancelled'
           WHEN rev.revoked_at IS NOT NULL THEN 'revoked'
@@ -121,17 +123,32 @@ export class ClassroomQA {
           WHEN now()<COALESCE(makeup.opens_at,a.opens_at) THEN 'not_open'
           WHEN now()>=COALESCE(makeup.closes_at,a.closes_at) THEN 'closed'
           ELSE 'available' END AS status,
-        (t.submitted_at IS NULL AND rev.revoked_at IS NULL AND cancel.assignment_id IS NULL) AS can_revoke,
+        ((t.submitted_at IS NULL OR ((a.attempt_limit IS NULL OR t.attempt_no<a.attempt_limit) AND makeup.assignment_id IS NULL)) AND rev.revoked_at IS NULL AND cancel.assignment_id IS NULL) AS can_revoke,
         (t.id IS NULL AND makeup.assignment_id IS NULL AND rev.revoked_at IS NULL AND cancel.assignment_id IS NULL AND now()>=a.closes_at AND now()<=a.closes_at+interval '7 days') AS can_makeup,
         (t.id IS NOT NULL AND t.submitted_at IS NULL AND ext.attempt_id IS NULL AND rev.revoked_at IS NULL AND cancel.assignment_id IS NULL AND now()<=a.closes_at+interval '7 days') AS can_extend
         FROM qa_assignment_roster r JOIN qa_assignments a ON a.id=r.assignment_id
         JOIN qa_classrooms c ON c.id=a.classroom_id JOIN users u ON u.id=r.user_id
-        LEFT JOIN qa_assignment_attempts t ON t.assignment_id=r.assignment_id AND t.user_id=r.user_id
+        LEFT JOIN LATERAL (SELECT * FROM qa_assignment_attempts x WHERE x.assignment_id=r.assignment_id AND x.user_id=r.user_id ORDER BY x.attempt_no DESC LIMIT 1) t ON true
         LEFT JOIN qa_attempt_extensions ext ON ext.attempt_id=t.id
         LEFT JOIN qa_makeup_grants makeup ON makeup.assignment_id=r.assignment_id AND makeup.user_id=r.user_id
         LEFT JOIN qa_assignment_cancellations cancel ON cancel.assignment_id=a.id
         LEFT JOIN qa_assignment_revocations rev ON rev.assignment_id=r.assignment_id AND rev.user_id=r.user_id
         WHERE r.assignment_id=${assignmentId} AND c.owner_id=${ownerId} ORDER BY u."fullName",u.id`;
+    },{isolationLevel:Prisma.TransactionIsolationLevel.RepeatableRead});
+  }
+  async history(actorId:string,assignmentId:string,studentId:string,before?:number){
+    return this.db.$transaction(async tx=>{
+      await this.current(tx,actorId);
+      const [access]=await tx.$queryRaw<{owner:boolean;result_policy:string}[]>`SELECT c.owner_id=${actorId} AS owner,a.result_policy
+        FROM qa_assignments a JOIN qa_classrooms c ON c.id=a.classroom_id JOIN qa_assignment_roster r ON r.assignment_id=a.id
+        WHERE a.id=${assignmentId} AND r.user_id=${studentId} AND (c.owner_id=${actorId} OR r.user_id=${actorId})`;
+      if(!access)throw new Error('ASSIGNMENT_ACCESS_DENIED');
+      const visible=access.owner||access.result_policy!=='hidden';
+      const rows=await tx.$queryRaw<{id:string;attempt_no:number;started_at:Date;submitted_at:Date|null;score:number|null;total_score:number|null}[]>`
+        SELECT id,attempt_no,started_at,submitted_at,CASE WHEN ${visible} THEN score END AS score,CASE WHEN ${visible} THEN total_score END AS total_score
+        FROM qa_assignment_attempts WHERE assignment_id=${assignmentId} AND user_id=${studentId}
+          AND (${before??null}::integer IS NULL OR attempt_no<${before??null}) ORDER BY attempt_no DESC LIMIT 21`;
+      return {rows:rows.slice(0,20),nextBefore:rows.length>20?rows[19].attempt_no:null};
     },{isolationLevel:Prisma.TransactionIsolationLevel.RepeatableRead});
   }
   async requestJoin(studentId:string,joinCode:string){
@@ -238,7 +255,8 @@ export class ClassroomQA {
       if(member.active)await tx.$executeRaw`UPDATE qa_class_members SET active=false WHERE classroom_id=${classId} AND user_id=${studentId}`;
     });
   }
-  async assign(ownerId:string,classId:string,examId:string,opens:Date,closes:Date,requestId?:string,confirmation?:{sourceRevision:string;rosterRevision:string},recoverOnly=false) {
+  async assign(ownerId:string,classId:string,examId:string,opens:Date,closes:Date,requestId?:string,confirmation?:{sourceRevision:string;rosterRevision:string},recoverOnly=false,requestedAttemptLimit?:AttemptLimit) {
+    const attemptLimit=attemptLimitOrDefault(requestedAttemptLimit);
     // Existing ID column supplies durable idempotency without a schema change.
     // The key is scoped to the authenticated owner, not supplied as a raw row ID.
     const id=requestId?'assignment-'+createHash('sha256').update(JSON.stringify(['qa-assignment-v1',ownerId,requestId.toLowerCase()])).digest('hex'):randomUUID();
@@ -247,11 +265,11 @@ export class ClassroomQA {
       if(!classes.length)throw new Error('CLASS_ACCESS_DENIED');
       const confirmPrior=async()=>{
         if(!requestId)return false;
-        const [prior]=await tx.$queryRaw<{owner_id:string;classroom_id:string;exam_id:string;opens_at:Date;closes_at:Date}[]>`
-          SELECT c.owner_id,a.classroom_id,a.exam_id,a.opens_at,a.closes_at FROM qa_assignments a JOIN qa_classrooms c ON c.id=a.classroom_id WHERE a.id=${id}`;
+        const [prior]=await tx.$queryRaw<{owner_id:string;classroom_id:string;exam_id:string;opens_at:Date;closes_at:Date;attempt_limit:AttemptLimit}[]>`
+          SELECT c.owner_id,a.classroom_id,a.exam_id,a.opens_at,a.closes_at,a.attempt_limit FROM qa_assignments a JOIN qa_classrooms c ON c.id=a.classroom_id WHERE a.id=${id}`;
         if(!prior)return false;
         if(prior.owner_id!==ownerId||prior.classroom_id!==classId||prior.exam_id!==examId||
-          prior.opens_at.getTime()!==opens.getTime()||prior.closes_at.getTime()!==closes.getTime())throw new Error('ASSIGNMENT_REQUEST_CHANGED');
+          prior.opens_at.getTime()!==opens.getTime()||prior.closes_at.getTime()!==closes.getTime()||prior.attempt_limit!==attemptLimit)throw new Error('ASSIGNMENT_REQUEST_CHANGED');
         return true;
       };
       // A retry must return the original sealed paper/roster even if the source
@@ -276,8 +294,8 @@ export class ClassroomQA {
       if(!contract.ok)throw new Error(contract.code);
       const policy=contract.policy;
       const version=examVersion({id:paper.id,questions});
-      const inserted=await tx.$executeRaw`INSERT INTO qa_assignments (id,classroom_id,exam_id,title,version,questions,result_policy,duration_minutes,opens_at,closes_at)
-        VALUES (${id},${classId},${paper.id},${paper.title},${version},${JSON.stringify(questions)}::jsonb,${policy},${paper.durationMinutes},${opens},${closes}) ON CONFLICT (id) DO NOTHING`;
+      const inserted=await tx.$executeRaw`INSERT INTO qa_assignments (id,classroom_id,exam_id,title,version,questions,result_policy,duration_minutes,opens_at,closes_at,attempt_limit)
+        VALUES (${id},${classId},${paper.id},${paper.title},${version},${JSON.stringify(questions)}::jsonb,${policy},${paper.durationMinutes},${opens},${closes},${attemptLimit}) ON CONFLICT (id) DO NOTHING`;
       if(!inserted){
         // Different classes can race on the same owner-scoped key. The
         // unique primary key serializes insertion; re-check the winner.
@@ -306,7 +324,7 @@ export class ClassroomQA {
   async revokeStudent(ownerId:string,assignmentId:string,studentId:string){
     return this.db.$transaction(async tx=>{
       // Serialize all access changes with start/submit using the same parent lock.
-      const [assignment]=await tx.$queryRaw<{id:string}[]>`SELECT a.id FROM qa_assignments a JOIN qa_classrooms c ON c.id=a.classroom_id
+      const [assignment]=await tx.$queryRaw<{id:string;attempt_limit:AttemptLimit}[]>`SELECT a.id,a.attempt_limit FROM qa_assignments a JOIN qa_classrooms c ON c.id=a.classroom_id
         WHERE a.id=${assignmentId} AND c.owner_id=${ownerId} FOR UPDATE OF a`;
       if(!assignment)throw new Error('CLASS_ACCESS_DENIED');
       await this.current(tx,ownerId);
@@ -316,8 +334,11 @@ export class ClassroomQA {
       if(existing)return existing.revoked_at;
       const [cancelled]=await tx.$queryRaw<{assignment_id:string}[]>`SELECT assignment_id FROM qa_assignment_cancellations WHERE assignment_id=${assignmentId}`;
       if(cancelled)throw new Error('ASSIGNMENT_CANCELLED');
-      const [attempt]=await tx.$queryRaw<Attempt[]>`SELECT * FROM qa_assignment_attempts WHERE assignment_id=${assignmentId} AND user_id=${studentId} FOR UPDATE`;
-      if(attempt?.submitted_at)throw new Error('ATTEMPT_ALREADY_SUBMITTED');
+      const [attempt]=await tx.$queryRaw<Attempt[]>`SELECT * FROM qa_assignment_attempts WHERE assignment_id=${assignmentId} AND user_id=${studentId} ORDER BY attempt_no DESC LIMIT 1 FOR UPDATE`;
+      if(attempt?.submitted_at){
+        const [makeup]=await tx.$queryRaw<{assignment_id:string}[]>`SELECT assignment_id FROM qa_makeup_grants WHERE assignment_id=${assignmentId} AND user_id=${studentId}`;
+        if(makeup||!hasAnotherAttempt(assignment.attempt_limit,attempt.attempt_no))throw new Error('ATTEMPT_ALREADY_SUBMITTED');
+      }
       const [record]=await tx.$queryRaw<{revoked_at:Date}[]>`INSERT INTO qa_assignment_revocations(assignment_id,user_id,actor_id)
         VALUES(${assignmentId},${studentId},${ownerId}) RETURNING revoked_at`;
       return record.revoked_at;
@@ -373,31 +394,50 @@ export class ClassroomQA {
       return deadline;
     });
   }
-  async start(studentId:string,assignmentId:string){
+  async start(studentId:string,assignmentId:string,retakeFrom?:string){
     return this.db.$transaction(async tx=>{
       const [assignment]=await tx.$queryRaw<Assignment[]>`SELECT a.* FROM qa_assignments a JOIN qa_assignment_roster r ON a.id=r.assignment_id
-        WHERE a.id=${assignmentId} AND r.user_id=${studentId} FOR SHARE OF a`;
+        WHERE a.id=${assignmentId} AND r.user_id=${studentId} FOR UPDATE OF a`;
       if(!assignment)throw new Error('ASSIGNMENT_ACCESS_DENIED');
       await this.current(tx,studentId);
       const [cancelled]=await tx.$queryRaw<{assignment_id:string}[]>`SELECT assignment_id FROM qa_assignment_cancellations WHERE assignment_id=${assignmentId}`;
       if(cancelled)throw new Error('ASSIGNMENT_CANCELLED');
       const [revoked]=await tx.$queryRaw<{revoked_at:Date}[]>`SELECT revoked_at FROM qa_assignment_revocations WHERE assignment_id=${assignmentId} AND user_id=${studentId}`;
       if(revoked)throw new Error('ASSIGNMENT_REVOKED');
-      const id=randomUUID();
-      const [{now:openedAt}]=await tx.$queryRaw<{now:Date}[]>`SELECT clock_timestamp() AS now`;
-      await tx.$executeRaw`INSERT INTO qa_assignment_attempts (id,assignment_id,user_id,started_at,deadline)
-        SELECT ${id},a.id,${studentId},${openedAt},LEAST(COALESCE(m.closes_at,a.closes_at),${openedAt}::timestamptz+a.duration_minutes * interval '1 minute')
-        FROM qa_assignments a LEFT JOIN qa_makeup_grants m ON m.assignment_id=a.id AND m.user_id=${studentId}
-        WHERE a.id=${assignmentId} AND ${openedAt}::timestamptz>=COALESCE(m.opens_at,a.opens_at) AND ${openedAt}::timestamptz<COALESCE(m.closes_at,a.closes_at)
-        ON CONFLICT (assignment_id,user_id) DO NOTHING`;
-      const [attempt]=await tx.$queryRaw<Attempt[]>`SELECT * FROM qa_assignment_attempts WHERE assignment_id=${assignmentId} AND user_id=${studentId}`;
+      const [latest]=await tx.$queryRaw<Attempt[]>`SELECT * FROM qa_assignment_attempts WHERE assignment_id=${assignmentId} AND user_id=${studentId} ORDER BY attempt_no DESC LIMIT 1`;
+      let attempt:Attempt|undefined=latest;
+      let attemptNo=1;
+      if(retakeFrom){
+        const [prior]=await tx.$queryRaw<Attempt[]>`SELECT * FROM qa_assignment_attempts WHERE assignment_id=${assignmentId} AND user_id=${studentId} AND id=${retakeFrom}`;
+        if(!prior||!prior.submitted_at)throw new Error('RETAKE_DENIED');
+        // Replaying a lost acknowledgement returns the same successor.
+        if(latest&&latest.attempt_no>prior.attempt_no){
+          if(latest.attempt_no!==prior.attempt_no+1)throw new Error('RETAKE_STALE');
+          attempt=latest;
+        }else{
+          if(!hasAnotherAttempt(assignment.attempt_limit,prior.attempt_no))throw new Error('ATTEMPT_LIMIT_REACHED');
+          const [makeup]=await tx.$queryRaw<{assignment_id:string}[]>`SELECT assignment_id FROM qa_makeup_grants WHERE assignment_id=${assignmentId} AND user_id=${studentId}`;
+          if(makeup)throw new Error('RETAKE_DENIED');
+          attemptNo=prior.attempt_no+1;
+          attempt=undefined;
+        }
+      }
+      if(!attempt){
+        const id=randomUUID();
+        const [{now:openedAt}]=await tx.$queryRaw<{now:Date}[]>`SELECT clock_timestamp() AS now`;
+        [attempt]=await tx.$queryRaw<Attempt[]>`INSERT INTO qa_assignment_attempts (id,assignment_id,user_id,started_at,deadline,attempt_no)
+          SELECT ${id},a.id,${studentId},${openedAt},LEAST(COALESCE(m.closes_at,a.closes_at),${openedAt}::timestamptz+a.duration_minutes * interval '1 minute'),${attemptNo}
+          FROM qa_assignments a LEFT JOIN qa_makeup_grants m ON m.assignment_id=a.id AND m.user_id=${studentId}
+          WHERE a.id=${assignmentId} AND ${openedAt}::timestamptz>=COALESCE(m.opens_at,a.opens_at) AND ${openedAt}::timestamptz<COALESCE(m.closes_at,a.closes_at)
+          RETURNING *`;
+      }
       if(!attempt)throw new Error('ASSIGNMENT_CLOSED');
       const [{now}]=await tx.$queryRaw<{now:Date}[]>`SELECT clock_timestamp() AS now`;
       const [extension]=await tx.$queryRaw<{deadline:Date}[]>`SELECT deadline FROM qa_attempt_extensions WHERE attempt_id=${attempt.id}`;
       const deadline=extension?.deadline??attempt.deadline;
       if(!attempt.submitted_at&&now>deadline)throw new Error('ASSIGNMENT_EXPIRED');
       const questions=attempt.submitted_at?[]:assignment.questions.map(q=>studentQuestion(q));
-      return {id:attempt.id,actorId:studentId,assignmentId:assignment.id,deadline,serverNow:now.getTime(),version:assignment.version,submitted:!!attempt.submitted_at,questions};
+      return {id:attempt.id,actorId:studentId,assignmentId:assignment.id,deadline,serverNow:now.getTime(),version:assignment.version,submitted:!!attempt.submitted_at,questions,...retakeFrom?{retakeFrom}:{}};
     });
   }
   async submit(studentId:string,attemptId:string,answers:Record<number,StudentAnswerValue>){

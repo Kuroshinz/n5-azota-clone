@@ -1,4 +1,5 @@
 import {CLASSROOM_MAX_ANSWERS,classroomAnswerTooLong} from '../../../../../qa/classroom/answerLimits';
+import {validAttemptLimit} from '../../../../../qa/classroom/attemptPolicy';
 import {validAssignmentRevision} from '../../../../../qa/classroom/assignmentIntent';
 import { NextRequest,NextResponse } from 'next/server';
 import { getAuthUser } from '@/server/authService';
@@ -58,6 +59,9 @@ const failure=(error:unknown)=>{
     ATTEMPT_ALREADY_SUBMITTED:[409,'Bài đã nộp không thể gia hạn hoặc thu hồi.'],
     EXTENSION_WINDOW_CLOSED:[409,'Đã quá 7 ngày kể từ hạn giao đề.'],
     INVALID_EXTENSION:[400,'Thời gian gia hạn phải từ 5 đến 120 phút.'],
+    ATTEMPT_LIMIT_REACHED:[409,'Bạn đã dùng hết số lượt làm bài.'],
+    RETAKE_DENIED:[409,'Chỉ làm lại sau khi đã nộp lượt trước và còn thời gian giao đề.'],
+    RETAKE_STALE:[409,'Đã có lượt mới hơn. Hãy làm mới danh sách.'],
     ASSIGNMENT_EXPIRED:[409,'Lượt thi đã hết hạn. Bản nháp chưa bị xóa.'],
   };
   const message=known[code];return message?reply({success:false,code,error:message[1]},message[0]):reply({success:false,error:'Chưa thể xác nhận thao tác trên cơ sở dữ liệu QA.'},503);
@@ -112,15 +116,16 @@ export async function POST(req:NextRequest){
         if(!id(body.classId)||!id(body.examId)||typeof body.opensAt!=='string'||typeof body.closesAt!=='string'||
           !body.opensAt||!body.closesAt||examScheduleError({startTime:body.opensAt,endTime:body.closesAt})||
           (body.requestId!==undefined&&!joinCode(body.requestId))||
+          (body.attemptLimit!==undefined&&!validAttemptLimit(body.attemptLimit))||
           (body.recoverOnly!==undefined&&(body.recoverOnly!==true||!joinCode(body.requestId)))||
           ((body.sourceRevision!==undefined||body.rosterRevision!==undefined)&&(!validAssignmentRevision(body.sourceRevision)||!validAssignmentRevision(body.rosterRevision))))
           return reply({success:false,code:'INVALID_ASSIGNMENT_REQUEST',error:'Thông tin giao đề không hợp lệ.'},400);
         const opens=new Date(body.opensAt),closes=new Date(body.closesAt);
         const assignmentId=await service.assign(actorId,body.classId,body.examId,opens,closes,body.requestId,
-          body.sourceRevision===undefined?undefined:{sourceRevision:body.sourceRevision,rosterRevision:body.rosterRevision},body.recoverOnly===true);
+          body.sourceRevision===undefined?undefined:{sourceRevision:body.sourceRevision,rosterRevision:body.rosterRevision},body.recoverOnly===true,body.attemptLimit);
         // The service has committed a new row or confirmed the exact stored
         // owner, class, source and schedule of the prior idempotent request.
-        return reply({success:true,id:assignmentId,...body.requestId===undefined?{}:{receipt:{actorId,requestId:body.requestId.toLowerCase(),classId:body.classId,examId:body.examId,opensAt:opens.toISOString(),closesAt:closes.toISOString()}}});
+        return reply({success:true,id:assignmentId,...body.requestId===undefined?{}:{receipt:{actorId,requestId:body.requestId.toLowerCase(),classId:body.classId,examId:body.examId,opensAt:opens.toISOString(),closesAt:closes.toISOString(),...body.attemptLimit!==undefined?{attemptLimit:body.attemptLimit}:{}}}});
       }
       case 'cancel_assignment':
         if(!id(body.assignmentId))return bad();
@@ -140,9 +145,13 @@ export async function POST(req:NextRequest){
       case 'gradebook':
         if(!id(body.assignmentId))return bad();
         return reply({success:true,actorId,assignmentId:body.assignmentId,rows:await service.gradebook(actorId,body.assignmentId)});
+      case 'history':{
+        if(!id(body.assignmentId)||!id(body.studentId)||(body.before!==undefined&&(!Number.isInteger(body.before)||body.before<1||body.before>2147483647)))return bad();
+        return reply({success:true,actorId,assignmentId:body.assignmentId,studentId:body.studentId,...await service.history(actorId,body.assignmentId,body.studentId,body.before)});
+      }
       case 'start':
-        if(!id(body.assignmentId))return bad();
-        return reply({success:true,attempt:await service.start(actorId,body.assignmentId)});
+        if(!id(body.assignmentId)||(body.retakeFrom!==undefined&&!joinCode(body.retakeFrom)))return bad();
+        return reply({success:true,attempt:await service.start(actorId,body.assignmentId,body.retakeFrom)});
       case 'submit':
         if(!id(body.attemptId)||!answerSet(body.answers))return bad();
         const {alreadySubmitted,receipt,...result}=await service.submit(actorId,body.attemptId,body.answers);

@@ -1,5 +1,6 @@
+import {validAttemptLimit,attemptLimitOrDefault,type AttemptLimit} from './attemptPolicy';
 import {examScheduleError} from '../../src/utils/examSettings';
-export type AssignmentIntent={actorId:string;requestId:string;classId:string;examId:string;opensAt:string;closesAt:string;sourceRevision?:string;rosterRevision?:string};
+export type AssignmentIntent={actorId:string;requestId:string;classId:string;examId:string;opensAt:string;closesAt:string;sourceRevision?:string;rosterRevision?:string;attemptLimit?:AttemptLimit};
 export const validAssignmentRevision=(value:unknown):value is string=>typeof value==='string'&&/^[a-f0-9]{64}$/.test(value);
 export const assignmentIntentKey=(actorId:string)=>'zenox:qa-assignment-intent:1:'+actorId;
 export function readAssignmentIntent(raw:string,actorId:string):AssignmentIntent|null {
@@ -9,8 +10,9 @@ export function readAssignmentIntent(raw:string,actorId:string):AssignmentIntent
       typeof value.classId!=='string'||!value.classId||value.classId.length>128||typeof value.examId!=='string'||!value.examId||value.examId.length>128||
       typeof value.opensAt!=='string'||!value.opensAt||typeof value.closesAt!=='string'||!value.closesAt||
       examScheduleError({startTime:value.opensAt,endTime:value.closesAt})||
+      (value.attemptLimit!==undefined&&!validAttemptLimit(value.attemptLimit))||
       ((value.sourceRevision!==undefined||value.rosterRevision!==undefined)&&(!validAssignmentRevision(value.sourceRevision)||!validAssignmentRevision(value.rosterRevision))))return null;
-    return {actorId,requestId:value.requestId,classId:value.classId,examId:value.examId,opensAt:value.opensAt,closesAt:value.closesAt,...value.sourceRevision!==undefined?{sourceRevision:value.sourceRevision,rosterRevision:value.rosterRevision}:{}};
+    return {actorId,requestId:value.requestId,classId:value.classId,examId:value.examId,opensAt:value.opensAt,closesAt:value.closesAt,...value.sourceRevision!==undefined?{sourceRevision:value.sourceRevision,rosterRevision:value.rosterRevision}:{},...value.attemptLimit!==undefined?{attemptLimit:value.attemptLimit}:{}};
   }catch{return null;}
 }
 // These are explicit refusals before insertion, not ambiguous network/DB failure.
@@ -27,6 +29,8 @@ export async function matchesAssignmentReceipt(value:unknown,expected:Assignment
   const reply=value as Record<string,unknown>;
   if(reply.success!==true||typeof reply.id!=='string'||!reply.receipt||typeof reply.receipt!=='object'||Array.isArray(reply.receipt))return false;
   const receipt=reply.receipt as Record<string,unknown>;
+  if(receipt.attemptLimit!==undefined&&!validAttemptLimit(receipt.attemptLimit))return false;
+  if(attemptLimitOrDefault(receipt.attemptLimit)!==attemptLimitOrDefault(expected.attemptLimit))return false;
   if(receipt.actorId!==expected.actorId||receipt.requestId!==expected.requestId.toLowerCase()||receipt.classId!==expected.classId||receipt.examId!==expected.examId||
     typeof receipt.opensAt!=='string'||typeof receipt.closesAt!=='string'||Date.parse(receipt.opensAt)!==Date.parse(expected.opensAt)||Date.parse(receipt.closesAt)!==Date.parse(expected.closesAt))return false;
   const bytes=new TextEncoder().encode(JSON.stringify(['qa-assignment-v1',expected.actorId,expected.requestId.toLowerCase()]));

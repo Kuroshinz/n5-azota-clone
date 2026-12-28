@@ -55,6 +55,7 @@ CREATE TABLE qa_assignments (
   result_policy text NOT NULL CHECK (result_policy IN ('hidden','score_only','score_and_answers')),
   version text NOT NULL CHECK (version ~ '^[a-f0-9]{64}$'),
   duration_minutes integer NOT NULL CHECK (duration_minutes BETWEEN 1 AND 300),
+  attempt_limit integer DEFAULT 1 CHECK (attempt_limit IS NULL OR attempt_limit BETWEEN 1 AND 100),
   opens_at timestamptz NOT NULL,
   closes_at timestamptz NOT NULL CHECK (closes_at > opens_at)
 );
@@ -94,7 +95,8 @@ CREATE TABLE qa_assignment_attempts (
   answers jsonb,
   score double precision,
   total_score double precision,
-  UNIQUE (assignment_id,user_id),
+  attempt_no integer NOT NULL DEFAULT 1 CHECK (attempt_no>=1),
+  UNIQUE (assignment_id,user_id,attempt_no),
   FOREIGN KEY (assignment_id,user_id) REFERENCES qa_assignment_roster(assignment_id,user_id) ON DELETE RESTRICT,
   CHECK ((submitted_at IS NULL AND answers IS NULL AND score IS NULL AND total_score IS NULL) OR
          (submitted_at IS NOT NULL AND answers IS NOT NULL AND score IS NOT NULL AND total_score IS NOT NULL)),
@@ -168,7 +170,7 @@ BEGIN
   IF TG_OP='DELETE' THEN RAISE EXCEPTION 'Assignment attempt cannot be deleted'; END IF;
   IF OLD.submitted_at IS NOT NULL OR NEW.submitted_at IS NULL OR
     NEW.id IS DISTINCT FROM OLD.id OR NEW.assignment_id IS DISTINCT FROM OLD.assignment_id OR
-    NEW.user_id IS DISTINCT FROM OLD.user_id OR NEW.started_at IS DISTINCT FROM OLD.started_at OR
+    NEW.user_id IS DISTINCT FROM OLD.user_id OR NEW.attempt_no IS DISTINCT FROM OLD.attempt_no OR NEW.started_at IS DISTINCT FROM OLD.started_at OR
     NEW.deadline IS DISTINCT FROM OLD.deadline THEN
     RAISE EXCEPTION 'Attempt identity, original timing and submitted grade are immutable';
   END IF;

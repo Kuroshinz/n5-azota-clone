@@ -22,14 +22,16 @@ import type { Question as ReviewQuestion, StudentAnswerValue } from '@/types/exa
 type ClassRow={id:string;name:string;join_code:string|null;rosterRevision:string};
 type Member={class_id:string;user_id:string;full_name:string;phone:string;approval_id:string|null};
 type ExamRow={id:string;title:string;editRevision:string|null};
-type Assignment={id:string;class_id:string;class_name:string;title:string;version?:string;opens_at:string;closes_at:string;duration_minutes:number;cancelled_at:string|null;status?:'submitted'|'cancelled'|'expired'|'in_progress'|'not_open'|'closed'|'available'|'revoked';revoked_at?:string|null;revoked_count?:number;attempt_deadline?:string|null;extended_minutes?:number|null;makeup_closes_at?:string|null;attempt_id?:string|null;submitted_at?:string|null;score?:number|null;total_score?:number|null;assigned_count?:number;submitted_count?:number;can_review?:boolean};
+type Assignment={id:string;class_id:string;class_name:string;title:string;version?:string;opens_at:string;closes_at:string;duration_minutes:number;attempt_limit?:number|null;attempt_no?:number|null;can_retake?:boolean;cancelled_at:string|null;status?:'submitted'|'cancelled'|'expired'|'in_progress'|'not_open'|'closed'|'available'|'revoked';revoked_at?:string|null;revoked_count?:number;attempt_deadline?:string|null;extended_minutes?:number|null;makeup_closes_at?:string|null;attempt_id?:string|null;submitted_at?:string|null;score?:number|null;total_score?:number|null;assigned_count?:number;submitted_count?:number;can_review?:boolean};
 type JoinRequest={id:string;class_id:string;full_name:string;created_at:string};
 type MyRequest={id:string;class_name:string;status:'pending'|'approved'|'rejected'|'withdrawn';created_at:string;decided_at:string|null};
 type MyMembership={class_id:string;class_name:string;approval_id:string|null};
 type Workspace={serverNow:number;myMemberships:MyMembership[];joinRequests:JoinRequest[];myRequests:MyRequest[];actorId:string;classes:ClassRow[];members:Member[];exams:ExamRow[];owned:Assignment[];assigned:Assignment[]};
 type Question={id:number;type?:string;content:string;score:number;options:{key:string;content:string}[];subItems?:{key:'a'|'b'|'c'|'d';content:string}[]};
 type Attempt={id:string;deadline:string;serverNow:number;version:string;submitted:boolean;questions:Question[]};
-type GradeRow={status:GradeStatus;user_id:string;attempt_id:string|null;extended_minutes:number|null;can_extend:boolean;can_makeup:boolean;can_revoke:boolean;revoked_at:string|null;makeup_closes_at:string|null;full_name:string;started_at:string|null;deadline:string|null;submitted_at:string|null;score:number|null;total_score:number|null};
+type GradeRow={attempt_no?:number|null;status:GradeStatus;user_id:string;attempt_id:string|null;extended_minutes:number|null;can_extend:boolean;can_makeup:boolean;can_revoke:boolean;revoked_at:string|null;makeup_closes_at:string|null;full_name:string;started_at:string|null;deadline:string|null;submitted_at:string|null;score:number|null;total_score:number|null};
+type HistoryRow={id:string;attempt_no:number;started_at:string;submitted_at:string|null;score:number|null;total_score:number|null};
+type HistoryPage={actorId:string;assignmentId:string;studentId:string;rows:HistoryRow[];nextBefore:number|null};
 type Answers=Record<number,StudentAnswerValue>;
 type Review={assignmentId:string;title:string;version:string;questions:ReviewQuestion[];answers:Answers;score:number;totalScore:number;submittedAt:string};
 const field='w-full min-w-0 rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm';
@@ -43,6 +45,8 @@ export default function ClassroomWorkspace(){
   const [data,setData]=useState<Workspace|null>(null),[selected,setSelected]=useState('');
   const [studentClass,setStudentClass]=useState('');
   const [name,setName]=useState(''),[joinCode,setJoinCode]=useState(''),[examId,setExamId]=useState('');
+  const [limit,setLimit]=useState('1');
+  const [history,setHistory]=useState<HistoryPage|null>(null);
   const [opens,setOpens]=useState(''),[closes,setCloses]=useState('');
   const [classPending,setClassPending]=useState<ClassCreationIntent|null>(null),[classStorageBlocked,setClassStorageBlocked]=useState(false);
   const [assignPending,setAssignPending]=useState<AssignmentIntent|null>(null),[assignStorageBlocked,setAssignStorageBlocked]=useState(false);
@@ -79,7 +83,7 @@ export default function ClassroomWorkspace(){
     refreshGeneration.current++;
     refreshPending.current=false;setRefreshing(false);
     confirmedActor.current=null;
-    setData(null);setReview(null);setGradebook(null);setResult(null);setNotice('');
+    setData(null);setHistory(null);setReview(null);setGradebook(null);setResult(null);setNotice('');
   }
 
   async function refresh(){
@@ -96,7 +100,7 @@ export default function ClassroomWorkspace(){
       confirmedActor.current=body.actorId;
       setReview(last=>last&&last.actorId===body.actorId&&body.assigned.some((a:Assignment)=>a.id===last.paper.assignmentId&&a.version===last.paper.version&&a.can_review)?last:null);
       setGradebook(last=>sameActor&&body.owned.some((a:Assignment)=>a.id===last?.id)?last:null);
-      if(!sameActor)setResult(null);
+      if(!sameActor){setResult(null);setHistory(null);setLimit('1');}
       setDuplicateReceipt(last=>last?.actorId===body.actorId?last:null);
       try{
         const raw=sessionStorage.getItem(assignmentIntentKey(body.actorId));
@@ -189,7 +193,7 @@ export default function ClassroomWorkspace(){
         rejected?.(body);
         if(r.status===401||body.code==='ATTEMPT_IDENTITY_CHANGED'||body.code==='AUTH_SESSION_INVALID')invalidateWorkspace();
         else if(r.status===403&&'action' in payload){if(payload.action==='review')setReview(null);if(payload.action==='gradebook')setGradebook(null);}
-        if(['ASSIGNMENT_CANCELLED','ASSIGNMENT_EXPIRED','ASSIGNMENT_CLOSED','ASSIGNMENT_REVOKED','CLASS_JOIN_CODE_CHANGED','CLASS_MEMBERSHIP_CHANGED','ASSIGNMENT_SOURCE_CHANGED','ASSIGNMENT_ROSTER_CHANGED','ASSIGNMENT_CONFIRMATION_REQUIRED'].includes(body.code))await refresh().catch(()=>undefined);
+        if(['ASSIGNMENT_CANCELLED','ASSIGNMENT_EXPIRED','ASSIGNMENT_CLOSED','ASSIGNMENT_REVOKED','CLASS_JOIN_CODE_CHANGED','CLASS_MEMBERSHIP_CHANGED','ASSIGNMENT_SOURCE_CHANGED','ASSIGNMENT_ROSTER_CHANGED','ASSIGNMENT_CONFIRMATION_REQUIRED','RETAKE_STALE','ATTEMPT_LIMIT_REACHED','RETAKE_DENIED'].includes(body.code))await refresh().catch(()=>undefined);
         throw new Error(body.error||'Thao tác thất bại.');
       }
       if(confirmedActor.current!==actor)throw new Error('Phiên đăng nhập đã thay đổi; hãy tải lại để xác nhận thao tác.');
@@ -201,6 +205,7 @@ export default function ClassroomWorkspace(){
       // authoritative read. This never discards attempts, local drafts or receipts.
       if('action' in payload){
         if(payload.action==='review')setReview(null);
+        if(payload.action==='history')setHistory(null);
         if(payload.action==='gradebook'||isLifecycleAction(payload.action))setGradebook(null);
       }
       setError(e instanceof DOMException&&e.name==='TimeoutError'?('action' in payload&&isLifecycleAction(payload.action)?'Chưa xác nhận được thao tác. Hãy làm mới danh sách và mở lại sổ điểm trước khi thử lại.':'Chưa nhận được xác nhận từ máy chủ. Hãy giữ bản nháp và thử lại cùng yêu cầu.'):e instanceof Error?e.message:'Không kết nối được máy chủ.');
@@ -265,7 +270,7 @@ export default function ClassroomWorkspace(){
         if(!validAssignmentRevision(sourceRevision)||!validAssignmentRevision(rosterRevision)){
           setError('Chưa xác nhận được phiên bản đề và danh sách lớp. Hãy tải lại và kiểm tra trước khi giao.');return;
         }
-        const fresh={actorId,requestId:crypto.randomUUID(),classId:selected,examId,sourceRevision,rosterRevision,opensAt:fromLocalDateTime(opens),closesAt:fromLocalDateTime(closes)};
+        const fresh={actorId,requestId:crypto.randomUUID(),classId:selected,examId,sourceRevision,rosterRevision,attemptLimit:limit==='unlimited'?null:Number(limit),opensAt:fromLocalDateTime(opens),closesAt:fromLocalDateTime(closes)};
         raw=JSON.stringify(fresh);
         const parsed=readAssignmentIntent(raw,actorId);
         if(!parsed){setError('Kiểm tra đề, lớp và thời gian giao bài.');return;}
@@ -317,15 +322,15 @@ export default function ClassroomWorkspace(){
   function changedTrueFalse(qid:number,key:'a'|'b'|'c'|'d',value:boolean){
     changed(qid,mergeTrueFalseAnswer(latestAnswers.current[qid],key,value));
   }
-  function begin(assignmentId:string){
+  function begin(assignmentId:string,retakeFrom?:string){
     if(refreshPending.current||busyRef.current||!data)return;
     if(identityChanged){setError('Hãy dùng lại tài khoản của lượt thi cũ trước khi mở bài khác.');return;}
-    if(draft.current&&draft.current.assignmentId!==assignmentId&&!confirmLeaveDraft())return;
+    if(draft.current&&(draft.current.assignmentId!==assignmentId||retakeFrom)&&!confirmLeaveDraft())return;
     const selectedAssignment=data.assigned.find(a=>a.id===assignmentId);
     if(!selectedAssignment||!validAssignmentRevision(selectedAssignment.version)){setError('Chưa xác nhận được phiên bản bài giao. Hãy tải lại danh sách.');return;}
     if(draft.current?.assignmentId===assignmentId&&attempt?.version!==selectedAssignment.version){setError('Phiên bản bài giao không khớp với lượt đang làm. Bản nháp vẫn được giữ.');return;}
-    const expected={actorId:data.actorId,assignmentId,version:selectedAssignment.version,attemptId:selectedAssignment.attempt_id};
-    void action({action:'start',assignmentId},body=>{
+    const expected={actorId:data.actorId,assignmentId,version:selectedAssignment.version,attemptId:selectedAssignment.attempt_id,retakeFrom};
+    void action({action:'start',assignmentId,...retakeFrom?{retakeFrom}:{}},body=>{
       if(!matchesClassroomStart(body.attempt,expected))throw new Error('Mã xác nhận mở bài không khớp với bài giao. Bản nháp vẫn được giữ.');
       setReview(null);setResult(null);setDuplicateReceipt(null);
       const current:Attempt=body.attempt;serverClock.sync(current.serverNow);setAttempt(current);
@@ -375,6 +380,26 @@ export default function ClassroomWorkspace(){
         current.pending=false;setPendingSubmission(false);writeDraft(sheet,false);
       }
     });
+  }
+  function openHistory(assignmentId:string,studentId:string,before?:number){
+    if(!data)return;
+    const actorId=data.actorId;
+    void action({action:'history',assignmentId,studentId,...before===undefined?{}:{before}},body=>{
+      if(body.actorId!==actorId||body.assignmentId!==assignmentId||body.studentId!==studentId||!Array.isArray(body.rows)||body.rows.length>20||
+        !body.rows.every((r:HistoryRow)=>r&&typeof r.id==='string'&&Number.isInteger(r.attempt_no)&&r.attempt_no>=1&&typeof r.started_at==='string'&&
+          (r.submitted_at===null||typeof r.submitted_at==='string')&&((r.score===null&&r.total_score===null)||(Number.isFinite(r.score)&&Number.isFinite(r.total_score))))||
+        !(body.nextBefore===null||Number.isInteger(body.nextBefore)&&body.nextBefore>=1))throw new Error('Lịch sử nhận được không khớp.');
+      setHistory({actorId,assignmentId,studentId,rows:body.rows,nextBefore:body.nextBefore});
+    });
+  }
+  function renderHistory(assignmentId:string,studentId:string){
+    if(!data||!history||history.actorId!==data.actorId||history.assignmentId!==assignmentId||history.studentId!==studentId)return null;
+    return <div className="rounded-lg border p-2 space-y-2">
+      <div className="flex justify-between"><h4 className="font-semibold">Lịch sử lượt làm</h4><button type="button" className="underline" onClick={()=>setHistory(null)}>Đóng lịch sử</button></div>
+      {!history.rows.length&&<p>Chưa có lượt làm.</p>}
+      <ul className="divide-y text-sm">{history.rows.map(row=><li key={row.id} className="py-2"><span className="font-semibold">Lượt {row.attempt_no}</span> · {display(row.started_at)} · {row.submitted_at?(row.score===null?'Đã nộp (điểm ẩn)':row.score+'/'+row.total_score+' điểm'):'Chưa nộp'}</li>)}</ul>
+      <div className="flex gap-2"><button type="button" disabled={busy} className="rounded border px-2 py-1" onClick={()=>openHistory(assignmentId,studentId)}>Mới nhất</button>{history.nextBefore!==null&&<button type="button" disabled={busy} className="rounded border px-2 py-1" onClick={()=>openHistory(assignmentId,studentId,history.nextBefore!)}>Các lượt trước</button>}</div>
+    </div>;
   }
   function exportDraft(attemptId:string,version:string,savedAnswers:Answers){
     if(refreshPending.current||!data||confirmedActor.current!==data.actorId)return;
@@ -528,7 +553,7 @@ export default function ClassroomWorkspace(){
               <button type="button" className="text-sm font-semibold text-indigo-700 underline" onClick={()=>jump('classroom-own')}>Đổi lớp / quản lý thành viên</button>
             </div>
             <dl className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-              {[[dashboard.members,'Thành viên'],[dashboard.pending,'Chờ duyệt'],[dashboard.assignments,'Đề đã giao'],[dashboard.submissions,'Lượt đã nộp']].map(([value,label])=><div key={label} className="bg-white rounded-lg border p-3"><dt className="text-xs text-slate-600">{label}</dt><dd className="text-xl font-bold tabular-nums">{value}</dd></div>)}
+              {[[dashboard.members,'Thành viên'],[dashboard.pending,'Chờ duyệt'],[dashboard.assignments,'Đề đã giao'],[dashboard.submissions,'Bài đã nộp']].map(([value,label])=><div key={label} className="bg-white rounded-lg border p-3"><dt className="text-xs text-slate-600">{label}</dt><dd className="text-xl font-bold tabular-nums">{value}</dd></div>)}
             </dl>
           </div>}
         </section>
@@ -540,6 +565,7 @@ export default function ClassroomWorkspace(){
             {studentAssignments.map(a=><article className="min-w-0 rounded-xl border p-3 space-y-2" key={a.id}>
               <h3 className="font-semibold break-words">{a.title}</h3><p className="text-sm break-words">{a.class_name}</p>
               <p className="text-xs text-slate-600">Mở: {display(a.opens_at)} · Hạn: {display(a.closes_at)} · {a.duration_minutes} phút</p>
+              <p className="text-xs text-slate-600">Lượt làm: {a.attempt_no??0}/{a.attempt_limit===null?'Không giới hạn':a.attempt_limit??1}</p>
               {a.cancelled_at&&<p className="text-sm font-semibold text-rose-700">Bài giao đã hủy</p>}
               {a.revoked_at&&<p className="text-sm font-semibold text-rose-700">Đã thu hồi bài giao của bạn</p>}
               {a.status==='not_open'&&<p className="text-sm font-semibold text-slate-600">Chưa đến giờ mở bài</p>}
@@ -550,11 +576,14 @@ export default function ClassroomWorkspace(){
               {a.status==='in_progress'&&a.attempt_deadline&&<p className="text-xs text-indigo-700">Hạn lượt đang làm: {display(a.attempt_deadline)}</p>}
               {a.submitted_at?<div className="space-y-2"><p className="text-sm text-emerald-700 font-semibold">{a.score===null?'Đã nộp. Điểm chưa được công bố.':'Đã nộp: '+a.score+'/'+a.total_score+' điểm'}</p>
                 {a.attempt_id&&hasSaved(a.attempt_id)&&<button disabled={busy} className="rounded-lg border px-3 py-2 text-sm" onClick={()=>downloadSaved(a.attempt_id!)}>Tải bản nháp còn lại của bài đã nộp</button>}
+                {a.can_retake&&a.attempt_id&&<button disabled={busy||identityChanged} className={button} onClick={()=>begin(a.id,a.attempt_id!)}>Làm lại bài giao</button>}
                 {a.can_review&&<button disabled={busy} className="rounded-lg border px-3 py-2 text-sm font-semibold" onClick={()=>openReview(a)}>Xem đáp án bài giao</button>}</div>:
                <div className="flex flex-wrap gap-2">
                  <button disabled={busy||identityChanged||!['available','in_progress'].includes(a.status||'')} className={button} onClick={()=>begin(a.id)}>{a.attempt_id?'Tiếp tục làm bài':'Bắt đầu bài giao'}</button>
                  {a.attempt_id&&<button disabled={busy} className="rounded-xl border px-3 py-2 text-sm" onClick={()=>downloadSaved(a.attempt_id!)}>Tải bản nháp đã lưu</button>}
                </div>}
+              {a.attempt_id&&<button type="button" disabled={busy} className="rounded-lg border px-3 py-2 text-sm" onClick={()=>openHistory(a.id,data.actorId)}>Xem lịch sử lượt làm</button>}
+              {renderHistory(a.id,data.actorId)}
             </article>)}
           </div>
         </section>
@@ -630,11 +659,12 @@ export default function ClassroomWorkspace(){
               <label className="min-w-0 text-sm font-semibold">Mở bài (giờ địa phương)<input type="datetime-local" aria-label="Mở bài" disabled={busy||!!assignPending||assignStorageBlocked} className={field} value={opens} onChange={e=>setOpens(e.target.value)} required/></label>
               <label className="min-w-0 text-sm font-semibold">Hạn nộp (giờ địa phương)<input type="datetime-local" aria-label="Hạn nộp" disabled={busy||!!assignPending||assignStorageBlocked} className={field} value={closes} onChange={e=>setCloses(e.target.value)} required/></label>
             </div>
+            <label className="block text-sm font-semibold">Số lượt làm cho mỗi học sinh<select aria-label="Số lượt làm" className={field} value={limit} disabled={busy||!!assignPending||assignStorageBlocked} onChange={e=>setLimit(e.target.value)}>{[1,2,3,5,10,20,50,100].map(n=><option key={n} value={String(n)}>{n} lượt</option>)}<option value="unlimited">Không giới hạn</option></select></label>
             <button disabled={busy||!examId||!validAssignmentRevision(data.exams.find(e=>e.id===examId)?.editRevision)||!!assignPending||assignStorageBlocked} className={button}>Giao đề</button>
           </form>
           <h3 className="font-bold text-base pt-2">Kho đề chung</h3>
           {dashboard.assignments===0&&<p className="text-sm text-slate-500">Lớp này chưa có đề được giao.</p>}
-          <ul className="divide-y text-sm">{classroomAssignments(selected,data.owned).map(a=><li key={a.id} className="py-3"><p className="font-bold break-words">{a.title}</p><p className="text-slate-600">{a.submitted_count}/{a.assigned_count} đã nộp{Boolean(a.revoked_count)&&' · '+a.revoked_count+' đã thu hồi'} · Hạn {display(a.closes_at)}</p>
+          <ul className="divide-y text-sm">{classroomAssignments(selected,data.owned).map(a=><li key={a.id} className="py-3"><p className="font-bold break-words">{a.title}</p><p className="text-slate-600">{a.submitted_count}/{a.assigned_count} đã nộp{Boolean(a.revoked_count)&&' · '+a.revoked_count+' đã thu hồi'} · Hạn {display(a.closes_at)} · {a.attempt_limit===null?'Không giới hạn lượt':(a.attempt_limit??1)+' lượt/người'}</p>
             {a.cancelled_at&&<p className="text-rose-700 font-semibold">Đã hủy · {display(a.cancelled_at)}</p>}
             <div className="flex flex-wrap gap-2 mt-2">
               <button disabled={busy} className="rounded-lg border px-3 py-2" onClick={()=>openGradebook(a)}>Xem sổ điểm</button>
@@ -649,7 +679,9 @@ export default function ClassroomWorkspace(){
               {gradebook.rows.some(row=>row.can_makeup)&&!a.cancelled_at&&<label className="block text-sm">Thời lượng cửa sổ làm bù<select className={field} aria-label="Số phút mở làm bù" value={makeupMinutes} onChange={e=>setMakeupMinutes(Number(e.target.value))}>{[5,10,15,30,60,120].map(m=><option key={m} value={m}>{m} phút</option>)}</select></label>}
               <ul className="divide-y">{gradebook.rows.map(row=><li className="py-2 space-y-1" key={row.user_id}>
                 <div className="flex flex-wrap justify-between gap-2"><span className="break-words min-w-0">{row.full_name}</span><span>{row.submitted_at?row.score+'/'+row.total_score+' điểm':gradeStatusLabel[row.status]||'Chưa xác định'}</span></div>
-                {row.revoked_at&&<p className="text-xs text-rose-700">Thu hồi lúc {display(row.revoked_at)}</p>}
+                {row.attempt_id&&<button type="button" disabled={busy} className="rounded-lg border px-3 py-2" onClick={()=>openHistory(a.id,row.user_id)}>Lịch sử {row.attempt_no??1} lượt</button>}
+                 {renderHistory(a.id,row.user_id)}
+                 {row.revoked_at&&<p className="text-xs text-rose-700">Thu hồi lúc {display(row.revoked_at)}</p>}
                 {row.can_revoke&&!a.cancelled_at&&<button disabled={busy} className="rounded-lg border px-3 py-2 font-semibold text-rose-700" onClick={()=>{
                   if(window.confirm('Thu hồi riêng bài giao của '+row.full_name+'? Không thể bắt đầu hoặc nộp lượt chưa hoàn thành. Bản nháp và các bài đã nộp khác vẫn được giữ. Không thể hoàn tác.'))
                     void action({action:'revoke_student',assignmentId:a.id,studentId:row.user_id},async()=>{
