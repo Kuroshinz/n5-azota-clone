@@ -2,7 +2,7 @@ import { beforeEach,describe,expect,it,vi } from 'vitest';
 import { NextRequest } from 'next/server';
 import {rememberCredential} from '@/server/sessionAuthority';
 const db=vi.hoisted(()=>({findMany:vi.fn(),findUnique:vi.fn(),updateMany:vi.fn()}));
-const transaction=vi.hoisted(()=>({run:vi.fn(),lock:vi.fn()}));
+const transaction=vi.hoisted(()=>({run:vi.fn(),lock:vi.fn(),classroomRole:vi.fn()}));
 vi.mock('@/server/prisma',()=>({isDatabaseConfigured:true,prisma:{exam:db,$transaction:transaction.run,$queryRaw:transaction.lock}}));
 let actor:{userId:string;role:string;fullName:string}|null={userId:'teacher',role:'USER',fullName:'QA'};
 vi.mock('@/server/authService',()=>({getAuthUser:async()=>actor&&rememberCredential(actor,'old-fake'),isAdminOrOwner:(u:any)=>u?.role==='ADMIN'}));
@@ -12,7 +12,7 @@ import { GET as list } from '@/app/api/exams/route';
 import { GET as detail } from '@/app/api/exams/[id]/route';
 const req=(suffix:string)=>new NextRequest('http://localhost'+suffix);
 const paper={id:'paper',title:'QA',authorId:'teacher',durationMinutes:20,totalQuestions:1,questionsJson:'[]',settingsJson:'{}',isPublic:true,createdAt:new Date(),author:null,_count:{submissions:2}};
-beforeEach(()=>{vi.resetAllMocks();actor={userId:'teacher',role:'USER',fullName:'QA'};transaction.run.mockImplementation(fn=>fn({exam:db,$queryRaw:transaction.lock}));transaction.lock.mockImplementation(()=>[{id:actor?.userId,role:actor?.role,phone:'QA',passwordHash:'old-fake'}]);db.findMany.mockResolvedValue([paper]);db.findUnique.mockResolvedValue(paper);});
+beforeEach(()=>{vi.resetAllMocks();actor={userId:'teacher',role:'USER',fullName:'QA'};transaction.classroomRole.mockResolvedValue([{role:'teacher'}]);transaction.run.mockImplementation(fn=>fn({exam:db,$queryRaw:(...args:any[])=>Array.isArray(args[0])&&args[0].join('').includes('zenox_classroom_profiles')?transaction.classroomRole(...args):transaction.lock(...args)}));transaction.lock.mockImplementation(()=>[{id:actor?.userId,role:actor?.role,phone:'QA',passwordHash:'old-fake'}]);db.findMany.mockResolvedValue([paper]);db.findUnique.mockResolvedValue(paper);});
 describe('Verified exam reads',()=>{
  it('refuses credential changes before reading a private paper or list',async()=>{
    transaction.lock.mockResolvedValue([{id:'teacher',role:'USER',phone:'QA',passwordHash:'new-fake'}]);
@@ -80,6 +80,14 @@ describe('Verified exam reads',()=>{
    for(const response of [await list(req('/api/exams')),await list(req('/api/exams?public=true')),await detail(req('/api/exams/paper'),{params:{id:'paper'}})]){
      expect(response.status).toBe(503);expect(response.headers.get('cache-control')).toContain('no-store');
      expect(JSON.stringify(await response.json())).not.toContain('private DB detail');
+   }
+ });
+ it('does not return author-only data to a student or an unselected account',async()=>{
+   for(const role of ['student',null]){
+     transaction.classroomRole.mockResolvedValue(role?[{role}]:[]);
+     expect((await (await list(req('/api/exams'))).json()).exams).toEqual([]);
+     db.findUnique.mockResolvedValue({...paper,isPublic:false});
+     expect((await detail(req('/api/exams/paper'),{params:{id:'paper'}})).status).toBe(403);
    }
  });
  it('distinguishes valid empty list or confirmed miss from corrupt exam content',async()=>{
