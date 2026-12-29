@@ -15,6 +15,13 @@ describe('PDF extraction boundaries',()=>{
     expect(mocks.getText.mock.calls.map(c=>c[0].partial)).toEqual([[1],[2,3,4,5,6,7,8,9],[10]]);
     expect(mocks.destroy).toHaveBeenCalledTimes(1);
   });
+  it('reports textless pages without inventing questions or rejecting readable pages',async()=>{
+    mocks.getText.mockResolvedValueOnce({total:2,pages:[{num:1,text:'Câu 1: QA\n*A. Yes\nB. No'}],text:'Câu 1: QA\n*A. Yes\nB. No'});
+    mocks.getText.mockResolvedValueOnce({total:2,pages:[{num:2,text:' '}],text:' '});
+    const result=await extractTextFromPdf(new Uint8Array([1]));
+    expect(result.emptyPageNumbers).toEqual([2]);
+    expect(result.questionCount).toBe(1);
+  });
   it('rejects excessive pages after first page, without reading remainder',async()=>{
     mocks.getText.mockResolvedValue({total:MAX_PDF_PAGES+1,pages:[{num:1}],text:'QA'});
     await expect(extractTextFromPdf(new Uint8Array([1]))).rejects.toMatchObject({status:413});

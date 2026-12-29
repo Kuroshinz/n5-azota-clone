@@ -65,10 +65,10 @@ export async function extractTextFromPdf(
       const result = await parser.getText({partial});
       signal?.throwIfAborted();
       if (result.total !== pageCount || result.pages.length !== partial.length) throw new DocumentBoundaryError(422, 'Không thể đọc đầy đủ các trang PDF.');
-      emptyPageNumbers.push(...result.pages.filter(page => typeof page.text === 'string' && !page.text.trim()).map(page => page.num));
       const chunk = result.text || '';
-      chars += chunk.length;
+      chars += chunk.length + 2;
       checkDocumentText(chars);
+      emptyPageNumbers.push(...result.pages.filter(page => page && typeof page.text === 'string' && !page.text.trim()).map(page => page.num));
       chunks.push(chunk);
     }
 

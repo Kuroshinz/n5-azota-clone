@@ -283,7 +283,8 @@ function normalizeMathText(rawText: string): string {
 
   // Reconnect fragmented organic and carbohydrate molecules split across spaces
   // e.g. "C6 H12 O6" -> "C6H12O6", "CH3 COOH" -> "CH3COOH", "Ca (OH) 2" -> "Ca(OH)2"
-  text = text.replace(/\b(C\d*)\s+(H\d*)\s+(O\d*)\b/g, '$1$2$3');
+  text = text.replace(/\b(C[0-9₀-₉]+)[ \t]+(H[0-9₀-₉]+)[ \t]+(O[0-9₀-₉]+)(?![\p{L}\d₀-₉])/gu,
+    (_match,c,h,o) => (c+h+o).replace(/[₀-₉]/g,d => UNICODE_SUB_MAP[d]));
   text = text.replace(/\b(CH\d*)\s+(COOH)\b/g, '$1$2');
   text = text.replace(/\b([A-Z][a-z]?\d*)\s+\((OH)\)\s*(\d+)\b/g, '$1($2)$3');
 
