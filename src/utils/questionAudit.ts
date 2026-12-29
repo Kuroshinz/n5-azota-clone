@@ -42,6 +42,15 @@ export function auditQuestions(questions: Question[]) {
       });
       if (invalid) warnings[index].push(field.label + ': công thức chưa hợp lệ; đối chiếu tệp gốc.');
     }
+    const imageReference=/như hình|hình (?:bên|vẽ|sau|dưới|trên|minh họa)|(?:sơ đồ|đồ thị|biểu đồ) (?:bên|sau|dưới|trên)/i;
+    if ([stem,...items.map(item=>item.content)].some(value=>imageReference.test(value)) &&
+        ![stem,...items.map(item=>item.content)].some(value=>splitMarkdownImages(value).some(part=>part.kind==='image'))) {
+      warnings[index].push('Câu có tham chiếu hình/đồ thị nhưng chưa có ảnh trong nội dung. Đối chiếu tệp gốc.');
+    }
+    if (type==='short_answer' && /\bbao nhiêu\b/i.test(stem) &&
+        (q.acceptedAnswers??[]).some(answer=>/^[+-]?\d+(?:[.,]\d+)?[ \t]*[ijknxy]$/i.test(answer.trim()))) {
+      warnings[index].push('Đáp án có biến chưa xác định. Kiểm tra giá trị cần chấm, không tự thay bằng phần số.');
+    }
     const values = items.map(i => clean(i.content)).filter(Boolean);
     if (new Set(values).size !== values.length)
       warnings[index].push(type === 'true_false' ? 'Có ý đúng/sai trùng nội dung.' : 'Có phương án trùng nội dung.');

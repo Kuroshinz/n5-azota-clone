@@ -19,3 +19,11 @@ export function classroomDashboard(classId:string,data:{
   return {...selected,members:data.members.filter(m=>m.class_id===classId).length,pending:data.joinRequests.filter(r=>r.class_id===classId).length,
     assignments:assignments.length,submissions:assignments.reduce((sum,a)=>sum+(a.submitted_count??0),0)};
 }
+
+export type StudentAssignmentGroup='todo'|'upcoming'|'done'|'closed';
+export function studentAssignmentGroup(a:{status?:string;submitted_at?:string|null;can_retake?:boolean}):StudentAssignmentGroup{
+  if(a.submitted_at||a.status==='submitted')return 'done';
+  if(a.status==='not_open')return 'upcoming';
+  if(a.status==='available'||a.status==='in_progress'||(a.status==='expired'&&a.can_retake))return 'todo';
+  return 'closed';
+}

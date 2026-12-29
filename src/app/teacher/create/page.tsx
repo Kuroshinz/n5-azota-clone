@@ -95,6 +95,14 @@ export default function CreateExamPage() {
   useEffect(()=>{if(user)setDraftActor(current=>current??user.id);},[user?.id]);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
+  const [pdfRange,setPdfRange]=useState('');
+  const [referencePdf,setReferencePdf]=useState<{actorId:string;file:File}|null>(null);
+  const [referencePdfUrl,setReferencePdfUrl]=useState('');
+  useEffect(()=>{
+    if(!referencePdf||referencePdf.actorId!==user?.id){setReferencePdfUrl('');return;}
+    const url=URL.createObjectURL(referencePdf.file);setReferencePdfUrl(url);
+    return ()=>URL.revokeObjectURL(url);
+  },[referencePdf,user?.id]);
   const [inputMode, setInputMode] = useState<'upload' | 'text'>('upload');
   const [title, setTitle] = useState('');
   const [durationMinutes, setDurationMinutes] = useState(45);
@@ -150,6 +158,7 @@ export default function CreateExamPage() {
     pageCount?: number;
     detectedQuestions?: number;
     emptyPageNumbers?: number[];
+    selectedPages?: string;
   } | null>(null);
 
   const [publishedExam, setPublishedExam] = useState<Exam | null>(null);
@@ -250,6 +259,7 @@ export default function CreateExamPage() {
     }
     if(rawText.trim()&&!window.confirm('Đọc tệp mới để thay thế văn bản nguồn hiện tại? Nội dung cũ chỉ được thay sau khi đọc thành công. Các câu đã chỉnh sửa vẫn được giữ để đối chiếu.'))return;
 
+    const selectedPages=ext==='pdf'?pdfRange.trim():'';
     const operation=importSession.start();
     const progress=(message:string)=>{if(operation.isCurrent())setExtractProgressMessage(message);};
     setIsExtracting(true);
@@ -267,9 +277,9 @@ export default function CreateExamPage() {
           const buffer=await file.arrayBuffer();
           if(!operation.isCurrent())return;
           if(ext==='pdf'){
-            const {extractTextFromPdf}=await import('../../../parser/pdfExtractor');
+            const {extractTextFromPdf,parsePdfPageRange}=await import('../../../parser/pdfExtractor');
             if(!operation.isCurrent())return;
-            const result=await extractTextFromPdf(buffer,progress,operation.signal,false);
+            const result=await extractTextFromPdf(buffer,progress,operation.signal,false,parsePdfPageRange(selectedPages));
             if(!result.rawText?.trim())throw new Error('PDF không có lớp chữ. Hãy dùng bản Word hoặc PDF có thể chọn chữ.');
             local={text:result.rawText,info:{fileName:file.name,fileType:ext,fileSize:`${(file.size/(1024*1024)).toFixed(1)} MB`,pageCount:result.pageCount,detectedQuestions:result.questionCount,emptyPageNumbers:result.emptyPageNumbers}};
           }else{
@@ -289,7 +299,7 @@ export default function CreateExamPage() {
           progress('Đang kết nối máy chủ phân tích tài liệu...');
           const formData=new FormData();
           formData.append('file',file);
-          const res=await fetch('/api/parser/'+ext,{method:'POST',body:formData,signal:operation.signal,headers:{'x-zenox-expected-user':draftActor}});
+          const res=await fetch('/api/parser/'+ext+(selectedPages?'?pages='+encodeURIComponent(selectedPages):''),{method:'POST',body:formData,signal:operation.signal,headers:{'x-zenox-expected-user':draftActor}});
           if(!operation.isCurrent())return;
           if(!res.ok){
             if(res.status===401||res.status===409)throw new Error('Phiên đăng nhập đã thay đổi. Hãy đăng nhập lại đúng tài khoản; văn bản nguồn vẫn được giữ.');
@@ -319,8 +329,8 @@ export default function CreateExamPage() {
       const parsed=await parseQuestionsInBrowser(text,operation.signal);
       if(!operation.isCurrent())return;
       parsedSource.accept(text,parsed);
-      info={...info,detectedQuestions:parsed.length};
-      setRawText(text);setExtractedInfo(info);
+      info={...info,detectedQuestions:parsed.length,selectedPages:selectedPages||undefined};
+      setRawText(text);setExtractedInfo(info);setReferencePdf(ext==='pdf'?{actorId:draftActor,file}:null);
       setTitle(current=>current.trim()?current:file.name.replace(/\.[^/.]+$/,'').trim());
       setInputMode('text');
     }catch(error){
@@ -571,7 +581,7 @@ export default function CreateExamPage() {
         </div>
       </div>
 
-      <main className="mx-auto min-w-0 max-w-7xl px-3 sm:px-6 pt-4 sm:pt-6">
+      <main className="zx-create mx-auto min-w-0 max-w-7xl px-3 sm:px-6 pt-4 sm:pt-6">
         <div className="mb-4 flex flex-wrap gap-2 rounded-xl border border-slate-200 bg-white p-3 text-sm"><span className="font-bold text-slate-800">{questions.length} câu đã bóc tách</span><span className="text-slate-500">·</span><span>{questions.filter(q=>q.type==='multiple_choice').length} trắc nghiệm</span><span>{questions.filter(q=>q.type==='true_false').length} đúng/sai</span><span>{questions.filter(q=>q.type==='short_answer').length} trả lời ngắn</span></div>
         {publishError && (
           <p role="alert" className="mb-4 rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm text-rose-900">{publishError}</p>
@@ -661,10 +671,16 @@ export default function CreateExamPage() {
           </div>
         </div>
 
+        <nav aria-label="Quy trình tạo đề" className="zx-create-stages mb-4 grid grid-cols-3 gap-2">
+          <button type="button" onClick={()=>document.getElementById('zx-create-source')?.scrollIntoView({block:'start',behavior:'smooth'})} className="rounded-xl border bg-white p-3 text-left text-sm font-semibold"><span className="zx-stage-index">1</span> Nguồn đề</button>
+          <button type="button" onClick={()=>document.getElementById('zx-create-review')?.scrollIntoView({block:'start',behavior:'smooth'})} className="rounded-xl border bg-white p-3 text-left text-sm font-semibold"><span className="zx-stage-index">2</span> Rà soát <small className="block text-slate-500">{questions.length} câu</small></button>
+          <button type="button" onClick={()=>setIsSettingsModalOpen(true)} className="rounded-xl border bg-white p-3 text-left text-sm font-semibold"><span className="zx-stage-index">3</span> Cài đặt</button>
+        </nav>
+        {/^[ \t]*(?:PHẦN[ \t]+(?:IV|4|III|3)[ \t]*[.:–-]?[ \t]*)?TỰ LUẬN\b/im.test(rawText)&&<p role="alert" className="mb-4 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-800">Nguồn đề có phần tự luận. ZenoxExam hiện chưa chấm tự luận mở tự động. Hãy kiểm tra và bỏ các câu không thể biểu diễn bằng đáp án ngắn, hoặc tách riêng phần đó trước khi phát hành.</p>}
         {/* Two-Column Editor Layout */}
         <div className="grid grid-cols-1 items-start gap-6 xl:grid-cols-2">
           {/* Column 1: Source Input (PDF / Word / Text) */}
-          <div className="flex min-w-0 flex-col overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-sm lg:sticky lg:top-20">
+          <div id="zx-create-source" className="scroll-mt-20 flex min-w-0 flex-col overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-sm lg:sticky lg:top-20">
             {/* Tabs & Extraction Info */}
             <div className="flex flex-wrap items-center justify-between border-b border-gray-200 bg-slate-50/80 px-4 py-2.5 gap-2">
               <div className="flex flex-wrap items-center gap-2">
@@ -699,6 +715,7 @@ export default function CreateExamPage() {
                   PDF có {extractedInfo.emptyPageNumbers.length} trang không chứa văn bản: {extractedInfo.emptyPageNumbers.slice(0, 12).join(', ')}{extractedInfo.emptyPageNumbers.length > 12 ? '…' : ''}. Kiểm tra tệp gốc để tránh thiếu câu hoặc hình.
                 </p>
               )}
+              {referencePdfUrl&&referencePdf?.actorId===user?.id&&<a href={referencePdfUrl} target="_blank" rel="noopener noreferrer" className="rounded-lg border bg-white px-2.5 py-1.5 text-xs font-semibold text-indigo-700">Xem PDF gốc ↗</a>}
               {extractedInfo && (
                 <div className="flex flex-wrap items-center gap-2">
                   <span className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[10px] font-bold uppercase ${
@@ -718,6 +735,7 @@ export default function CreateExamPage() {
                       {extractedInfo.fileName}
                     </span>
                     {extractedInfo.pageCount && <span>({extractedInfo.pageCount} trang)</span>}
+                    {extractedInfo.selectedPages && <span>· Trang {extractedInfo.selectedPages}</span>}
                   </span>
                   <button
                     type="button"
@@ -743,6 +761,11 @@ export default function CreateExamPage() {
               }}
               className="hidden"
             />
+            {inputMode==='upload'&&<div className="border-b border-slate-200 px-4 py-3">
+              <label className="block text-xs font-semibold text-slate-700" htmlFor="zx-pdf-range">Trang PDF cần nhập (tùy chọn)</label>
+              <input id="zx-pdf-range" value={pdfRange} onChange={event=>setPdfRange(event.target.value)} disabled={isExtracting||isSaving} placeholder="Ví dụ: 1-4" maxLength={12} className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm"/>
+              <p className="mt-1 text-xs text-slate-500">Để trống để đọc toàn bộ. Với tuyển tập nhiều đề, nhập khoảng trang của một đề; Word và Markdown không dùng thiết lập này.</p>
+            </div>}
             {/* Input Body */}
             <div className="flex-1 p-4 flex flex-col">
               {inputMode === 'upload' ? (
@@ -918,7 +941,7 @@ export default function CreateExamPage() {
             </div>
           </div>
 
-          {sourceBusy?<section aria-label="Phân tích câu hỏi" className="min-w-0 rounded-2xl border border-slate-200 bg-white p-4">
+          <div id="zx-create-review" className="min-w-0 scroll-mt-20">{sourceBusy?<section aria-label="Phân tích câu hỏi" className="min-w-0 rounded-2xl border border-slate-200 bg-white p-4">
             {parsedSource.pending?<p role="status" className="text-sm text-indigo-800">Đang phân tích câu hỏi trong tiến trình riêng… Nội dung nguồn và các chỉnh sửa trước vẫn được giữ.</p>:
               <div role="alert" className="space-y-3 text-sm text-rose-800">
                 <p>{parsedSource.error} Nội dung nguồn và các chỉnh sửa trước vẫn được giữ.</p>
@@ -942,7 +965,7 @@ export default function CreateExamPage() {
               source: current?.source ?? rawText,
               history: recordQuestionEdit(current?.history ?? startQuestionHistory(parsedQuestions), updated),
             }))}
-          />}
+          />}</div>
         </div>
       </main>
 

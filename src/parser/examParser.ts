@@ -175,6 +175,9 @@ export function parseExamText(rawText: string, metadata?: Partial<Exam>): Exam {
 
   // Step 1: Normalize formulas and split inline options ("A. ... B. ... C. ... D. ...")
   const source = rawText.trim()
+    // A pasted Markdown code fence is presentation, not question text.
+    .replace(/^\x60{3}(?:markdown|md|text)?[ \t]*\r?\n/i, '')
+    .replace(/\r?\n[ \t]*\x60{3}[ \t]*(?:\[\s*cite\s*:\s*[\d,\s]+\])?[ \t]*$/i, '')
     // Normalize structural labels only; leave mathematical punctuation and answer text intact.
     .replace(/^[ \t]*(?:[-+]\s+)?(\*\*|__)(\*?[A-Da-d])[.):：．]\1[ \t]*/gm, '$2. ')
     .replace(/^[ \t]*(?:[-+]\s+)?(\*?[A-Da-d])[：．][ \t]*/gm, '$1. ')
@@ -183,7 +186,18 @@ export function parseExamText(rawText: string, metadata?: Partial<Exam>): Exam {
     .replace(/^(\*\*|__)((?:Câu|Bài|Question)\s*\d+\s*[.:]?|(?:Đáp án|Đáp số|Key|Hướng dẫn giải)[ \t]*[.:]?|BẢNG ĐÁP ÁN|BẢNG TRẢ LỜI|ANSWER KEY)\1(?=[ \t.:]|$)/gim, '$2')
     .replace(/^(\*\*|__)((?:Đáp án|Đáp số|Key)[ \t]*[:.][^\r\n]+)\1[ \t]*$/gim, '$2')
     .replace(/^[ \t]*[-+][ \t]+(?=\*?(?:[A-D]|[a-d])[.):][ \t])/gm, '');
-  let text = normalizeInlineChoiceLines(normalizeMathFormulas(source));
+  // Keep answer values in their original representation. Formatting an
+  // answer as TeX can otherwise change what the grading engine accepts.
+  const answerLines=/^[ \t]*(?:Đáp án|Đáp số|Chọn|Key|Kết quả|ĐA|Answer(?:[ \t]*key)?|Correct answer|Ans)[ \t.:]+[^\r\n]+/gim;
+  let formatted='', cursor=0;
+  for(const match of source.matchAll(answerLines)){
+    const index=match.index!;
+    formatted+=normalizeMathFormulas(source.slice(cursor,index));
+    formatted+=match[0].replace(/\[\s*cite\s*:\s*[\d,\s]+\]/gi,'').trimEnd();
+    cursor=index+match[0].length;
+  }
+  formatted+=normalizeMathFormulas(source.slice(cursor));
+  let text = normalizeInlineChoiceLines(formatted);
 
   // Step 2: Extract document title if not explicitly provided
   let detectedTitle = metadata?.title;
@@ -321,7 +335,7 @@ export function parseExamText(rawText: string, metadata?: Partial<Exam>): Exam {
     }
 
     // Step A: Check for Part II True/False sub-items BEFORE slicing out explanations!
-    const subItemRegex = /(?:^|\n|\t|(?<!\s)\s{2,})([a-d])[\s.:\)]+\s*/g;
+    const subItemRegex = /(?:^|\n|\t|(?<!\s)\s{2,})([a-d])(?:[ \t]*[.:)][ \t]*|[ \t]+)/g;
     const collectSubMatches = () => {
       const found: { index: number; length: number; key: 'a' | 'b' | 'c' | 'd' }[] = [];
       const re = new RegExp(subItemRegex.source, 'g');
@@ -430,7 +444,7 @@ export function parseExamText(rawText: string, metadata?: Partial<Exam>): Exam {
       }
 
       // Check for MC options A, B, C, D
-      const optionRegex = /(?:^|\n|(?<!\t)\t+|(?<=[^\n])(?<!\s)\s{2,})(\*?)([A-D])[\s.:)\-]+\s*/g;
+      const optionRegex = /(?:^|\n|(?<!\t)\t+|(?<=[^\n])(?<!\s)\s{2,})(\*?)([A-D])(?:[ \t]*[.:)][ \t]*|-[ \t]*|[ \t]+)/g;
       const optionMatches: { index: number; length: number; isAsterisk: boolean; key: OptionKey }[] = [];
       let optMatch: RegExpExecArray | null;
 
@@ -502,20 +516,15 @@ if (optionMatches.length > 0) {
           const cleanAns = rawAnswerLine.trim();
           acceptedAnswers = [cleanAns];
 
-          // If answer contains decimals with comma: "12,5" -> add "12.5"
-          if (cleanAns.includes(',')) {
-            acceptedAnswers.push(cleanAns.replace(/,/g, '.'));
-          }
-
-          // If answer contains extra text like "3 (Đáp án C)" or "150 - 200 bar (hoặc 200)"
-          const leadingNum = cleanAns.match(/^([0-9.,]+)/);
-          if (leadingNum && !acceptedAnswers.includes(leadingNum[1])) {
-            acceptedAnswers.push(leadingNum[1]);
-          }
-
-          const altMatch = cleanAns.match(/\(hoặc\s+([^)]+)\)/i);
-          if (altMatch && !acceptedAnswers.includes(altMatch[1].trim())) {
-            acceptedAnswers.push(altMatch[1].trim());
+          // Only a complete decimal answer may acquire a decimal-point
+          // equivalent. "10k", "1/2", "2-3" are never truncated to a number.
+          if (/^[+-]?\d+,\d+$/.test(cleanAns)) acceptedAnswers.push(cleanAns.replace(',', '.'));
+          const alternative=cleanAns.match(/^(.+?)\s*\(hoặc\s+([^()]+)\)$/i);
+          if(alternative){
+            for(const value of [alternative[1].trim(),alternative[2].trim()]){
+              if(value&&!acceptedAnswers.includes(value))acceptedAnswers.push(value);
+              if(/^[+-]?\d+,\d+$/.test(value)&&!acceptedAnswers.includes(value.replace(',','.')))acceptedAnswers.push(value.replace(',','.'));
+            }
           }
         }
       }

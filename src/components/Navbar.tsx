@@ -3,7 +3,7 @@
 import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
-import { GraduationCap, Home, Settings, LogOut, BookOpen, Plus, History, Shield, ChevronRight, LogIn, UsersRound, LayoutDashboard } from 'lucide-react';
+import { GraduationCap, Home, Settings, LogOut, BookOpen, Plus, History, Shield, ChevronRight, LogIn, UsersRound, LayoutDashboard, Moon, Sun } from 'lucide-react';
 import { useAuth } from '@/context/AuthContext';
 import Snowfall from './Snowfall';
 
@@ -30,9 +30,11 @@ export function Workspace({children}: {children: React.ReactNode}) {
   const rejectedTeacher=!!user&&classroomRole==='student'&&teacherRoute;
   useEffect(()=>{if(onboarding||rejectedTeacher)router.replace('/classroom');},[onboarding,rejectedTeacher,router]);
   const [compact, setCompact] = useState(false);
+  const [darkManagement,setDarkManagement]=useState(false);
+  const management=teacherRoute||path==='/classroom';
   const [history, setHistory] = useState(false);
   useEffect(() => {
-    try { setCompact(localStorage.getItem('zenox:compact') === '1'); } catch {}
+    try { setCompact(localStorage.getItem('zenox:compact') === '1'); setDarkManagement(localStorage.getItem('zenox:management-theme')==='dark'); } catch {}
   }, []);
   useEffect(() => {
     const sync = () => setHistory(path === '/' && location.hash === '#history');
@@ -62,7 +64,7 @@ export function Workspace({children}: {children: React.ReactNode}) {
     try { localStorage.setItem('zenox:compact', compact ? '0' : '1'); } catch {}
   }
   return (
-    <div className={'zd zx-inner' + (compact ? ' small' : '')}>
+    <div className={'zd zx-inner' + (compact ? ' small' : '')} data-zx-theme={management&&darkManagement?'dark':undefined}>
       <Snowfall/>
       <nav className="zd-side" aria-label="Điều hướng chính">
         <button className="zd-brand" aria-label="Thu gọn hoặc mở rộng menu" aria-expanded={!compact} onClick={toggle}>
@@ -82,6 +84,7 @@ export function Workspace({children}: {children: React.ReactNode}) {
             className={(active ? 'zd-on ' : '') + (href === '/settings' ? 'zd-foot' : '')}>
             <Icon size={20}/><span>{title}</span>
           </Link>)}
+        {management&&<button title={darkManagement?'Giao diện sáng':'Giao diện tối'} aria-label={darkManagement?'Giao diện sáng':'Giao diện tối'} onClick={()=>{setDarkManagement(!darkManagement);try{localStorage.setItem('zenox:management-theme',darkManagement?'light':'dark')}catch{}}}>{darkManagement?<Sun size={20}/>:<Moon size={20}/>}<span>{darkManagement?'Giao diện sáng':'Giao diện tối'}</span></button>}
         {!loading && !(sessionUnavailable&&!user) && (user ? <button title="Đăng xuất" aria-label="Đăng xuất" onClick={async () => {if(await logout()) router.replace('/login')}}><LogOut size={20}/><span>Đăng xuất</span></button>
           : <Link href="/login" title="Đăng nhập" aria-label="Đăng nhập"><LogIn size={20}/><span>Đăng nhập</span></Link>)}
       </nav>

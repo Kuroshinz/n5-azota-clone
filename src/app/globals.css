@@ -654,3 +654,54 @@ body,
 @media (prefers-reduced-motion: reduce), print {
   .zx-snow { display: none; }
 }
+
+/* Zenox management: responsive assignment board and optional graphite theme. */
+.zx-student-summary{display:grid;grid-template-columns:auto auto;align-items:center;gap:3px 8px;border:1px solid var(--zenox-line);border-radius:12px;padding:8px 14px;font-size:12px;color:#536780}
+.zx-student-summary strong{color:var(--zenox-ink);font-size:20px;font-variant-numeric:tabular-nums}
+.zx-student-filters{display:flex;flex-wrap:wrap;gap:6px;border-bottom:1px solid var(--zenox-line);padding:6px 0 12px}
+.zx-student-filters button{font-size:13px;font-weight:600;padding:8px 12px;border-radius:8px;color:#536780}
+.zx-student-filters button span{margin-left:4px;font-size:11px;opacity:.85}
+.zx-student-filters button[aria-pressed=true]{background:#e4f1ee;color:#176958}
+.zx-student-group{display:grid;gap:10px;padding-top:8px}
+.zx-student-card{background:white;border-top:3px solid #8e9ba9;display:flex;flex-direction:column}
+.zx-student-card[data-assignment-group=todo]{border-top-color:#269c87}
+.zx-student-card[data-assignment-group=upcoming]{border-top-color:#657ddb}
+.zx-student-card[data-assignment-group=done]{border-top-color:#9b85c9}
+.zx-assignment-status{font-size:11px;font-weight:700;border-radius:6px;background:#edf0f4;color:#4b5c71;padding:4px 7px}
+[data-assignment-group=todo] .zx-assignment-status{background:#e0f5ed;color:#176958}
+[data-assignment-group=upcoming] .zx-assignment-status{background:#e6ebff;color:#4056a7}
+[data-assignment-group=done] .zx-assignment-status{background:#f0eafb;color:#7155aa}
+.zx-student-details{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.zx-student-details>div{min-width:0;border-radius:8px;background:#f1f5f8;padding:8px}
+.zx-student-details dt{font-size:11px;color:#63768a}
+.zx-student-details dd{font-size:13px;font-weight:650;overflow-wrap:anywhere}
+.zx-dashboard .zx-metric{border-radius:14px}
+.zx-exam-cards .zx-exam-row{border-radius:13px}
+.zx-create{scroll-behavior:smooth}
+.zd[data-zx-theme=dark]:not(:has([data-zenox-taking-exam="true"])){--zenox-ink:#e9f0f6;--zenox-line:#35475a;--zenox-green:#506ed7;--zenox-green-hover:#405fc5;background:#151e2a;color:#e9f0f6;color-scheme:dark}
+.zd[data-zx-theme=dark]:not(:has([data-zenox-taking-exam="true"])) :is(.zd-side,.zx-bar,.zenox-admin-header,.zx-bar+header){background:#1c2b3d;border-color:#35475a;color:#e9f0f6}
+.zd[data-zx-theme=dark]:not(:has([data-zenox-taking-exam="true"])) .zd-side :is(a,button){color:#d8e4ee}
+.zd[data-zx-theme=dark]:not(:has([data-zenox-taking-exam="true"])) .zd-side .zd-on{background:#b6e5da;color:#142d2a;box-shadow:inset 3px 0 #4eae9d}
+.zd[data-zx-theme=dark]:not(:has([data-zenox-taking-exam="true"])) .zd-side :is(a,button):hover:not(.zd-on){background:#304359}
+.zd[data-zx-theme=dark]:not(:has([data-zenox-taking-exam="true"])) :is(.bg-white,.bg-slate-50,.bg-gray-50,.bg-gray-100,.bg-slate-100,.zx-student-card,.zx-view-switch,.zx-student-details>div,.zx-class-invite,.zx-assign-form,.zx-class-metric,.zx-load-block,.zx-load-grid>div){background:#233143;border-color:#35475a}
+.zd[data-zx-theme=dark]:not(:has([data-zenox-taking-exam="true"])) :is(.text-slate-900,.text-slate-800,.text-slate-700,.text-gray-900,.text-gray-800,.text-gray-700,.zx-page-heading h1,.zx-class-subhead){color:#e9f0f6}
+.zd[data-zx-theme=dark]:not(:has([data-zenox-taking-exam="true"])) :is(.text-slate-600,.text-slate-500,.text-slate-400,.text-gray-600,.text-gray-500,.zx-caption,.zx-student-summary,.zx-student-details dt,.zx-student-filters button){color:#adbed0}
+.zd[data-zx-theme=dark]:not(:has([data-zenox-taking-exam="true"])) :is(.border,.border-slate-200,.border-gray-200,.border-slate-300,.border-gray-300){border-color:#35475a}
+.zd[data-zx-theme=dark]:not(:has([data-zenox-taking-exam="true"])) :is(input:not([type=checkbox],[type=radio],[type=file]),textarea,select){background:#1b2939;color:#e9f0f6;border-color:#40566f}
+.zd[data-zx-theme=dark]:not(:has([data-zenox-taking-exam="true"])) :is(.bg-indigo-50,.bg-indigo-100,.bg-purple-50,.bg-blue-50,.zx-view-switch button[aria-pressed=true],.zx-class-avatar,.zx-metric-icon){background:#32415e;color:#b9caff}
+.zd[data-zx-theme=dark]:not(:has([data-zenox-taking-exam="true"])) :is(.text-indigo-600,.text-indigo-700,.text-indigo-800,.text-indigo-900,.text-indigo-950,.text-blue-700,.text-purple-700,.zx-bar>a){color:#b8caff}
+.zd[data-zx-theme=dark]:not(:has([data-zenox-taking-exam="true"])) :is(.bg-emerald-50,.bg-green-50,.bg-green-100,.zx-student-filters button[aria-pressed=true]){background:#24463e;color:#aee7d3}
+.zd[data-zx-theme=dark]:not(:has([data-zenox-taking-exam="true"])) :is(.text-emerald-700,.text-green-700,.text-emerald-800){color:#aee7d3}
+.zd[data-zx-theme=dark]:not(:has([data-zenox-taking-exam="true"])) :is(.bg-rose-50,.bg-red-50,.bg-red-100){background:#482f3c}
+.zd[data-zx-theme=dark]:not(:has([data-zenox-taking-exam="true"])) :is(.text-red-700,.text-red-800,.text-rose-700,.text-rose-800){color:#ffb6bf}
+.zd[data-zx-theme=dark]:not(:has([data-zenox-taking-exam="true"])) :is(.bg-amber-50,.bg-yellow-50,.bg-yellow-100){background:#493e2b}
+.zd[data-zx-theme=dark]:not(:has([data-zenox-taking-exam="true"])) :is(.text-amber-700,.text-amber-800,.text-yellow-800){color:#f5d391}
+.zd[data-zx-theme=dark]:not(:has([data-zenox-taking-exam="true"])) table thead{background:#1d2a3a;color:#c4d4e4}
+.zd[data-zx-theme=dark]:not(:has([data-zenox-taking-exam="true"])) :is(table tbody tr,.zx-class-shortcut):hover{background:#293e51}
+.zd[data-zx-theme=dark]:not(:has([data-zenox-taking-exam="true"])) .zx-account{background:#334563;color:#deebff}
+.zd[data-zx-theme=dark]:not(:has([data-zenox-taking-exam="true"])) .zx-student-card[data-assignment-group=todo]{border-top-color:#269c87}
+.zd[data-zx-theme=dark]:not(:has([data-zenox-taking-exam="true"])) .zx-student-card[data-assignment-group=upcoming]{border-top-color:#657ddb}
+.zd[data-zx-theme=dark]:not(:has([data-zenox-taking-exam="true"])) .zx-student-card[data-assignment-group=done]{border-top-color:#9b85c9}
+@media(max-width:580px){.zx-student-filters button{padding:7px 8px;font-size:12px}.zx-student-card{padding:12px}}
+
+.zx-create-stages button{min-height:58px;line-height:1.4}.zx-create-stages button:hover{border-color:#8999d5}.zx-stage-index{display:inline-flex;align-items:center;justify-content:center;width:24px;height:24px;background:#e6ebfb;color:#3c55aa;border-radius:8px;font-size:12px;margin-right:4px}.zd .zx-create{max-width:88rem}

@@ -66,7 +66,7 @@ function TeacherExamWorkspace({actorId}:{actorId:string}) {
   const [deleteError,setDeleteError]=useState('');
   const [deleteConfirmation,setDeleteConfirmation]=useState('');
   const [period, setPeriod] = useState<Period>('all');
-  const [viewMode,setViewMode]=useState<'list'|'cards'>('list');
+  const [viewMode,setViewMode]=useState<'list'|'cards'>('cards');
   const [byTime, setByTime] = useState(false);
   const [now, setNow] = useState(Date.now);
   const [failed, setFailed] = useState(false);

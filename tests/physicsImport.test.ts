@@ -76,3 +76,31 @@ describe('Physics import and formula regressions', () => {
     expect(paper.questions[0].correctAnswer).toBe('B');
   });
 });
+
+describe('Exam source fidelity',()=>{
+  it('preserves negative distractors and raw physics formulas',()=>{
+    const paper=parseExamText('Câu 1: Theo phương trình x = 6cos(4πt - π/3), chọn giá trị.\n*A. 6 cm\nB. -6 cm\nC. 3.10^8 m/s\nD. 5 cm');
+    const q=paper.questions[0];
+    expect(q.content).toContain('\\cos');
+    expect(q.options[1].content).toBe('-6 cm');
+    expect(q.options[2].content).toContain('\\times 10^{8}');
+    for(const value of [q.content,...q.options.map(o=>o.content)])assertRenderable(value);
+  });
+  it('keeps symbolic short answers exact and flags omitted illustrations',()=>{
+    const q=parseExamText('PHẦN III. TRẢ LỜI NGẮN\nCâu 1. Như hình bên, tần số bằng bao nhiêu Hz?\nĐáp án: 10k').questions[0];
+    expect(q.acceptedAnswers).toEqual(['10k']);
+    const warnings=auditQuestions([q])[0];
+    expect(warnings.some(w=>w.includes('chưa có ảnh'))).toBe(true);
+    expect(warnings.some(w=>w.includes('biến chưa xác định'))).toBe(true);
+  });
+  it('preserves exact fractions and decimal alternatives without leading-number guesses',()=>{
+    expect(parseExamText('Câu 1: Tỉ số?\nĐáp án: 1/2').questions[0].acceptedAnswers).toEqual(['1/2']);
+    expect(parseExamText('Câu 1: Giá trị?\nĐáp án: -2,5').questions[0].acceptedAnswers).toEqual(['-2,5','-2.5']);
+  });
+  it('removes code fence tail and printed exam footer',()=>{
+    const q=parseExamText('Câu 1: Giá trị?\nĐáp án: 340\n'+String.fromCharCode(96,96,96)+'[cite: 7, 8]').questions[0];
+    expect(q.acceptedAnswers).toEqual(['340']);
+    expect(q.content).not.toContain('cite');
+    expect(cleanPdfExamText('Câu 1: QA\nMã đề 571       Trang 1/4\n-- 1 of 4 --\nCâu 2: QA')).not.toMatch(/Mã đề|of 4/);
+  });
+});

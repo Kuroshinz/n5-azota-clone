@@ -57,6 +57,10 @@ export function cleanPdfExamText(rawText: string): string {
     // Filter out: "Trang 1/5", "Trang 1", "Page 1 of 5", "- 1 -"
     if (/^Trang\s+\d+(\s*\/\s*\d+)?$/i.test(trimmed)) return false;
     if (/^Page\s+\d+(\s+of\s+\d+)?$/i.test(trimmed)) return false;
+    // PDF workers and printed exam sheets can combine the page number and
+    // paper code on the same footer. Never append it to the previous choice.
+    if (/^[-–—]+\s*\d+\s+(?:of|\/)\s*\d+\s*[-–—]+$/i.test(trimmed)) return false;
+    if (/^Mã[ \t]+đề(?:[ \t]+thi)?[ \t:.\-]*[\w-]+[ \t]+Trang[ \t]+\d+(?:[ \t]*\/[ \t]*\d+)?$/i.test(trimmed)) return false;
     if (/^-\s*\d+\s*-$/.test(trimmed)) return false;
 
     // Filter out lone "--- HẾT ---" or "BỘ GIÁO DỤC VÀ ĐÀO TẠO" if standalone
@@ -72,7 +76,9 @@ export function cleanPdfExamText(rawText: string): string {
     return true;
   });
 
-  text = filteredLines.join('\n');
+  text = filteredLines.join('\n')
+    .replace(/^[ \t]+(?=(?:Câu|Bài|Question)[ \t]*\d+[ \t.:])/gim,'')
+    .replace(/^[ \t]+(?=\*?[A-Da-d][.):][ \t])/gm,'');
 
   // An explicitly headed answer table is data, not a sequence of questions.
   // Preserve it through numbering and inline-choice cleanup.

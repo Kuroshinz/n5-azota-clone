@@ -260,6 +260,33 @@ function normalizeDelimitedMath(text:string):string {
   return result+normalizeMathText(text.slice(cursor));
 }
 
+// Conservative raw notation support: wrap complete formula-only options, and
+// bounded trigonometric equations embedded in prose. Never absorb the stem.
+function wrapPhysicsNotation(text: string): string {
+  text = text.replace(/(?<![\p{L}\d_\\])([A-Za-z]\d?)[ \t]*=[ \t]*([A-Za-z0-9.,]*)(sin|cos|tan|cot)\(([0-9A-Za-zπωλΔΩμαβθφϕγερστ₀-₉⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻+*/^., \t-]{1,180})\)/gu,
+    (match: string) => '$'+sanitizeLatexFormula(match)+'$');
+  return text.split(/\r?\n/).map(line => {
+    const prefix = line.match(/^[ \t]*(?:\*?[A-D][.):][ \t]+)?/)?.[0] ?? '';
+    const rest = line.slice(prefix.length);
+    const boundary = /[,;](?=[ \t])|[ \t]+(?:với|trong đó|khi|nếu)(?=[ \t])|\.(?=[ \t]+\p{L})/u.exec(rest);
+    const end = boundary?.index ?? rest.length;
+    const candidate = rest.slice(0,end).replace(/[.?!; \t]+$/,'');
+    if (!candidate.includes('=') || !/[πωλΔΩμαβθφϕγερστ₀-₉⁰¹²³⁴⁵⁶⁷⁸⁹]/u.test(candidate) ||
+        !/^[A-Za-z0-9πωλΔΩμαβθφϕγερστ₀-₉⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻=+*/^(),. \t-]{3,220}$/u.test(candidate)) return line;
+    if ((candidate.match(/[A-Za-z]+/g) ?? []).some(word =>
+      !/^(?:[A-Za-z]|x[st]|[a-z][A-Z]|[A-Z]{2}|sin|cos|tan|cot)$/u.test(word))) return line;
+    let depth=0;
+    for (const c of candidate) {
+      if(c==='(')depth++;
+      if(c===')'&&--depth<0)return line;
+    }
+    if(depth!==0)return line;
+    const latex=candidate.replace(/(?<!\d)1\/2(?!\d)/g,'\\frac{1}{2}')
+      .replace(/(?<=[A-Za-zπωλ])\.(?=[A-Za-zπωλ])/g,'\\cdot ');
+    return prefix+'$'+sanitizeLatexFormula(latex)+'$'+rest.slice(candidate.length);
+  }).join('\n');
+}
+
 function normalizeMathText(rawText: string): string {
   if (!rawText) return '';
 
@@ -293,6 +320,13 @@ function normalizeMathText(rawText: string): string {
     .replace(/\[\s*cite\s*:\s*[\d,\s]+\]/gi, '')
     // Replace non-breaking spaces with standard space
     .replace(/\u00A0/g, ' ');
+
+  // Convert conventional scientific notation before individual powers; a
+  // decimal coefficient stays intact and the multiplication sign is explicit.
+  text = text.replace(/(?<![\p{L}\d_\\])(\d+(?:[.,]\d+)?)[ \t]*[.·×x*][ \t]*10\^(?:\{([+-]?\d+)\}|([+-]?\d+))(?![\p{L}\d])/gu,
+    (_match, coeff: string, grouped: string|undefined, exp: string|undefined) =>
+      '$'+coeff.replace(',', '{,}')+' \\times 10^{'+(grouped??exp)+'}$');
+  text = wrapPhysicsNotation(text);
 
   // Keep Greek Unicode in prose; math mode handles it structurally.
 

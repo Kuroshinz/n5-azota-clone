@@ -4,6 +4,18 @@ import { parseExamText } from './examParser';
 import {cleanPdfExamText} from './pdfTextCleanup';
 export {cleanPdfExamText,normalizePdfInlineChoices} from './pdfTextCleanup';
 
+
+export type PdfPageRange = { start: number; end: number };
+/** Empty means all pages. A range is inclusive and cannot silently clamp. */
+export function parsePdfPageRange(value: string): PdfPageRange | undefined {
+  if (!value.trim()) return;
+  const match=/^\s*(\d{1,3})(?:\s*[-–]\s*(\d{1,3}))?\s*$/.exec(value);
+  const start=Number(match?.[1]),end=Number(match?.[2]??match?.[1]);
+  if(!match||start<1||end<start||end>MAX_PDF_PAGES)
+    throw new DocumentBoundaryError(422,'Khoảng trang PDF không hợp lệ. Nhập ví dụ 1-4 hoặc 5.');
+  return {start,end};
+}
+
 export interface ExtractedPdfResult {
   rawText: string;
   pageCount: number;
@@ -25,7 +37,8 @@ export async function extractTextFromPdf(
   buffer: ArrayBuffer | Buffer | Uint8Array,
   onProgress?: (step: string) => void,
   signal?: AbortSignal,
-  countQuestions=true
+  countQuestions=true,
+  range?: PdfPageRange
 ): Promise<ExtractedPdfResult> {
   let parser: PDFParse | undefined;
   try {
@@ -55,27 +68,40 @@ export async function extractTextFromPdf(
     if (!Number.isSafeInteger(pageCount) || pageCount < 1) throw new DocumentBoundaryError(422, 'PDF không có số trang hợp lệ.');
     if (pageCount > MAX_PDF_PAGES) documentTooLarge('PDF vượt quá 300 trang.');
     if (first.pages.length !== 1 || first.pages[0].num !== 1) throw new DocumentBoundaryError(422, 'Không thể đọc trang đầu tiên của PDF.');
-    const emptyPageNumbers = first.pages.filter(page => typeof page.text === 'string' && !page.text.trim()).map(page => page.num);
-    const chunks = [first.text || ''];
-    let chars = chunks[0].length;
-    checkDocumentText(chars);
-    for (let start = 2; start <= pageCount; start += 8) {
-      const partial = Array.from({length: Math.min(8, pageCount - start + 1)}, (_, i) => start + i);
-      signal?.throwIfAborted();
-      const result = await parser.getText({partial});
-      signal?.throwIfAborted();
-      if (result.total !== pageCount || result.pages.length !== partial.length) throw new DocumentBoundaryError(422, 'Không thể đọc đầy đủ các trang PDF.');
-      const chunk = result.text || '';
-      chars += chunk.length + 2;
+    const from=range?.start??1,to=range?.end??pageCount;
+    if(!Number.isSafeInteger(from)||!Number.isSafeInteger(to)||from<1||to<from||to>pageCount)
+      throw new DocumentBoundaryError(422, 'Khoảng trang vượt quá số trang của PDF ('+pageCount+' trang).');
+    const emptyPageNumbers:number[]=[];
+    const chunks:string[]=[];
+    let chars=0;
+    const collect=(result: Awaited<ReturnType<PDFParse['getText']>>)=>{
+      const chunk=result.text||'';
+      chars+=chunk.length+(chunks.length?2:0);
       checkDocumentText(chars);
-      emptyPageNumbers.push(...result.pages.filter(page => page && typeof page.text === 'string' && !page.text.trim()).map(page => page.num));
+      emptyPageNumbers.push(...result.pages.filter(page=>page&&typeof page.text==='string'&&!page.text.trim()).map(page=>page.num));
       chunks.push(chunk);
+    };
+    if(from===1) collect(first);
+    for(let start=from===1?2:from;start<=to;start+=8){
+      const partial=Array.from({length:Math.min(8,to-start+1)},(_,i)=>start+i);
+      signal?.throwIfAborted();
+      const result=await parser.getText({partial});
+      signal?.throwIfAborted();
+      if(result.total!==pageCount||result.pages.length!==partial.length)
+        throw new DocumentBoundaryError(422,'Không thể đọc đầy đủ các trang PDF.');
+      collect(result);
+      if(result.pages.some((page,index)=>!page||page.num!==partial[index]))
+        throw new DocumentBoundaryError(422,'Không xác nhận được thứ tự trang PDF.');
     }
 
     if (onProgress) onProgress(`Đang xử lý và chuẩn hóa ${pageCount} trang văn bản...`);
     signal?.throwIfAborted();
     const cleanedText = cleanPdfExamText(chunks.join('\n\n'));
     checkDocumentText(cleanedText.length);
+    // Repeated Part I headings in a PDF usually mean a compilation of papers.
+    // Fail closed rather than merge independent question numbering/answer keys.
+    if ((cleanedText.match(/^[ \t]*PHẦN[ \t]+I[ \t]*[.:]/gim)??[]).length>1)
+      throw new DocumentBoundaryError(422,'Tệp chứa nhiều đề. Chọn khoảng trang của một đề trước khi nhập (ví dụ 1-4).');
 
     // Estimate number of recognized questions using examParser
     const questionCount=countQuestions?parseExamText(cleanedText).questions.length:0;

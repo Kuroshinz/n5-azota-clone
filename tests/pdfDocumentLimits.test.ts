@@ -1,5 +1,5 @@
 import {beforeEach,describe,it,expect,vi} from 'vitest';
-import {extractTextFromPdf} from '../src/parser/pdfExtractor';
+import {extractTextFromPdf,parsePdfPageRange} from '../src/parser/pdfExtractor';
 import {MAX_DOCUMENT_TEXT_CHARS,MAX_PDF_PAGES} from '../src/parser/documentLimits';
 const mocks=vi.hoisted(()=>({getText:vi.fn(),destroy:vi.fn()}));
 vi.mock('pdf-parse',()=>({PDFParse:class{getText=mocks.getText;destroy=mocks.destroy;static setWorker(){}}}));
@@ -55,5 +55,23 @@ describe('PDF extraction boundaries',()=>{
     mocks.getText.mockRejectedValue(new Error('fixture failure'));mocks.destroy.mockRejectedValue(new Error('cleanup failure'));
     await expect(extractTextFromPdf(new Uint8Array([1]))).rejects.toThrow('fixture failure');
     expect(mocks.destroy).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('Selecting one exam from a PDF compilation',()=>{
+  it('selects the exact requested pages, not the first exam',async()=>{
+    vi.resetAllMocks();mocks.destroy.mockResolvedValue(undefined);
+    mocks.getText.mockImplementation(async({partial}:{partial:number[]})=>({total:9,pages:partial.map(num=>({num,text:'QA '+num})),text:partial.map(num=>'QA '+num).join('\n')}));
+    const result=await extractTextFromPdf(new Uint8Array([1]),undefined,undefined,false,parsePdfPageRange('5–9'));
+    expect(result.rawText).toBe('QA 5\nQA 6\nQA 7\nQA 8\nQA 9');
+    expect(mocks.getText.mock.calls.map(c=>c[0].partial)).toEqual([[1],[5,6,7,8,9]]);
+    expect(()=>parsePdfPageRange('0-4')).toThrow();
+    expect(()=>parsePdfPageRange('5-4')).toThrow();
+    await expect(extractTextFromPdf(new Uint8Array([1]),undefined,undefined,false,parsePdfPageRange('9-10'))).rejects.toMatchObject({status:422});
+  });
+  it('rejects multiple Part I headings without combining answer keys',async()=>{
+    vi.resetAllMocks();mocks.destroy.mockResolvedValue(undefined);
+    mocks.getText.mockImplementation(async({partial}:{partial:number[]})=>({total:2,pages:partial.map(num=>({num,text:'PHẦN I. TRẮC NGHIỆM'})),text:'PHẦN I. TRẮC NGHIỆM'}));
+    await expect(extractTextFromPdf(new Uint8Array([1]))).rejects.toMatchObject({status:422});
   });
 });
