@@ -12,6 +12,7 @@ try{
  await s.getByPlaceholder('Tạo mật khẩu...').fill('QA-Account-12345');await s.getByPlaceholder('Nhập lại mật khẩu...').fill('QA-Account-12345');
  await s.getByRole('button',{name:'Hoàn tất đăng ký'}).click();await s.waitForURL('**/classroom');
  await s.getByText('Không gian học tập',{exact:true}).waitFor();
+ await s.getByRole('link',{name:'Lớp của tôi',exact:true}).click();await s.waitForURL('**/classroom#classroom-join');await s.locator('.zd-side a[aria-label="Lớp của tôi"][aria-current="page"]').waitFor();await s.getByRole('link',{name:'Bài được giao',exact:true}).click();await s.waitForURL('**/classroom');await s.locator('.zd-side a[aria-label="Bài được giao"][aria-current="page"]').waitFor();
  assert.equal(await s.getByRole('link',{name:'Tạo đề mới',exact:true}).count(),0);assert.equal(await s.getByRole('link',{name:'Tổng quan giáo viên',exact:true}).count(),0);
  const role=await (await student.request.get(base+'/api/classroom?roleOnly=1')).json();assert.equal(role.role,'student');
  await s.goto(base+'/teacher/create');await s.waitForURL('**/classroom');

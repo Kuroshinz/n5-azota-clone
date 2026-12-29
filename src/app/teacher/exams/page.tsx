@@ -308,10 +308,10 @@ function TeacherExamWorkspace({actorId}:{actorId:string}) {
         <div className="zx-page-heading flex flex-wrap items-center justify-between gap-4">
           <div>
             <h1 className="text-xl sm:text-2xl font-black text-gray-900 tracking-tight">
-              Kho đề thi
+              Kho đề của tôi
             </h1>
             <p className="text-xs text-gray-500 mt-1">
-              Theo dõi lịch mở đề, chia sẻ phòng thi và xem bảng điểm.
+              Tìm, chỉnh sửa, quản lý lịch mở đề và giao bài cho các lớp.
             </p>
           </div>
 
@@ -334,7 +334,7 @@ function TeacherExamWorkspace({actorId}:{actorId:string}) {
             <button type="button" disabled={cloningId!==null} onClick={()=>void submitCloneIntent(pendingClone)} className="rounded-lg bg-indigo-600 px-3 py-2 font-semibold text-white disabled:opacity-50">Thử xác nhận bản sao</button>
           </div>}
 
-        <div className="zx-library-periods grid grid-cols-2 gap-2 sm:grid-cols-4">
+        <div className="zx-library-periods">
           {(Object.keys(periods) as Period[]).map(key => (
             <button key={key} aria-pressed={key === period} onClick={() => setPeriod(key)}
               className={`flex items-center justify-between rounded-2xl border p-4 text-sm font-semibold ${key === period ? 'border-indigo-600 bg-indigo-600 text-white' : 'border-slate-200 bg-white text-slate-700 hover:border-indigo-300'}`}>
@@ -482,19 +482,10 @@ function TeacherExamWorkspace({actorId}:{actorId:string}) {
                     )}
                   </div>
 
-                  <div className="mt-4 flex flex-wrap gap-4 text-xs text-gray-500">
-                    <div className="flex items-center gap-1.5">
-                      <Clock className="h-4 w-4 text-gray-400" />
-                      <span>{exam.durationMinutes} phút</span>
-                    </div>
-                    <div className="flex items-center gap-1.5">
-                      <HelpCircle className="h-4 w-4 text-gray-400" />
-                      <span>{exam.totalQuestions} câu hỏi</span>
-                    </div>
-                    <div className="flex items-center gap-1.5">
-                      <Users className="h-4 w-4 text-indigo-600" />
-                      <strong className="text-indigo-700">{submissionsCount===null?'Chưa xác nhận số bài nộp':submissionsCount+' bài nộp'}</strong>
-                    </div>
+                  <div className="zx-exam-card-meta mt-4">
+                    <div><Clock className="h-4 w-4 text-indigo-600 shrink-0" /><span><small>Thời lượng</small><strong>{exam.durationMinutes} phút</strong></span></div>
+                    <div><HelpCircle className="h-4 w-4 text-indigo-600 shrink-0" /><span><small>Số câu</small><strong>{exam.totalQuestions} câu hỏi</strong></span></div>
+                    <div><Users className="h-4 w-4 text-indigo-600 shrink-0" /><span><small>Kết quả</small><strong>{submissionsCount===null?'Chưa xác nhận số bài nộp':submissionsCount+' bài nộp'}</strong></span></div>
                   </div>
                 </div>
 
@@ -508,7 +499,7 @@ function TeacherExamWorkspace({actorId}:{actorId:string}) {
                     <span>Xem bảng điểm bài nộp{submissionsCount===null?'':' ('+submissionsCount+')'}</span>
                   </Link>
 
-                  <Link href={'/classroom?exam='+encodeURIComponent(exam.id)+'#classroom-library'} className="w-full flex items-center justify-center gap-2 rounded-lg border border-indigo-200 bg-white py-2.5 text-xs font-bold text-indigo-700 hover:bg-indigo-50"><Users className="h-4 w-4"/>Giao cho lớp</Link>
+                  <Link href={'/classroom?exam='+encodeURIComponent(exam.id)+'#classroom-library'} className="zx-assign-action w-full flex items-center justify-center gap-2 rounded-lg border border-indigo-600 bg-indigo-600 py-2.5 text-xs font-bold text-white hover:bg-indigo-700"><Users className="h-4 w-4"/>Giao cho lớp</Link>
                   {/* Row 1.5: Làm thử & Nhân bản */}
                   <div className="flex flex-wrap items-center gap-2">
                     <Link

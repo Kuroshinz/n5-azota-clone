@@ -19,7 +19,7 @@ try{
    const a=document.querySelector('.zd-side'),b=document.querySelector('.zx-bar'),w=document.querySelector('.zd');const r=a.getBoundingClientRect(),q=b.getBoundingClientRect(),s=getComputedStyle(a),t=getComputedStyle(b);
    return {sidebar:[r.x,r.y,r.width,r.height],sidebarColor:s.backgroundColor,sidebarRadius:s.borderTopLeftRadius,header:[q.x,q.width,q.height],headerColor:t.backgroundColor,canvas:getComputedStyle(w).backgroundColor,active:getComputedStyle(a.querySelector('[aria-current="page"]')).backgroundColor,overflow:document.documentElement.scrollWidth>innerWidth+1};
   });
-  assert.equal(value.overflow,false,'overflow on '+path);assert.equal(value.sidebarColor,'rgb(255, 255, 255)');assert.equal(value.active,'rgb(233, 235, 252)');
+  assert.equal(value.overflow,false,'overflow on '+path);assert.equal(value.sidebarColor,'rgb(255, 255, 255)');assert.equal(value.active,'rgb(234, 240, 255)');assert.equal(value.canvas,'rgb(242, 245, 248)');assert.equal(value.sidebar[0],0);
   // Mobile nav has a fixed position; it may scroll internally, but never the document.
   return value;
  }
@@ -33,6 +33,10 @@ try{
  const compact=await page.locator('.zd-side').evaluate(el=>el.getBoundingClientRect().width);assert.ok(compact<expanded.sidebar[2]);
  await page.goto(base+'/classroom');await page.waitForFunction(()=>document.querySelector('.zd.small'));assert.equal(await page.locator('.zd-side').evaluate(el=>el.getBoundingClientRect().width),compact);
  await page.getByRole('button',{name:'Thu gọn hoặc mở rộng menu'}).click();await page.waitForFunction(()=>!document.querySelector('.zd.small'));
+ await page.getByRole('button',{name:'Giao diện tối'}).click();await page.waitForFunction(()=>document.querySelector('.zd')?.getAttribute('data-zx-theme')==='dark');
+ assert.equal(await page.locator('.zd').evaluate(el=>getComputedStyle(el).backgroundColor),'rgb(17, 30, 43)');
+ await page.getByRole('button',{name:'Giao diện sáng'}).click();await page.waitForFunction(()=>!document.querySelector('.zd')?.hasAttribute('data-zx-theme'));
+ console.log('PASS approved blue/teal palette, shared light theme and selectable dark theme');
  await page.emulateMedia({reducedMotion:'reduce'});assert.equal(await page.locator('.zx-snow').isVisible(),false);
  await page.emulateMedia({reducedMotion:'no-preference'});assert.equal(await page.locator('.zx-snow').isVisible(),true);
  const guest=await browser.newContext();const login=await guest.newPage();await login.goto(base+'/login');assert.equal(await login.locator('.zx-snow').isVisible(),true);await guest.close();

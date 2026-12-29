@@ -169,7 +169,7 @@ export default function StudentDashboardPage() {
           <p className="zd-home-date">{clock ? new Date(clock).toLocaleDateString('vi-VN',{timeZone:'Asia/Ho_Chi_Minh', weekday:'long',day:'numeric',month:'long'}) : 'Trang chủ'}</p>
           <h1>Xin chào, {user?.fullName || 'bạn'}</h1>
           <p>{ready && report.days.has(report.today) ? 'Bạn đã học hôm nay. Xem lại kết quả để tìm câu cần ôn.' : 'Nhập mã đề để bắt đầu hoặc chọn một bài đã làm để luyện lại.'}</p>
-          <button onClick={() => openList('history')}>Xem lịch sử làm bài <ArrowRight size={18}/></button>
+          <div className="zx-home-actions">{student&&user&&<Link href="/classroom" className="zx-home-primary">Xem bài được giao <ArrowRight size={18}/></Link>}<button className={student&&user?'zx-home-secondary':undefined} onClick={() => openList('history')}>Xem lịch sử làm bài <ArrowRight size={18}/></button></div>
         </div>
         {ready&&<div className="zd-home-streak"><span><Flame size={22}/></span><div><strong>{report.streak} ngày</strong><p>Chuỗi học tập</p></div></div>}
       </header>

@@ -31,7 +31,7 @@ try{
  const grades=await (await t.request.get(base+'/api/submissions?examId='+id+'&includePaper=true')).json();
  assert.equal(grades.submissions.length,3);assert.ok(grades.papers[grades.submissions.find(x=>x.id===old.id).paperId]);
  const dashboard=await (await t.request.get(base+'/api/teacher/dashboard')).json();assert.equal(dashboard.actorId,teacher.id);assert.equal(dashboard.metrics.weekly,3);assert.equal(dashboard.classes[0].students,1);
- const page=await t.newPage();await page.goto(base+'/teacher/dashboard');await page.getByRole('heading',{name:'Tổng quan giảng dạy'}).waitFor();
+ const page=await t.newPage();await page.goto(base+'/teacher/dashboard');await page.getByRole('heading',{name:'Chào, QA Lifecycle teacher'}).waitFor();
  await page.getByText('QA independent class',{exact:true}).waitFor();
  await page.setViewportSize({width:390,height:844});assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));await page.setViewportSize({width:1280,height:800});
  const comparison=await post(t,route,{action:'create_class',name:'QA second managed class'});

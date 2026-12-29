@@ -673,14 +673,14 @@ export default function CreateExamPage() {
 
         <nav aria-label="Quy trình tạo đề" className="zx-create-stages mb-4 grid grid-cols-3 gap-2">
           <button type="button" onClick={()=>document.getElementById('zx-create-source')?.scrollIntoView({block:'start',behavior:'smooth'})} className="rounded-xl border bg-white p-3 text-left text-sm font-semibold"><span className="zx-stage-index">1</span> Nguồn đề</button>
-          <button type="button" onClick={()=>document.getElementById('zx-create-review')?.scrollIntoView({block:'start',behavior:'smooth'})} className="rounded-xl border bg-white p-3 text-left text-sm font-semibold"><span className="zx-stage-index">2</span> Rà soát <small className="block text-slate-500">{questions.length} câu</small></button>
+          <button type="button" onClick={()=>document.getElementById('zx-create-review')?.scrollIntoView({block:'start',behavior:'smooth'})} className="rounded-xl border bg-white p-3 text-left text-sm font-semibold"><span className="zx-stage-index">2</span> <span>Rà soát <small className="block text-slate-500">{questions.length} câu</small></span></button>
           <button type="button" onClick={()=>setIsSettingsModalOpen(true)} className="rounded-xl border bg-white p-3 text-left text-sm font-semibold"><span className="zx-stage-index">3</span> Cài đặt</button>
         </nav>
         {/^[ \t]*(?:PHẦN[ \t]+(?:IV|4|III|3)[ \t]*[.:–-]?[ \t]*)?TỰ LUẬN\b/im.test(rawText)&&<p role="alert" className="mb-4 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-800">Nguồn đề có phần tự luận. ZenoxExam hiện chưa chấm tự luận mở tự động. Hãy kiểm tra và bỏ các câu không thể biểu diễn bằng đáp án ngắn, hoặc tách riêng phần đó trước khi phát hành.</p>}
         {/* Two-Column Editor Layout */}
-        <div className="grid grid-cols-1 items-start gap-6 xl:grid-cols-2">
+        <div className="zx-create-grid grid grid-cols-1 items-start gap-4 xl:grid-cols-[minmax(0,0.85fr)_minmax(0,1.15fr)]">
           {/* Column 1: Source Input (PDF / Word / Text) */}
-          <div id="zx-create-source" className="scroll-mt-20 flex min-w-0 flex-col overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-sm lg:sticky lg:top-20">
+          <div id="zx-create-source" className="scroll-mt-20 flex min-w-0 flex-col overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-sm xl:sticky xl:top-20">
             {/* Tabs & Extraction Info */}
             <div className="flex flex-wrap items-center justify-between border-b border-gray-200 bg-slate-50/80 px-4 py-2.5 gap-2">
               <div className="flex flex-wrap items-center gap-2">
