@@ -33,7 +33,7 @@ export function auditQuestions(questions: Question[]) {
         if (segment.kind === 'image') return false;
         return splitNormalizedMath(segment.value).some((part, i) => {
           if (i % 2 === 0) return /(?<!\\)\$/.test(part) || /\\(?:frac|sqrt|mathrm|text)\b/.test(part);
-          const display = part.startsWith('$');
+          const display = part.startsWith('$$');
           try {
             katex.renderToString(part.slice(display ? 2 : 1, display ? -2 : -1), { throwOnError: true, displayMode: display });
             return false;

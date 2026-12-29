@@ -85,6 +85,7 @@ describe('Exam source fidelity',()=>{
     expect(q.options[1].content).toBe('-6 cm');
     expect(q.options[2].content).toContain('\\times 10^{8}');
     for(const value of [q.content,...q.options.map(o=>o.content)])assertRenderable(value);
+    expect(auditQuestions([q])[0]).toEqual([]);
   });
   it('keeps symbolic short answers exact and flags omitted illustrations',()=>{
     const q=parseExamText('PHẦN III. TRẢ LỜI NGẮN\nCâu 1. Như hình bên, tần số bằng bao nhiêu Hz?\nĐáp án: 10k').questions[0];
