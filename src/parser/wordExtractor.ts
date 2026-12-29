@@ -116,6 +116,12 @@ export function convertDocxHtmlToExamText(html: string): { text: string; imageCo
     .replace(/<sup>(.*?)<\/sup>/gi, '^{$1}')
     .replace(/<sub>(.*?)<\/sub>/gi, '_{$1}');
 
+  // Word answer convention: a visibly underlined option label at the
+  // beginning of a paragraph (or after a tab) explicitly marks that option.
+  // Do not infer correctness from arbitrary underlined words in the stem.
+  converted = converted.replace(/(<p(?:\s[^>]*)?>[ \t]*(?:<(?:strong|em)>[ \t]*)*|\t[ \t]*)<u(?:\s[^>]*)?>[ \t]*([A-D][.:\)])(?=[ \t<])/gi,
+    (match, prefix: string, label: string) => label === label.toUpperCase() ? prefix + '<u>*' + label : match);
+
   // 2. Replace standalone paragraph images <p><img ...></p> with block markdown image placeholder
   converted = converted.replace(/<p>\s*<img[^>]+src=["']([^"']+)["'][^>]*>\s*<\/p>/gi, (_match, src) => {
     const idx = imagePlaceholders.length;
@@ -325,7 +331,7 @@ export async function extractTextAndImagesFromDocx(
         ? mammothImages.inlineImage(imageHandler)
         : undefined;
 
-    const mammothOptions: any = {};
+    const mammothOptions: any = { styleMap: ['u => u'] };
     if (convertImage) {
       mammothOptions.convertImage = convertImage;
     }

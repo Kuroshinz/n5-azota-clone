@@ -778,7 +778,7 @@ export default function CreateExamPage() {
                       </h3>
                       <p className="mt-1 text-xs text-gray-500 max-w-sm leading-relaxed">
                         Hỗ trợ định dạng <strong>PDF (.pdf)</strong>, <strong>Word (.docx)</strong>, <strong>Markdown (.md)</strong> hoặc <strong>Text (.txt)</strong>.
-                        PDF cần có lớp chữ để chọn và sao chép. Với PDF scan, hãy chuyển sang Word hoặc PDF có lớp chữ.
+                        Ưu tiên Word (.docx) để giữ công thức, bảng và hình. Gạch chân nhãn A., B., C., D. của đáp án đúng hoặc nhập bảng đáp án cuối đề. PDF chỉ trích xuất lớp chữ, không đảm bảo giữ hình hoặc công thức; với PDF scan, hãy dùng Word hoặc PDF có lớp chữ.
                       </p>
 
                       <div className="flex flex-wrap justify-center gap-2 my-4">

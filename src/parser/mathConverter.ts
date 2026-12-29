@@ -22,6 +22,54 @@ export function formatChemicalFormula(formula: string): string {
   return `\\mathrm{${latexSub}}`;
 }
 
+
+const SUPERSCRIPTS: Record<string, string> = {
+  '⁰':'0','¹':'1','²':'2','³':'3','⁴':'4','⁵':'5','⁶':'6','⁷':'7','⁸':'8','⁹':'9','⁺':'+','⁻':'-',
+};
+const SYMBOLS: Record<string, string> = {
+  'π':'pi','ω':'omega','λ':'lambda','Δ':'Delta','Ω':'Omega','μ':'mu','α':'alpha',
+  'β':'beta','θ':'theta','φ':'varphi','ϕ':'phi','γ':'gamma','ε':'epsilon','ρ':'rho',
+  'σ':'sigma','τ':'tau','×':'times','÷':'div','≤':'le','≥':'ge','≠':'ne','±':'pm','∞':'infty',
+};
+function unicodeMath(formula: string): string {
+  return formula
+    .replace(/[₀-₉]+/g, run => '_{' + Array.from(run,c => UNICODE_SUB_MAP[c]).join('') + '}')
+    .replace(/[⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻]+/g, run => '^{' + Array.from(run,c => SUPERSCRIPTS[c]).join('') + '}')
+    .replace(/[πωλΔΩμαβθφϕγερστ×÷≤≥≠±∞]/g, c => '\\' + SYMBOLS[c] + ' ')
+    .replace(/−/g, '-')
+    .replace(/(?<![A-Za-z\\])(sin|cos|tan|cot|log|ln)(?=\s*\()/g, '\\$1');
+}
+
+// Repair the legacy greedy wrapper when a Vietnamese sentence follows an
+// equation. Do not split inside a group or intentional \text{} content.
+function repairLegacyInlineMath(formula: string): string {
+  if (!/[=\\]/.test(formula)) return '$'+sanitizeLatexFormula(formula)+'$';
+  let depth = 0;
+  for (let i = 0; i < formula.length; i++) {
+    const c = formula[i];
+    if (c === '\\') { if (/[{}]/.test(formula[i+1] || '')) i++; continue; }
+    if (c === '{') depth++;
+    else if (c === '}') depth--;
+    else if (depth === 0 && /[.;?!]/.test(c) && /[ \t]/.test(formula[i+1] || '')) {
+      const suffix = formula.slice(i+1);
+      if (/[ĂăĐđĨĩŨũƠơƯưÀ-ÖØ-öø-ÿ\u1EA0-\u1EF9]/.test(suffix)) {
+        return '$'+sanitizeLatexFormula(formula.slice(0,i).trimEnd())+'$'+formula.slice(i);
+      }
+    }
+  }
+  return '$'+sanitizeLatexFormula(formula)+'$';
+}
+
+// Wrap bounded bare TeX commands, skipping already-delimited expressions.
+function wrapBareCommands(text: string): string {
+  return text.replace(/\$\$[\s\S]*?\$\$|\$[^$\n]+\$|(?:\d+(?:[.,]\d+)?)?\\(?:pi|omega|lambda|Delta|Omega|mu|alpha|beta|theta|varphi|phi|gamma|epsilon|rho|sigma|tau)\b|\\(?:frac|sqrt|text|mathrm)\b(?:\{(?:[^{}]|\{(?:[^{}]|\{[^{}]*\})*\})*\}){0,2}/g, token => {
+    if (token.startsWith('$')) return token;
+    if (/^\\frac\b/.test(token) && !/^\\frac\{.*\}\{.*\}$/.test(token)) return token;
+    if (/^\\(?:sqrt|text|mathrm)\b/.test(token) && !token.includes('{')) return token;
+    return '$'+sanitizeLatexFormula(token)+'$';
+  });
+}
+
 /** All IUPAC element symbols, used to validate chemistry candidates. */
 const NON_CHEMICAL_ACRONYMS = new Set([
   'USB', 'DNA', 'RNA', 'COVID', 'CPU', 'RAM', 'SIM', 'PDF',
@@ -161,7 +209,7 @@ function convertChemistryOutsideMath(text: string): string {
  */
 export function sanitizeLatexFormula(formula: string): string {
   if (!formula) return '';
-  let f = formula;
+  let f = unicodeMath(formula);
 
   // Convert chemical formulas inside \text{...} (e.g. \text{CO_{2}}) into \mathrm{...}
   f = f.replace(/\\text\{((?:[^{}]|\{[0-9]+\})+)\}/g, (match, inner: string) => {
@@ -200,7 +248,7 @@ function normalizeDelimitedMath(text:string):string {
     const value=match[0],start=match.index!;
     result+=normalizeMathText(text.slice(cursor,start));
     if(value.startsWith('$$'))result+='$$'+sanitizeLatexFormula(value.slice(2,-2))+'$$';
-    else if(value.startsWith('$'))result+='$'+sanitizeLatexFormula(value.slice(1,-1))+'$';
+    else if(value.startsWith('$'))result+=repairLegacyInlineMath(value.slice(1,-1));
     else if(value.startsWith('\\('))result+='$'+sanitizeLatexFormula(value.slice(2,-2))+'$';
     else if(value.startsWith('\\['))result+='$$'+sanitizeLatexFormula(value.slice(2,-2))+'$$';
     else {
@@ -222,8 +270,13 @@ function normalizeMathText(rawText: string): string {
   // \u2B0D (⬍), \u2195 (↕), \u21C5 (⇅), \u21D5 (⇕), zero-width characters \u200B-\u200D, \uFEFF
   text = text.replace(/[\u2B0D\u2195\u21C5\u21D5\u200B-\u200D\uFEFF]/g, '');
 
-  // Convert standalone Unicode subscripts (₀-₉) to normal digits globally so mixed cases like H₁2 become H12
-  text = text.replace(/[\u2080-\u2089]/g, (c) => UNICODE_SUB_MAP[c] || c);
+  // Normalize digit forms only inside validated chemical candidates; never
+  // flatten physics subscripts (v₀, x₁) into ordinary baseline digits.
+  text = text.replace(/(?<![\p{L}\d\\])(?:[A-Z][a-z]?[0-9₀-₉]*)+(?![\p{L}\d₀-₉])/gu, token => {
+    if (!/[₀-₉]/.test(token)) return token;
+    const normalized = token.replace(/[₀-₉]/g,c => UNICODE_SUB_MAP[c]);
+    return isChemicalFormula(normalized) ? normalized : token;
+  });
 
   // Fix space before punctuation introduced by artifact stripping (e.g. "CH4 ," -> "CH4,")
   text = text.replace(/([a-zA-Z0-9_\)\]\}])\s+([,.;?!])/g, '$1$2');
@@ -240,18 +293,7 @@ function normalizeMathText(rawText: string): string {
     // Replace non-breaking spaces with standard space
     .replace(/\u00A0/g, ' ');
 
-  // 1. Normalize Greek letters in text (π, ω, λ, Δ, Ω, μ, α, β, θ, φ)
-  text = text
-    .replace(/(?<![a-zA-Z\\])π(?![a-zA-Z])/g, '\\pi')
-    .replace(/(?<![a-zA-Z\\])ω(?![a-zA-Z])/g, '\\omega')
-    .replace(/(?<![a-zA-Z\\])λ(?![a-zA-Z])/g, '\\lambda')
-    .replace(/(?<![a-zA-Z\\])Δ(?![a-zA-Z])/g, '\\Delta')
-    .replace(/(?<![a-zA-Z\\])Ω(?![a-zA-Z])/g, '\\Omega')
-    .replace(/(?<![a-zA-Z\\])μ(?=[a-zA-Z])/g, '\\mu ')
-    .replace(/(?<![a-zA-Z\\])α(?![a-zA-Z])/g, '\\alpha')
-    .replace(/(?<![a-zA-Z\\])β(?![a-zA-Z])/g, '\\beta')
-    .replace(/(?<![a-zA-Z\\])θ(?![a-zA-Z])/g, '\\theta')
-    .replace(/(?<![a-zA-Z\\])φ(?![a-zA-Z])/g, '\\varphi');
+  // Keep Greek Unicode in prose; math mode handles it structurally.
 
   // 2. Physics & Math: Shorthand root fractions
   text = text.replace(
@@ -267,18 +309,10 @@ function normalizeMathText(rawText: string): string {
   text = text.replace(/\b2\s*pi\b/gi, '2\\pi');
   text = text.replace(/\b1\s*\/\s*\(?2\s*pi\)?/gi, '\\frac{1}{2\\pi}');
   text = text.replace(/\b1\s*\/\s*\(?2\s*\\pi\)?/gi, '\\frac{1}{2\\pi}');
-  text = text.replace(/(\\pi)\s*\*\s*(\\sqrt)/g, '$1$2');
+  // Retain explicit multiplication rather than deleting the source operator.
   text = text.replace(/(?<![a-zA-Z0-9$])1\/2\s*(?=[a-zA-Z\\])/g, '\\frac{1}{2}');
 
-  // 4. Wrap unwrapped mathematical expressions containing \pi, \sqrt, \frac, \omega, etc.
-  text = text.replace(
-    /(?<!\$)\b([a-zA-Z0-9_]+\s*=\s*(?:[^\n$]+?\\(?:sqrt|frac|pi|omega|lambda)[^\n$]*))(?!\$)/g,
-    (_match, expr) => {
-      const cleanExpr = expr.replace(/[.,;:]$/, '');
-      const trailingPunct = expr.slice(cleanExpr.length);
-      return `$${cleanExpr.trim()}$${trailingPunct}`;
-    }
-  );
+  // Never infer equation boundaries from an entire line.
 
   // 5. Scientific notation & Powers of 10: "10^-3", "10^8"
   text = text.replace(
@@ -299,15 +333,7 @@ function normalizeMathText(rawText: string): string {
   text = text.replace(/(?<![a-zA-Z0-9$\\])k\\Omega(?![a-zA-Z0-9$])/g, '$\\text{k}\\Omega$');
   text = text.replace(/(?<![a-zA-Z0-9$\\])M\\Omega(?![a-zA-Z0-9$])/g, '$\\text{M}\\Omega$');
 
-  // 7. Fix Unicode chemical subscripts (e.g. CO₂, O₂, H₂O, SO₄)
-  const unicodeSubMap: Record<string, string> = {
-    '\u2080': '0', '\u2081': '1', '\u2082': '2', '\u2083': '3', '\u2084': '4',
-    '\u2085': '5', '\u2086': '6', '\u2087': '7', '\u2088': '8', '\u2089': '9',
-  };
-  text = text.replace(/\b([A-Z][A-Za-z\(\)]*)([\u2080-\u2089]+)/g, (_match, elem, subs) => {
-    const num = subs.split('').map((c: string) => unicodeSubMap[c] || c).join('');
-    return `$\\mathrm{${elem}_${num}}$`;
-  });
+  // Numeric Unicode and Word scripts are preserved until math rendering.
 
   // 8. Chemistry Formulas: Automatic subscripts for any valid formula
   //    (CO2, CO_2, CO_{2}, H2SO4, H_2SO_4, Ca(OH)2, Fe(OH)_{3}, ...)
@@ -321,16 +347,21 @@ function normalizeMathText(rawText: string): string {
   });
   text = text.replace(/\\text\{([A-Za-z0-9_\^\(\)]*[_^][A-Za-z0-9_\^\(\)]*)\}/g, '\\mathrm{$1}');
 
-  // 10. Wrap unwrapped chemical formulas or LaTeX commands sitting in plain text outside $...$
-  text = text.replace(/(?<!\$)\\(?:text|mathrm)\{[A-Za-z0-9_\^\(\)]+\}(?!\$)/g, (m) => `$${m}$`);
+  // Render script-bearing tokens from Word and PDF without wrapping prose.
+  // Skip already-delimited math, including chemistry normalized above.
+  text = text.replace(/\$\$[\s\S]*?\$\$|\$[^$\n]+\$|(?<![\p{L}\d\\])(?:[A-Za-z0-9]+|[πωλΔΩμαβθφϕγερστ])(?:[₀-₉⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻]+|[_^]\{[A-Za-z0-9+\-]+\})+(?![\p{L}\d])/gu, token =>
+    token.startsWith('$') ? token : '$'+sanitizeLatexFormula(token)+'$');
+  text = text.replace(/\$\$[\s\S]*?\$\$|\$[^$\n]+\$|(?<![\p{L}])\d+(?:[.,]\d+)?[πωλΔΩμαβθφϕγερστ][A-Za-z]*/gu, token =>
+    token.startsWith('$') ? token : '$'+sanitizeLatexFormula(token)+'$');
+  text = wrapBareCommands(text);
 
   // Chemistry Reaction Arrows outside $
   text = text.replace(/(?<=\s)->(?=\s)/g, '$\\to$');
   text = text.replace(/(?<=\s)-->(?=\s)/g, '$\\to$');
   text = text.replace(/(?<=\s)<=>\s*(?=\s)/g, '$\\rightleftharpoons$');
 
-  // 11. Clean up empty inline math e.g. "$   $" but preserve display math "$$...$$"
-  text = text.replace(/(?<!\$)\$\s+\$(?!\$)/g, '');
+  // Do not delete a dollar-space-dollar sequence: it can be the closing
+  // and opening delimiter of two distinct formulas.
 
   return text;
 }
@@ -460,4 +491,10 @@ export function fixExamQuestionsCharacters(questions: Question[]): {
     fixedQuestionsCount,
     totalErrorsFixed,
   };
+}
+
+
+/** Normalized inline/display chunks, shared by preview and review. */
+export function splitNormalizedMath(text: string): string[] {
+  return text.split(/(?<!\\)(\$\$[\s\S]*?\$\$|\$(?!\$)(?:\\.|[^$\n\\])+?(?<!\\)\$)/g);
 }

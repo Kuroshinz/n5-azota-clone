@@ -3,7 +3,7 @@
 import React from 'react';
 import katex from 'katex';
 import { convertWmfToSvg } from '../parser/wmfConverter';
-import { sanitizeLatexFormula, normalizeMathFormulas } from '../parser/mathConverter';
+import { normalizeMathFormulas, splitNormalizedMath } from '../parser/mathConverter';
 import { splitMarkdownImages } from '../parser/markdownImages';
 
 interface MathViewProps {
@@ -63,7 +63,7 @@ function parseMarkdownTables(content: string): ContentSegment[] {
 
       const parseRow = (line: string): string[] => {
         const clean = line.replace(/^\|/, '').replace(/\|$/, '');
-        return clean.split('|').map((c) => c.trim().replace(/\\\|/g, '|'));
+        return clean.split(/(?<!\\)\|/).map((c) => c.trim().replace(/\\\|/g, '|'));
       };
 
       segments.push({
@@ -138,16 +138,15 @@ const MathViewContent: React.FC<{ content: string }> = ({ content }) => {
         }
 
         // Split by $$...$$ (display) and $...$ (inline)
-        const regex = /(\$\$[\s\S]*?\$\$|\$[^\$\n]+?\$)/g;
-        const parts = imgPart.value.split(regex);
+        const parts = splitNormalizedMath(imgPart.value);
 
         return (
           <React.Fragment key={imgIndex}>
             {parts.map((part, index) => {
               if (part.startsWith('$$') && part.endsWith('$$')) {
-                const formula = sanitizeLatexFormula(part.slice(2, -2).trim());
+                const formula = part.slice(2, -2).trim();
                 try {
-                  const html = katex.renderToString(formula, { displayMode: true, throwOnError: false });
+                  const html = katex.renderToString(formula, { displayMode: true, throwOnError: true });
                   return (
                     <span
                       key={index}
@@ -156,12 +155,12 @@ const MathViewContent: React.FC<{ content: string }> = ({ content }) => {
                     />
                   );
                 } catch {
-                  return <span key={index} className="font-mono text-sm text-gray-800">{part}</span>;
+                  return <span key={index} title="Công thức cần kiểm tra" className="font-mono text-sm text-amber-800 whitespace-pre-wrap break-words">{part}</span>;
                 }
               } else if (part.startsWith('$') && part.endsWith('$')) {
-                const formula = sanitizeLatexFormula(part.slice(1, -1).trim());
+                const formula = part.slice(1, -1).trim();
                 try {
-                  const html = katex.renderToString(formula, { displayMode: false, throwOnError: false });
+                  const html = katex.renderToString(formula, { displayMode: false, throwOnError: true });
                   return (
                     <span
                       key={index}
@@ -170,7 +169,7 @@ const MathViewContent: React.FC<{ content: string }> = ({ content }) => {
                     />
                   );
                 } catch {
-                  return <span key={index} className="font-mono text-sm text-gray-800">{part}</span>;
+                  return <span key={index} title="Công thức cần kiểm tra" className="font-mono text-sm text-amber-800 whitespace-pre-wrap break-words">{part}</span>;
                 }
               } else {
                 return <span key={index} className="whitespace-pre-wrap break-words">{part}</span>;

@@ -71,7 +71,7 @@ export async function extractTextFromPdf(
 
     if (onProgress) onProgress(`Đang xử lý và chuẩn hóa ${pageCount} trang văn bản...`);
     signal?.throwIfAborted();
-    const cleanedText = cleanPdfExamText(chunks.join(''));
+    const cleanedText = cleanPdfExamText(chunks.join('\n\n'));
     checkDocumentText(cleanedText.length);
 
     // Estimate number of recognized questions using examParser

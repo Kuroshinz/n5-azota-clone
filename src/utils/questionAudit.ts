@@ -1,3 +1,6 @@
+import katex from 'katex';
+import { normalizeMathFormulas, splitNormalizedMath } from '../parser/mathConverter';
+import { splitMarkdownImages } from '../parser/markdownImages';
 import type { Question } from '../types/exam';
 
 const clean = (text = '') => text.normalize('NFC').trim().replace(/\s+/g, ' ');
@@ -19,6 +22,26 @@ export function auditQuestions(questions: Question[]) {
     const stem = clean(q.content);
     if (!stem) return;
     const items = type === 'true_false' ? q.subItems ?? [] : type === 'multiple_choice' ? q.options ?? [] : [];
+    const formulaFields = [
+      { label: 'Câu hỏi', content: q.content },
+      ...items.map((item, i) => ({ label: 'Phương án/ý ' + (i + 1), content: item.content })),
+      { label: 'Lời giải', content: q.explanation ?? '' },
+    ];
+    for (const field of formulaFields) {
+      if (!/[$\\]|[₀-₉⁰¹²³⁴⁵⁶⁷⁸⁹]/.test(field.content)) continue;
+      const invalid = splitMarkdownImages(normalizeMathFormulas(field.content)).some(segment => {
+        if (segment.kind === 'image') return false;
+        return splitNormalizedMath(segment.value).some((part, i) => {
+          if (i % 2 === 0) return /(?<!\\)\$/.test(part) || /\\(?:frac|sqrt|mathrm|text)\b/.test(part);
+          const display = part.startsWith('$');
+          try {
+            katex.renderToString(part.slice(display ? 2 : 1, display ? -2 : -1), { throwOnError: true, displayMode: display });
+            return false;
+          } catch { return true; }
+        });
+      });
+      if (invalid) warnings[index].push(field.label + ': công thức chưa hợp lệ; đối chiếu tệp gốc.');
+    }
     const values = items.map(i => clean(i.content)).filter(Boolean);
     if (new Set(values).size !== values.length)
       warnings[index].push(type === 'true_false' ? 'Có ý đúng/sai trùng nội dung.' : 'Có phương án trùng nội dung.');
