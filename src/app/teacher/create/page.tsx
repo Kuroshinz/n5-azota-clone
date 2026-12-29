@@ -9,7 +9,7 @@ import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import {useParsedExamSource} from '../../../hooks/useParsedExamSource';
 import {parseQuestionsInBrowser} from '../../../parser/questionWorkerClient';
-import { checkDocumentInput, checkDocumentText, checkSourceEdit, DocumentBoundaryError } from '../../../parser/documentLimits';
+import { checkDocumentInput, checkDocumentText, checkSourceEdit, DocumentBoundaryError,parsePdfPageRange } from '../../../parser/documentLimits';
 import { extractDocxInBrowser } from '../../../parser/docxWorkerClient';
 import { cleanPdfExamText, normalizePdfInlineChoices } from '../../../parser/pdfTextCleanup';
 import { ExamQuestionReview } from '../../../components/ExamQuestionReview';
@@ -277,7 +277,7 @@ export default function CreateExamPage() {
           const buffer=await file.arrayBuffer();
           if(!operation.isCurrent())return;
           if(ext==='pdf'){
-            const {extractTextFromPdf,parsePdfPageRange}=await import('../../../parser/pdfExtractor');
+            const {extractTextFromPdf}=await import('../../../parser/pdfExtractor');
             if(!operation.isCurrent())return;
             const result=await extractTextFromPdf(buffer,progress,operation.signal,false,parsePdfPageRange(selectedPages));
             if(!result.rawText?.trim())throw new Error('PDF không có lớp chữ. Hãy dùng bản Word hoặc PDF có thể chọn chữ.');

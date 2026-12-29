@@ -1,20 +1,9 @@
 import { PDFParse } from 'pdf-parse';
-import { checkDocumentInput, checkDocumentText, DocumentBoundaryError, documentTooLarge, MAX_PDF_PAGES } from './documentLimits';
+import { checkDocumentInput, checkDocumentText, DocumentBoundaryError, documentTooLarge, MAX_PDF_PAGES, type PdfPageRange } from './documentLimits';
 import { parseExamText } from './examParser';
 import {cleanPdfExamText} from './pdfTextCleanup';
 export {cleanPdfExamText,normalizePdfInlineChoices} from './pdfTextCleanup';
 
-
-export type PdfPageRange = { start: number; end: number };
-/** Empty means all pages. A range is inclusive and cannot silently clamp. */
-export function parsePdfPageRange(value: string): PdfPageRange | undefined {
-  if (!value.trim()) return;
-  const match=/^\s*(\d{1,3})(?:\s*[-–]\s*(\d{1,3}))?\s*$/.exec(value);
-  const start=Number(match?.[1]),end=Number(match?.[2]??match?.[1]);
-  if(!match||start<1||end<start||end>MAX_PDF_PAGES)
-    throw new DocumentBoundaryError(422,'Khoảng trang PDF không hợp lệ. Nhập ví dụ 1-4 hoặc 5.');
-  return {start,end};
-}
 
 export interface ExtractedPdfResult {
   rawText: string;

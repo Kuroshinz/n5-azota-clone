@@ -1,6 +1,6 @@
 import {beforeEach,describe,it,expect,vi} from 'vitest';
-import {extractTextFromPdf,parsePdfPageRange} from '../src/parser/pdfExtractor';
-import {MAX_DOCUMENT_TEXT_CHARS,MAX_PDF_PAGES} from '../src/parser/documentLimits';
+import {extractTextFromPdf} from '../src/parser/pdfExtractor';
+import {MAX_DOCUMENT_TEXT_CHARS,MAX_PDF_PAGES,parsePdfPageRange} from '../src/parser/documentLimits';
 const mocks=vi.hoisted(()=>({getText:vi.fn(),destroy:vi.fn()}));
 vi.mock('pdf-parse',()=>({PDFParse:class{getText=mocks.getText;destroy=mocks.destroy;static setWorker(){}}}));
 describe('PDF extraction boundaries',()=>{

@@ -271,7 +271,7 @@ function wrapPhysicsNotation(text: string): string {
     const boundary = /[,;](?=[ \t])|[ \t]+(?:với|trong đó|khi|nếu)(?=[ \t])|\.(?=[ \t]+\p{L})/u.exec(rest);
     const end = boundary?.index ?? rest.length;
     const candidate = rest.slice(0,end).replace(/[.?!; \t]+$/,'');
-    if (!candidate.includes('=') || !/[πωλΔΩμαβθφϕγερστ₀-₉⁰¹²³⁴⁵⁶⁷⁸⁹]/u.test(candidate) ||
+    if (/\b(?:m|cm|km|rad|kg)[ \t]*\/[ \t]*s\b/.test(candidate) || !candidate.includes('=') || !/[πωλΔΩμαβθφϕγερστ₀-₉⁰¹²³⁴⁵⁶⁷⁸⁹]/u.test(candidate) ||
         !/^[A-Za-z0-9πωλΔΩμαβθφϕγερστ₀-₉⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻=+*/^(),. \t-]{3,220}$/u.test(candidate)) return line;
     if ((candidate.match(/[A-Za-z]+/g) ?? []).some(word =>
       !/^(?:[A-Za-z]|x[st]|[a-z][A-Z]|[A-Z]{2}|sin|cos|tan|cot)$/u.test(word))) return line;

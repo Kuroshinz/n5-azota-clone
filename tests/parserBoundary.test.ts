@@ -35,6 +35,16 @@ describe('parser fallback upload boundary',()=>{
     res=await docx(request('docx',file('paper.docx',new Uint8Array([80,75,3,4,1])),{'x-zenox-expected-user':'teacher-a'}));
     expect(res.status).toBe(200);expect(mocks.docx).toHaveBeenCalledTimes(1);
   });
+  it('passes a validated page range to the shared extractor and rejects malformed ranges',async()=>{
+    const url='http://localhost/api/parser/pdf?pages=5-9';
+    const response=await pdf(new NextRequest(url,{method:'POST',body:file('paper.pdf')}));
+    expect(response.status).toBe(200);
+    expect(mocks.pdf.mock.calls[0][4]).toEqual({start:5,end:9});
+    mocks.pdf.mockClear();
+    const invalid=await pdf(new NextRequest('http://localhost/api/parser/pdf?pages=9-2',{method:'POST',body:file('paper.pdf')}));
+    expect(invalid.status).toBe(422);
+    expect(mocks.pdf).not.toHaveBeenCalled();
+  });
   it('rejects invalid, empty, duplicate and oversize files without parsing',async()=>{
     const duplicate=file('a.pdf');duplicate.append('file',new Blob(['%PDF-1.4']),'b.pdf');
     for(const f of [file('paper.pdf','fake'),file('paper.txt'),file('paper.pdf',''),duplicate,new FormData()]){

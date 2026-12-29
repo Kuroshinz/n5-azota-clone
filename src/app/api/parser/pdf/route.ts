@@ -1,5 +1,6 @@
 import {NextRequest} from 'next/server';
-import {extractTextFromPdf,parsePdfPageRange} from '@/parser/pdfExtractor';
+import {extractTextFromPdf} from '@/parser/pdfExtractor';
+import {parsePdfPageRange} from '@/parser/documentLimits';
 import {parseDocumentUpload} from '@/server/parserUpload';
 
 export const dynamic='force-dynamic';
