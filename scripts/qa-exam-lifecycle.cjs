@@ -46,7 +46,9 @@ try{
  const oldCount=await t.request.delete(base+'/api/exams/'+id,{headers:{'x-exam-edit-revision':latest.editRevision,'x-zenox-confirm-purge-count':'1'}});assert.equal(oldCount.status(),409,await oldCount.text());
  const denied=await s.request.delete(base+'/api/exams/'+id,{headers:{'x-exam-edit-revision':latest.editRevision,'x-zenox-confirm-purge-count':'3'}});assert.equal(denied.status(),403,await denied.text());
  await page.goto(base+'/teacher/exams');const card=page.locator('div.group').filter({has:page.getByRole('heading',{name:'Lifecycle QA',exact:true})});
- await card.waitFor();assert.equal(await page.getByRole('button',{name:'Dạng danh sách'}).getAttribute('aria-pressed'),'true');
+ await card.waitFor();assert.equal(await page.getByRole('button',{name:'Dạng thẻ'}).getAttribute('aria-pressed'),'true');
+  await page.setViewportSize({width:390,height:844});assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'Exam cards mobile overflow');await page.setViewportSize({width:1280,height:800});
+  await page.getByRole('button',{name:'Dạng danh sách'}).click();assert.equal(await page.getByRole('button',{name:'Dạng danh sách'}).getAttribute('aria-pressed'),'true');await card.waitFor();
  await page.getByRole('button',{name:'Dạng thẻ'}).click();assert.equal(await page.getByRole('button',{name:'Dạng thẻ'}).getAttribute('aria-pressed'),'true');await card.waitFor();
  await page.getByRole('button',{name:'Dạng danh sách'}).click();await page.setViewportSize({width:390,height:844});assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'Exam list mobile overflow');await page.setViewportSize({width:1280,height:800});
 
