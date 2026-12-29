@@ -8,6 +8,7 @@ export interface ExtractedPdfResult {
   rawText: string;
   pageCount: number;
   questionCount: number;
+  emptyPageNumbers: number[];
 }
 
 // The browser engine is served from the bundled, same-origin worker.
@@ -54,6 +55,7 @@ export async function extractTextFromPdf(
     if (!Number.isSafeInteger(pageCount) || pageCount < 1) throw new DocumentBoundaryError(422, 'PDF không có số trang hợp lệ.');
     if (pageCount > MAX_PDF_PAGES) documentTooLarge('PDF vượt quá 300 trang.');
     if (first.pages.length !== 1 || first.pages[0].num !== 1) throw new DocumentBoundaryError(422, 'Không thể đọc trang đầu tiên của PDF.');
+    const emptyPageNumbers = first.pages.filter(page => typeof page.text === 'string' && !page.text.trim()).map(page => page.num);
     const chunks = [first.text || ''];
     let chars = chunks[0].length;
     checkDocumentText(chars);
@@ -63,6 +65,7 @@ export async function extractTextFromPdf(
       const result = await parser.getText({partial});
       signal?.throwIfAborted();
       if (result.total !== pageCount || result.pages.length !== partial.length) throw new DocumentBoundaryError(422, 'Không thể đọc đầy đủ các trang PDF.');
+      emptyPageNumbers.push(...result.pages.filter(page => typeof page.text === 'string' && !page.text.trim()).map(page => page.num));
       const chunk = result.text || '';
       chars += chunk.length;
       checkDocumentText(chars);
@@ -82,6 +85,7 @@ export async function extractTextFromPdf(
       rawText: cleanedText,
       pageCount,
       questionCount,
+      emptyPageNumbers,
     };
   } catch (err: any) {
     signal?.throwIfAborted();

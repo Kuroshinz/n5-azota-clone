@@ -4,6 +4,7 @@ import JSZip from 'jszip';
 import { normalizeMathFormulas, splitNormalizedMath } from '../src/parser/mathConverter';
 import { convertDocxHtmlToExamText, extractTextAndImagesFromDocx } from '../src/parser/wordExtractor';
 import { parseExamText } from '../src/parser/examParser';
+import { cleanPdfExamText } from '../src/parser/pdfTextCleanup';
 import { auditQuestions } from '../src/utils/questionAudit';
 
 function assertRenderable(text: string) {
@@ -59,6 +60,14 @@ describe('Physics import and formula regressions', () => {
     zip.file('word/document.xml','<?xml version="1.0" encoding="UTF-8"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>Câu 1. Tốc độ cực đại?</w:t></w:r></w:p><w:p><w:r><w:t>A. 1</w:t></w:r></w:p><w:p><w:r><w:rPr><w:u w:val="single"/></w:rPr><w:t>B.</w:t></w:r><w:r><w:t xml:space="preserve"> 2</w:t></w:r></w:p><w:p><w:r><w:t>C. 3</w:t></w:r></w:p><w:p><w:r><w:t>D. 4</w:t></w:r></w:p></w:body></w:document>');
     const extracted=await extractTextAndImagesFromDocx(await zip.generateAsync({type:'arraybuffer'}));
     expect(parseExamText(extracted.rawText).questions[0].correctAnswer).toBe('B');
+  });
+
+  it('does not turn a PDF answer table into additional questions', () => {
+    const clean=cleanPdfExamText('Câu 1: Tốc độ?\nA. 1\nB. 2\nC. 3\nD. 4\nBẢNG ĐÁP ÁN:\n1. B');
+    expect(clean).toContain('1. B');
+    const paper=parseExamText(clean);
+    expect(paper.questions).toHaveLength(1);
+    expect(paper.questions[0].correctAnswer).toBe('B');
   });
 
   it('flags unrenderable math in the review, without changing the answer', () => {

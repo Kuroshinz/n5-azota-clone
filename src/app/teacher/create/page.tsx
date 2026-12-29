@@ -149,6 +149,7 @@ export default function CreateExamPage() {
     imageCount?: number;
     pageCount?: number;
     detectedQuestions?: number;
+    emptyPageNumbers?: number[];
   } | null>(null);
 
   const [publishedExam, setPublishedExam] = useState<Exam | null>(null);
@@ -270,7 +271,7 @@ export default function CreateExamPage() {
             if(!operation.isCurrent())return;
             const result=await extractTextFromPdf(buffer,progress,operation.signal,false);
             if(!result.rawText?.trim())throw new Error('PDF không có lớp chữ. Hãy dùng bản Word hoặc PDF có thể chọn chữ.');
-            local={text:result.rawText,info:{fileName:file.name,fileType:ext,fileSize:`${(file.size/(1024*1024)).toFixed(1)} MB`,pageCount:result.pageCount,detectedQuestions:result.questionCount}};
+            local={text:result.rawText,info:{fileName:file.name,fileType:ext,fileSize:`${(file.size/(1024*1024)).toFixed(1)} MB`,pageCount:result.pageCount,detectedQuestions:result.questionCount,emptyPageNumbers:result.emptyPageNumbers}};
           }else{
             const result=await extractDocxInBrowser(buffer,operation.signal);
             if(!result.rawText?.trim())throw new Error('Không tìm thấy nội dung trong file Word.');
@@ -304,7 +305,7 @@ export default function CreateExamPage() {
           const data=await res.json();
           if(!data.success||typeof data.text!=='string'||!data.text.trim())throw new Error(data.error||'Tài liệu không có nội dung văn bản có thể đọc.');
           text=data.text;
-          info={fileName:file.name,fileType:ext,fileSize:data.fileSize||sizeKb,pageCount:data.pageCount,detectedQuestions:data.questionCount,imageCount:data.imageCount};
+          info={fileName:file.name,fileType:ext,fileSize:data.fileSize||sizeKb,pageCount:data.pageCount,detectedQuestions:data.questionCount,imageCount:data.imageCount,emptyPageNumbers:Array.isArray(data.emptyPageNumbers)?data.emptyPageNumbers.filter((n:unknown)=>Number.isSafeInteger(n)&&Number(n)>0):undefined};
         }
       }else{
         progress('Đang đọc văn bản...');
@@ -693,6 +694,11 @@ export default function CreateExamPage() {
                 </button>
               </div>
 
+              {!!extractedInfo?.emptyPageNumbers?.length && (
+                <p role="status" className="mt-2 text-xs font-medium text-amber-800">
+                  PDF có {extractedInfo.emptyPageNumbers.length} trang không chứa văn bản: {extractedInfo.emptyPageNumbers.slice(0, 12).join(', ')}{extractedInfo.emptyPageNumbers.length > 12 ? '…' : ''}. Kiểm tra tệp gốc để tránh thiếu câu hoặc hình.
+                </p>
+              )}
               {extractedInfo && (
                 <div className="flex flex-wrap items-center gap-2">
                   <span className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[10px] font-bold uppercase ${

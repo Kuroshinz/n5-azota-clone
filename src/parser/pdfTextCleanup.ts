@@ -74,6 +74,12 @@ export function cleanPdfExamText(rawText: string): string {
 
   text = filteredLines.join('\n');
 
+  // An explicitly headed answer table is data, not a sequence of questions.
+  // Preserve it through numbering and inline-choice cleanup.
+  const answerHeading = /(?:^|\n)[ \t]*(?:BẢNG ĐÁP ÁN|BẢNG TRẢ LỜI|ANSWER KEY)(?=[ \t.:\r\n]|$)/i.exec(text);
+  const answerTail = answerHeading ? text.slice(answerHeading.index) : '';
+  if (answerHeading) text = text.slice(0, answerHeading.index);
+
   // 3. Normalize Câu / Bài headers (e.g. "CÂU 1.", "Câu 1 :", "Bài 1.", "[Câu 1]", "Câu 1 -")
   text = text
     .replace(/(?:^|\n)\[?(?:C[AÂ]U|B[AÀ]I|QUESTION)\s*(\d+)\]?[\s.:\-–—\/]+/gi, '\nCâu $1: ')
@@ -85,6 +91,8 @@ export function cleanPdfExamText(rawText: string): string {
 
   // 5. Normalize inline options (A, B, C, D on the same line)
   text = normalizePdfInlineChoices(text);
+
+  if (answerTail) text += '\n' + answerTail;
 
   // 6. Clean up excessive consecutive blank lines (limit to max 2)
   text = text.replace(/\n{3,}/g, '\n\n').trim();
