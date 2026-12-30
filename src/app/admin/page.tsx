@@ -1,4 +1,5 @@
 'use client';
+import {GuideNotice} from '@/components/GuideNotice';
 import {BanHistory,BanButton} from '@/components/AdminBans';
 import {AdminExamIp} from '@/components/AdminExamIp';
 import {activityView} from '@/utils/activityView';
@@ -1056,6 +1057,7 @@ function AdminForAccount() {
 
       {/* Main Admin Content */}
       <main className="mx-auto max-w-7xl px-3 sm:px-6 pt-6">
+        <GuideNotice topic="moderation" className="mb-4"/>
         {statsError && (
           <div role="alert" className="mb-4 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-950">
             <p className="font-semibold">Chưa xác minh được dữ liệu hệ thống</p>

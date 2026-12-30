@@ -4,6 +4,16 @@ const assert=require('node:assert/strict');
 const base='http://127.0.0.1:'+Number(process.env.QA_PORT||3108),route='/api/classroom';
 assert.equal(process.env.ZENOX_QA_LOCAL_DB,'1');assert.equal(process.env.DATABASE_URL,process.env.ZENOX_CLASSROOM_QA_URL);
 const db=new URL(process.env.DATABASE_URL);assert.equal(db.protocol,'postgresql:');assert.equal(db.hostname,'127.0.0.1');assert.equal(db.pathname,'/zenox_qa_classroom');assert.ok(db.port);assert.equal(db.search,'');assert.equal(db.hash,'');
+async function enterRoom(page,trigger){
+ await trigger.waitFor();
+ const wasRoom=new URL(page.url()).searchParams.has('room');
+ await trigger.click();
+ if(!wasRoom){
+   await page.locator('.zx-room-preflight').waitFor();
+   assert.equal(await page.locator('.zd-side').isVisible(),false);
+   await page.getByRole('button',{name:/^(Bắt đầu làm bài|Tiếp tục làm bài|Làm lại bài giao)$/}).click();
+ }
+}
 (async()=>{const browser=await chromium.launch({headless:true,args:['--no-sandbox']});
 try{for(const viewport of [{width:1280,height:800},{width:390,height:844}]){
   const [teacher,student]=await Promise.all([browser.newContext({viewport}),browser.newContext({viewport})]),tag=String(viewport.width).padStart(5,'0');
@@ -26,11 +36,20 @@ try{for(const viewport of [{width:1280,height:800},{width:390,height:844}]){
   await t.getByText('Đã giao đề và lưu phiên bản cố định.',{exact:true}).waitFor();
   const assignment=(await (await teacher.request.get(base+route)).json()).owned.find(a=>a.title===id);
   assert.equal(assignment.attempt_limit,2);
-  await s.goto(base+'/classroom');await s.getByRole('button',{name:'Bắt đầu bài giao',exact:true}).click();
+  await s.goto(base+'/classroom');await enterRoom(s,s.getByRole('button',{name:'Bắt đầu bài giao',exact:true}));
   await s.locator('[data-zenox-taking-exam="true"]').waitFor();assert.equal(await s.locator('.zx-snow').isVisible(),false);
-  await s.getByRole('radio',{name:'A. Chọn A'}).check();await s.getByRole('button',{name:'Nộp bài giao'}).click();
+  assert.ok(new URL(s.url()).searchParams.get('room'));
+  assert.equal(await s.locator('#classroom-assigned').count(),0);
+  assert.equal(await s.locator('.zd-side').isVisible(),false);
+  assert.ok(await s.getByRole('navigation',{name:'Điều hướng câu hỏi'}).isVisible());
+  assert.equal(await s.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),true);
+  await s.getByRole('radio',{name:'A. Chọn A'}).check();
+  await s.getByRole('button',{name:'Câu 1 · đã trả lời'}).click();
+  assert.equal(await s.getByRole('progressbar',{name:'Số câu đã hoàn thành'}).getAttribute('value'),'1');
+  await s.getByRole('button',{name:'Nộp bài giao'}).click();
   await s.getByText('Đã nộp: 10/10 điểm',{exact:true}).waitFor();
-  await s.getByRole('button',{name:'Làm lại bài giao'}).click();await s.getByRole('radio',{name:'B. Chọn B'}).check();
+  assert.equal(new URL(s.url()).searchParams.has('room'),false);
+  await enterRoom(s,s.getByRole('button',{name:'Làm lại bài giao'}));await s.getByRole('radio',{name:'B. Chọn B'}).check();
   await s.getByRole('button',{name:'Nộp bài giao'}).click();
   await s.getByText('Đã nộp: 0/10 điểm',{exact:true}).waitFor();
   assert.equal(await s.getByRole('button',{name:'Làm lại bài giao'}).count(),0);
@@ -54,7 +73,7 @@ try{for(const viewport of [{width:1280,height:800},{width:390,height:844}]){
   try{await prisma.$executeRawUnsafe("INSERT INTO zenox_assignment_attempts (id,assignment_id,user_id,started_at,deadline,attempt_no) VALUES ($1,$2,$3,now()-interval '3 minutes',now()-interval '2 minutes',1)",expiredId,second.id,learner.id);}
   finally{await prisma.$disconnect();}
   await s.goto(base+'/classroom');
-  await s.getByRole('button',{name:'Bắt đầu lượt mới',exact:true}).click();
+  await enterRoom(s,s.getByRole('button',{name:'Bắt đầu lượt mới',exact:true}));
   await s.getByRole('radio',{name:'A. Chọn A'}).waitFor();
   const wsAfter=(await (await student.request.get(base+route)).json()).assigned.find(a=>a.id===second.id);
   assert.equal(wsAfter.attempt_no,2);

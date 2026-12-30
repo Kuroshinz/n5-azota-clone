@@ -3,7 +3,7 @@
 import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
-import { Home, Settings, LogOut, BookOpen, Plus, History, Shield, ChevronRight, LogIn, UsersRound, LayoutDashboard, Moon, Sun, ClipboardList } from 'lucide-react';
+import { Home, Settings, LogOut, BookOpen, Plus, History, Shield, ChevronRight, LogIn, UsersRound, LayoutDashboard, Moon, Sun, ClipboardList, BookOpenCheck } from 'lucide-react';
 import { useAuth } from '@/context/AuthContext';
 import Snowfall from './Snowfall';
 
@@ -12,6 +12,7 @@ function section(path: string) {
   if(path==='/teacher/dashboard') return 'Tổng quan giáo viên';
   if (path === '/classroom') return 'Lớp học';
   if (path === '/admin') return 'Quản trị hệ thống';
+  if (path === '/guide') return 'Hướng dẫn sử dụng';
   if (path === '/settings') return 'Cài đặt tài khoản';
   if (path === '/teacher/create') return 'Tạo đề mới';
   if (path.startsWith('/teacher/edit/')) return 'Chỉnh sửa đề';
@@ -26,7 +27,7 @@ export function Workspace({children}: {children: React.ReactNode}) {
   const { user, logout, loading,sessionUnavailable,classroomRole,classroomRoleUnavailable,refreshClassroomRole } = useAuth();
   const teacher=classroomRole==='teacher';
   const teacherRoute=path.startsWith('/teacher/');
-  const onboarding=!!user&&classroomRole===null&&!['/classroom','/login','/register','/forgot-password','/settings','/admin'].includes(path)&&!path.startsWith('/exam/');
+  const onboarding=!!user&&classroomRole===null&&!['/classroom','/login','/register','/forgot-password','/settings','/admin','/guide'].includes(path)&&!path.startsWith('/exam/');
   const rejectedTeacher=!!user&&classroomRole==='student'&&teacherRoute;
   useEffect(()=>{if(onboarding||rejectedTeacher)router.replace('/classroom');},[onboarding,rejectedTeacher,router]);
   const [compact, setCompact] = useState(false);
@@ -46,6 +47,7 @@ export function Workspace({children}: {children: React.ReactNode}) {
     return () => {window.removeEventListener('hashchange', sync);window.removeEventListener('popstate',sync);};
   }, [path]);
 
+  if (path==='/guide'&&!user) return <div className="min-h-screen bg-slate-50">{children}</div>;
   if (['/login','/register','/forgot-password'].includes(path)) return <div className="zx-auth"><Snowfall/>{children}</div>;
   if (path.endsWith('/print') && (!teacherRoute||teacher)) return <>{children}</>;
   const result = path.includes('/result/');
@@ -63,6 +65,7 @@ export function Workspace({children}: {children: React.ReactNode}) {
     ...(user&&!teacher&&!student?[{href:'/classroom',title:'Classroom',label:'Classroom',icon:UsersRound,active:path==='/classroom'}]:[]),
     { href:'/#history', title:'Lịch sử', label:'Lịch sử', icon:History, active:history || result },
     ...(user?.role === 'ADMIN' || user?.role === 'OWNER' ? [{ href:'/admin', title:'Quản trị', label:'Quản trị', icon:Shield, active:path === '/admin' }] : []),
+    { href:'/guide', title:'Hướng dẫn sử dụng', label:'Hướng dẫn', icon:BookOpenCheck, active:path==='/guide' },
     { href:'/settings', title:'Cài đặt', label:'Cài đặt', icon:Settings, active:path === '/settings' }
   ];
   function toggle() {
@@ -105,7 +108,7 @@ export function Workspace({children}: {children: React.ReactNode}) {
           : <Link href="/login" title="Đăng nhập" aria-label="Đăng nhập"><LogIn size={20}/><span>Đăng nhập</span></Link>)}
         {user&&<div className="zd-profile"><span className="zd-profile-avatar" aria-hidden="true">{user.fullName?.trim().slice(0,1).toUpperCase()||'U'}</span><span className="zd-profile-info"><strong>{user.fullName}</strong><small>{teacher?'Giáo viên':student?'Học sinh':'Tài khoản'}</small></span></div>}
       </nav>
-      {onboarding||rejectedTeacher?<div className="p-6" role="status">Đang chuyển tới Classroom…</div>:user&&classroomRole===undefined&&!['/classroom','/admin','/settings'].includes(path)&&!path.startsWith('/exam/')?<div className="p-6" role="status">{classroomRoleUnavailable?<><p>Chưa xác nhận được vai trò tài khoản.</p><button className="zenox-primary rounded-lg px-4 py-2 mt-2" onClick={()=>void refreshClassroomRole()}>Thử lại</button></>:'Đang xác nhận vai trò…'}</div>:children}
+      {onboarding||rejectedTeacher?<div className="p-6" role="status">Đang chuyển tới Classroom…</div>:user&&classroomRole===undefined&&!['/classroom','/admin','/settings','/guide'].includes(path)&&!path.startsWith('/exam/')?<div className="p-6" role="status">{classroomRoleUnavailable?<><p>Chưa xác nhận được vai trò tài khoản.</p><button className="zenox-primary rounded-lg px-4 py-2 mt-2" onClick={()=>void refreshClassroomRole()}>Thử lại</button></>:'Đang xác nhận vai trò…'}</div>:children}
     </div>
   );
 }

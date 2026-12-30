@@ -893,3 +893,80 @@ body,
 .zx-activity span{margin-inline-start:auto;padding-inline:6px;font-weight:600}
 :is(.zx-activity,.zx-key-cell) select{min-width:0;max-width:100%;border-radius:9px;padding:8px 10px;border:1px solid var(--line);background:var(--paper);color:var(--ink);font-size:14px}
 @media(max-width:600px){.zx-activity select{flex:1 1 100%}.zx-key-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.zx-key-cell{padding:7px}.zx-key-cell select{padding:7px 2px}}
+
+/* First-run guidance, scoped to the account and dismissed per topic. */
+.zx-guide-tip{display:flex;align-items:flex-start;gap:12px;min-width:0;padding:13px 14px;border:1px solid var(--zenox-line,#dbe3ef);border-radius:12px;background:var(--zenox-surface,#fff);color:var(--zenox-ink,#16283e);box-shadow:0 1px 3px #16283e06}
+.zx-guide-tip-icon{display:grid;place-items:center;flex:none;width:34px;height:34px;border-radius:9px;background:var(--zenox-soft,#eaf0ff);color:var(--zenox-green,#2459ce)}
+.zx-guide-tip-body{flex:1;min-width:0;overflow-wrap:anywhere}
+.zx-guide-tip-body>p:nth-child(2){color:var(--zenox-muted,#53657b)}
+.zx-guide-dismiss{display:grid;place-items:center;flex:none;width:30px;height:30px;border-radius:7px;color:var(--zenox-muted,#53657b)}
+.zx-guide-dismiss:hover{background:var(--zenox-soft,#eaf0ff)}
+.zx-guide-link{font-weight:700;font-size:.8125rem;color:var(--zenox-green,#2459ce);text-decoration:underline;text-underline-offset:3px}
+.zx-guide-tip-body .zx-guide-link{display:inline-block;margin-top:6px}
+.zx-guide-page{color:var(--zenox-ink,#172b43)}
+.zx-guide-layout{display:grid;grid-template-columns:minmax(0,1fr);gap:20px;margin-top:20px;align-items:start}
+.zx-guide-toc,.zx-guide-article{min-width:0;background:var(--zenox-surface,#fff);border:1px solid var(--zenox-line,#dbe3ef);border-radius:14px;padding:16px}
+.zx-guide-toc{display:grid;gap:14px}
+.zx-guide-toc p{font-size:.73rem;text-transform:uppercase;letter-spacing:.04em;font-weight:700;color:var(--zenox-muted,#53657b);margin-bottom:4px}
+.zx-guide-toc a{display:block;font-size:.86rem;padding:6px 8px;border-radius:6px;overflow-wrap:anywhere}
+.zx-guide-toc a:hover,.zx-guide-toc a:focus-visible{background:var(--zenox-soft,#eaf0ff);color:var(--zenox-green,#2459ce)}
+.zx-guide-article{scroll-margin-top:85px;overflow-wrap:anywhere}
+.zx-guide-article li{line-height:1.65;color:var(--zenox-muted,#43566b)}
+.zx-guide-sample{white-space:pre-wrap;overflow-wrap:anywhere;background:var(--zenox-canvas,#f2f5f8);padding:12px;border-radius:8px;font:12px/1.6 ui-monospace,SFMono-Regular,Consolas,monospace}
+@media(min-width:900px){.zx-guide-layout{grid-template-columns:220px minmax(0,1fr)}.zx-guide-toc{position:sticky;top:82px;max-height:calc(100dvh - 100px);overflow:auto}}
+@media(max-width:660px){.zx-guide-tip{padding:10px;gap:8px}.zx-guide-tip-icon{width:29px;height:29px}.zx-guide-toc{gap:8px}.zx-guide-toc>div{display:flex;flex-wrap:wrap;gap:4px}.zx-guide-toc p{width:100%}.zx-guide-toc a{background:var(--zenox-canvas,#f2f5f8)}}
+
+/* Classroom has a dedicated exam surface, including on reload and resume. */
+.zd:has(.zx-class-room){padding:0!important;background:#f2f5f8!important;color:#172b43}
+.zd:has(.zx-class-room)>.zd-side,.zd:has(.zx-class-room) .zx-snow{display:none}
+.zx-class-room{min-width:0;min-height:100dvh;background:#f2f5f8;color:#172b43}
+.zx-room-header{position:sticky;top:0;z-index:30;display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:16px;background:white;border-bottom:1px solid #dce4ee;padding:12px clamp(12px,3vw,40px)}
+.zx-room-heading{min-width:0}
+.zx-room-heading p{font-size:.75rem;color:#53657b;font-weight:650;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.zx-room-heading h1{font-size:clamp(15px,2vw,22px);font-weight:800;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.zx-room-back{display:flex;align-items:center;gap:7px;padding:8px 10px;border:1px solid #dbe3ef;border-radius:9px;color:#2459ce;font-size:.82rem;font-weight:700}
+.zx-room-clock{display:flex;align-items:center;gap:7px;background:#eaf0ff;color:#1645b1;border-radius:9px;padding:8px 12px}
+.zx-room-clock[data-urgent=true]{background:#fef2f2;color:#b91c1c}
+.zx-room-clock span{display:block;font-size:10px;font-weight:600}
+.zx-room-clock strong{display:block;font-size:1.2rem;font-variant-numeric:tabular-nums}
+.zx-room-layout{display:grid;grid-template-columns:minmax(0,1fr) 300px;grid-template-areas:"notice notice" "questions side";gap:16px;align-items:start;max-width:1450px;margin:auto;padding:16px clamp(12px,3vw,36px) 36px}
+.zx-room-notices{grid-area:notice;min-width:0;display:grid;gap:8px}
+.zx-room-notices>p{overflow-wrap:anywhere}
+.zx-room-side{grid-area:side;position:sticky;top:88px;display:grid;gap:13px;background:white;border:1px solid #dbe3ef;border-radius:14px;padding:16px;min-width:0;max-height:calc(100dvh - 105px);overflow:auto}
+.zx-room-side-heading{display:flex;align-items:center;justify-content:space-between;gap:6px;font-size:.85rem}
+.zx-room-side-heading strong{display:flex;align-items:center;gap:5px}
+.zx-room-side-heading>span{font-weight:700;color:#2459ce;white-space:nowrap}
+.zx-room-side progress{width:100%;height:8px;accent-color:#2459ce}
+.zx-room-question-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(35px,1fr));gap:6px;max-height:300px;overflow:auto}
+.zx-room-question-grid button{height:36px;border:1px solid #d7e0eb;border-radius:7px;background:white;font-weight:700;font-size:13px}
+.zx-room-question-grid button[data-answer-state=done]{background:#e1f3ed;color:#096349;border-color:#88cdb5}
+.zx-room-question-grid button[data-answer-state=partial]{background:#fff3cf;color:#875508;border-color:#ebd292}
+.zx-room-actions{display:grid;gap:8px}
+.zx-room-actions>button{width:100%}
+.zx-room-questions{grid-area:questions;min-width:0;display:grid;gap:18px}
+.zx-room-question{scroll-margin-top:100px;background:white;border-color:#dbe3ef}
+.zx-room-question>legend{background:#f2f5f8;padding:4px 10px;border-radius:6px;color:#1645b1}
+.zx-room-question img{max-width:100%;height:auto}
+.zx-room-question .katex-display{max-width:100%;overflow-x:auto;overflow-y:hidden}
+.zx-room-option[data-selected=true]{border-color:#2459ce;background:#eaf0ff}
+.zx-room-option input{margin-top:4px;accent-color:#2459ce}
+.zx-room-preflight{width:min(100% - 24px,680px);margin:auto;padding:24px 0;display:grid;gap:14px}
+.zx-room-preflight>.zx-room-back{justify-self:start}
+.zx-room-preflight-title{background:white;border:1px solid #dbe3ef;border-radius:16px;padding:22px;display:grid;gap:8px}
+.zx-room-preflight-title h1{font-size:clamp(20px,3vw,30px);font-weight:800;overflow-wrap:anywhere}
+.zx-room-preflight-stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.zx-room-preflight-stats>div{background:white;border:1px solid #dbe3ef;border-radius:10px;padding:10px;min-width:0;overflow-wrap:anywhere}
+.zx-room-preflight-stats dt{font-size:12px;color:#53657b}.zx-room-preflight-stats dd{font-size:14px;font-weight:750;margin-top:4px}
+@media(max-width:800px){.zx-room-layout{grid-template-columns:minmax(0,1fr);grid-template-areas:"notice" "side" "questions";gap:10px}.zx-room-side{position:static;max-height:none;padding:12px}.zx-room-question-grid{max-height:132px}.zx-room-header{gap:8px;padding:8px 12px}.zx-room-clock{padding:6px 8px}.zx-room-back span{display:none}.zx-room-question{scroll-margin-top:85px}}
+/* Teacher authoring and assignment steps. */
+.zx-assign-flow{display:grid;gap:12px;background:transparent;border:0;padding:0}
+.zx-assign-step{display:grid;gap:11px;min-width:0;background:var(--zenox-surface,#fff);border:1px solid var(--zenox-line,#dbe3ef);border-radius:12px;padding:14px}
+.zx-assign-step>h3{font-size:1rem;font-weight:750;color:var(--zenox-ink,#16283e)}
+.zx-assign-overview{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.zx-assign-overview>div{background:var(--zenox-canvas,#f2f5f8);border-radius:8px;padding:9px;overflow-wrap:anywhere}
+.zx-assign-overview dt{font-size:.72rem;color:var(--zenox-muted,#53657b)}
+.zx-assign-overview dd{font-weight:700;font-size:.86rem;margin-top:3px}
+
+.zx-class-room:not([data-zenox-taking-exam]){background:var(--zenox-canvas,#f2f5f8);color:var(--zenox-ink,#172b43)}
+.zx-room-preflight-title,.zx-room-preflight-stats>div{background:var(--zenox-surface,#fff);border-color:var(--zenox-line,#dbe3ef)}
+.zx-room-preflight-stats dt{color:var(--zenox-muted,#53657b)}

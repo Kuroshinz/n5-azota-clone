@@ -1,4 +1,5 @@
 'use client';
+import {GuideNotice} from '@/components/GuideNotice';
 import {createImportSession} from '@/utils/importSession';
 import {SessionRetryNotice} from '@/components/SessionRetryNotice';
 import {teacherCreateDraftKey,serializeTeacherCreateDraft,readTeacherCreateDraft,hasTeacherCreateDraft,type TeacherCreateDraft} from '@/utils/teacherCreateDraft';
@@ -90,6 +91,9 @@ Câu 5: Tính diện tích hình chữ nhật có chiều dài bằng 12.5 cm v�
 
 export default function CreateExamPage() {
   const router = useRouter();
+  const [fromClass,setFromClass]=useState('');
+  useEffect(()=>{const value=new URLSearchParams(window.location.search).get('fromClass');if(value&&value.length<=200)setFromClass(value);},[]);
+  const assignHref=(id:string)=>'/classroom?exam='+encodeURIComponent(id)+(fromClass?'&class='+encodeURIComponent(fromClass):'')+'#classroom-library';
   const {user,loading:authLoading,sessionUnavailable,refreshUser}=useAuth();
   const [draftActor,setDraftActor]=useState<string|null>(null);
   useEffect(()=>{if(user)setDraftActor(current=>current??user.id);},[user?.id]);
@@ -582,7 +586,11 @@ export default function CreateExamPage() {
       </div>
 
       <main className="zx-create mx-auto min-w-0 max-w-7xl px-3 sm:px-6 pt-4 sm:pt-6">
-        <div className="mb-4 flex flex-wrap gap-2 rounded-xl border border-slate-200 bg-white p-3 text-sm"><span className="font-bold text-slate-800">{questions.length} câu đã bóc tách</span><span className="text-slate-500">·</span><span>{questions.filter(q=>q.type==='multiple_choice').length} trắc nghiệm</span><span>{questions.filter(q=>q.type==='true_false').length} đúng/sai</span><span>{questions.filter(q=>q.type==='short_answer').length} trả lời ngắn</span></div>
+        {fromClass&&<div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border bg-white p-3 text-sm">
+      <p>Đang tạo đề từ Lớp học. Sau khi lưu, bạn có thể quay lại giao đề cho lớp đã chọn.</p>
+      <Link className="zx-guide-link" href={'/classroom?class='+encodeURIComponent(fromClass)+'#classroom-library'}>Về lớp học</Link></div>}
+      <GuideNotice topic="author" className="mb-4"/>
+     <div className="mb-4 flex flex-wrap gap-2 rounded-xl border border-slate-200 bg-white p-3 text-sm"><span className="font-bold text-slate-800">{questions.length} câu đã bóc tách</span><span className="text-slate-500">·</span><span>{questions.filter(q=>q.type==='multiple_choice').length} trắc nghiệm</span><span>{questions.filter(q=>q.type==='true_false').length} đúng/sai</span><span>{questions.filter(q=>q.type==='short_answer').length} trả lời ngắn</span></div>
         {publishError && (
           <p role="alert" className="mb-4 rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm text-rose-900">{publishError}</p>
         )}
@@ -610,7 +618,7 @@ export default function CreateExamPage() {
         </div>}
         {publishedExam?.isPublic === false && (
           <div role="status" className="mb-4 rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-900">
-            Đã lưu đề riêng tư. <Link className="font-semibold underline" href="/teacher/exams">Về kho đề</Link>
+            Đã lưu đề riêng tư. <Link className="font-semibold underline" href="/teacher/exams">Về kho đề</Link> · <Link className="font-semibold underline" href={assignHref(publishedExam.id)}>Giao đề cho lớp</Link>
           </div>
         )}
         {/* Exam Metadata bar */}
@@ -979,6 +987,7 @@ export default function CreateExamPage() {
           actorId={user.id}
           examIsPublic={publishedExam.isPublic}
           editRevision={publishedExam.editRevision}
+          classroomHref={assignHref(publishedExam.id)}
           examId={publishedExam.id}
           examTitle={publishedExam.title}
           durationMinutes={publishedExam.durationMinutes}

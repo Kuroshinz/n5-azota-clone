@@ -43,7 +43,19 @@ try{
    assert.equal(await page.locator('.zd-side').evaluate(el=>getComputedStyle(el).backgroundColor),'rgb(28, 43, 60)','dark sidebar '+path);
  }
  await page.goto(base+'/teacher/create');
-await page.getByRole('button',{name:'Soạn thảo & Chỉnh sửa'}).click();
+ const guideTip=page.getByRole('complementary',{name:'Tạo đề từ tệp hoặc văn bản',exact:true});
+ await guideTip.waitFor();assert.ok(await guideTip.getByRole('link',{name:/Xem hướng dẫn/}).isVisible());
+ await guideTip.getByRole('button',{name:'Ẩn hướng dẫn: Tạo đề từ tệp hoặc văn bản'}).click();
+ await page.reload();await page.getByRole('button',{name:'Soạn thảo & Chỉnh sửa'}).waitFor();
+ assert.equal(await guideTip.count(),0);
+ await page.getByRole('link',{name:'Hướng dẫn sử dụng',exact:true}).click();
+ await page.getByRole('heading',{name:'Định dạng Word, Markdown và công thức',exact:true}).waitFor();
+ const sample=await page.locator('.zx-guide-sample').innerText();
+ assert.match(sample,/Đáp số: 2/);
+ await page.goto(base+'/teacher/create');
+ await page.getByRole('button',{name:'Soạn thảo & Chỉnh sửa'}).click();
+ await page.getByLabel('Văn bản nguồn của đề thi').fill(sample);
+ await page.getByText('3 câu đã bóc tách',{exact:true}).waitFor();
 await page.getByLabel('Văn bản nguồn của đề thi').fill('Câu 1: Hai cộng hai bằng bao nhiêu?\n*A. 4\nB. 3\nC. 2\nD. 1');
 await page.locator('.zx-key-panel summary').click();
 const key=page.getByLabel('Đáp án nhanh câu 1',{exact:true});
@@ -81,7 +93,12 @@ console.log('PASS persistent dark theme across settings, admin, teacher, Classro
  console.log('PASS approved blue/teal palette, shared light theme and selectable dark theme');
  await page.emulateMedia({reducedMotion:'reduce'});assert.equal(await page.locator('.zx-snow').isVisible(),false);
  await page.emulateMedia({reducedMotion:'no-preference'});assert.equal(await page.locator('.zx-snow').isVisible(),true);
- const guest=await browser.newContext();const login=await guest.newPage();await login.goto(base+'/login');assert.equal(await login.locator('.zx-snow').isVisible(),true);await guest.close();
+ const guest=await browser.newContext();const login=await guest.newPage();await login.goto(base+'/login');assert.equal(await login.locator('.zx-snow').isVisible(),true);await login.getByRole('link',{name:/Hướng dẫn sử dụng cho người mới/}).waitFor();
+ await login.goto(base+'/guide#dinh-dang-word');await login.getByRole('heading',{name:'Định dạng Word, Markdown và công thức',exact:true}).waitFor();
+ assert.equal(new URL(login.url()).pathname,'/guide');
+ assert.equal(await login.getByRole('heading',{name:'Quản trị và xử lý vi phạm',exact:true}).count(),0);
+ await guest.close();
+ console.log('PASS public guide, role sections, sample import, per-account dismiss and revisit');
  console.log('PASS snowfall is non-interactive, responsive, and respects reduced motion');
  await ctx.close();
 }finally{await browser.close()}})().catch(e=>{console.error(e);process.exitCode=1});

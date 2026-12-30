@@ -1,4 +1,5 @@
 'use client';
+import {GuideNotice} from '@/components/GuideNotice';
 import {SessionRetryNotice} from '@/components/SessionRetryNotice';
 import { examCode, examSharePath, examEntryPath, normalizeExamCode } from '@/utils/examCode';
 import { submissionCode } from '@/utils/submissionCode';
@@ -164,7 +165,8 @@ export default function StudentDashboardPage() {
       <div className="zd-top">
         <form onSubmit={handleEnterCode}><KeyRound size={20}/><input required aria-label="Mã đề hoặc liên kết" placeholder="Nhập mã đề, VD: K7XM-RT8P" value={examCodeInput} onChange={e => setExamCodeInput(e.target.value)}/><button>Vào thi <ArrowRight size={17}/></button></form>
       </div>
-      <header className="zd-hero">
+      {user&&activeTab!=='history'&&<GuideNotice topic="quick" className="mb-4"/>}
+        <header className="zd-hero">
         <div>
           <p className="zd-home-date">{clock ? new Date(clock).toLocaleDateString('vi-VN',{timeZone:'Asia/Ho_Chi_Minh', weekday:'long',day:'numeric',month:'long'}) : 'Trang chủ'}</p>
           <h1>Xin chào, {user?.fullName || 'bạn'}</h1>

@@ -186,7 +186,8 @@ function RegisterForm() {
             </button>
           </form>
 
-          <div className="mt-5 text-center text-xs text-gray-500">
+          <div className="mt-4 text-center"><Link href="/guide#bat-dau" target="_blank" rel="noopener noreferrer" className="text-sm font-semibold text-indigo-700 underline">Hướng dẫn sử dụng cho người mới ↗</Link></div>
+            <div className="mt-5 text-center text-xs text-gray-500">
             Đã có tài khoản?{' '}
             <Link
               href={redirectUrl !== '/' ? `/login?redirect=${encodeURIComponent(redirectUrl)}` : '/login'}

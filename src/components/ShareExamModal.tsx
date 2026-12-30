@@ -27,6 +27,7 @@ export interface ShareExamModalProps {
   examTitle: string;
   durationMinutes: number;
   totalQuestions: number;
+  classroomHref?: string;
 }
 
 export const ShareExamModal: React.FC<ShareExamModalProps> = ({
@@ -36,7 +37,7 @@ export const ShareExamModal: React.FC<ShareExamModalProps> = ({
   examId,
   examTitle,
   durationMinutes,
-  totalQuestions,
+  totalQuestions, classroomHref,
 }) => {
   const [codeCopied,setCodeCopied] = useState(false);
   const [copied, setCopied] = useState(false);
@@ -191,6 +192,7 @@ export const ShareExamModal: React.FC<ShareExamModalProps> = ({
           </button>
 
           <div className="flex flex-wrap items-center gap-2">
+            {classroomHref&&<Link href={classroomHref} className="rounded-xl bg-indigo-600 px-3.5 py-2 text-xs font-bold text-white">Giao đề cho lớp</Link>}
             <Link
               href={`/exam/${examId}`}
               target="_blank"

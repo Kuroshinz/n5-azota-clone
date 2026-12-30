@@ -1,4 +1,5 @@
 'use client';
+import {GuideNotice} from '@/components/GuideNotice';
 import {SessionRetryNotice} from '@/components/SessionRetryNotice';
 import { confirmCurrentShare } from '@/utils/currentExamShare';
 import { examInvite } from '@/utils/examInvite';
@@ -326,6 +327,7 @@ function TeacherExamWorkspace({actorId}:{actorId:string}) {
           </div>
         </div>
 
+        <GuideNotice topic="library"/>
         {toastMessage && <p role="status" className="rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-sm font-medium text-emerald-900">{toastMessage}</p>}
         {cloneError && <p role="alert" className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-950">{cloneError}</p>}
         {cloneStorageBlocked ? <p role="alert" className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-950">Không thể xác nhận yêu cầu nhân bản đã lưu. Kiểm tra danh sách và tải lại trang trước khi nhân bản.</p> :
