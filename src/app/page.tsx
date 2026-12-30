@@ -8,7 +8,9 @@ import React, { useState, useEffect, useMemo } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '../context/AuthContext';
-import { Exam, Submission } from '../types/exam';
+import { Exam } from '../types/exam';
+import {groupExamHistory,type HistorySummary} from '@/utils/submissionHistory';
+import {practiceRetakeHref} from '@/utils/practiceRetake';
 import { KeyRound, Flame } from 'lucide-react';
 import {Navbar} from '@/components/Navbar';
 import {
@@ -34,7 +36,7 @@ import {
   Plus,
 } from 'lucide-react';
 
-type HistorySubmission = Omit<Submission, 'score'> & { score: number | null; scoreHidden?: boolean };
+type HistorySubmission = HistorySummary;
 
 function weekReport(rows: HistorySubmission[], now: number) {
   const day = (ms: number) => Math.floor((ms + 7 * 3600000) / 86400000);
@@ -46,7 +48,7 @@ function weekReport(rows: HistorySubmission[], now: number) {
   const last = days.has(today) ? today : today - 1;
   while (days.has(last - streak)) streak++;
   const week = records.filter(r => day(Date.parse(r.submittedAt)) >= monday);
-  const graded = week.filter(r => typeof r.score === 'number' && Number.isFinite(r.score) && r.totalScore > 0);
+  const graded = groupExamHistory(week).map(g=>g.latest).filter(r => typeof r.score === 'number' && Number.isFinite(r.score) && r.totalScore > 0);
   const avg = graded.length ? (graded.reduce((n,r) => n + 10 * (r.score ?? 0) / r.totalScore, 0) / graded.length).toFixed(1) : '—';
   return { days, monday, today, streak, count: new Set(week.map(r => r.examId)).size, avg };
 }
@@ -62,14 +64,24 @@ export default function StudentDashboardPage() {
   const [historyError, setHistoryError] = useState(false);
   const [examsError,setExamsError]=useState(false);
   const [refresh,setRefresh]=useState(0);
-  const [loadingData, setIsLoading] = useState(true);
-  const [confirmedScope, setConfirmedScope] = useState('');
-  const currentScope=JSON.stringify([user?.id,refresh]);
+  const [examsScope,setExamsScope]=useState('');
+  const [historyScope,setHistoryScope]=useState('');
+  const currentScope=JSON.stringify([user?.id??null,refresh]);
   const unknownSession=sessionUnavailable&&!user;
-  const confirmed=!authLoading && !unknownSession && confirmedScope===currentScope;
-  const isLoading=loadingData||!confirmed;
-  const exams=confirmed?loadedExams:[];
-  const submissions=confirmed?loadedSubmissions:[];
+  const examLoading=authLoading||unknownSession||examsScope!==currentScope;
+  const historyLoading=authLoading||unknownSession||historyScope!==currentScope;
+  const exams=examLoading?[]:loadedExams;
+  const submissions=historyLoading?[]:loadedSubmissions;
+  const historyGroups=useMemo(()=>groupExamHistory(submissions),[submissions]);
+  const [historyQuery,setHistoryQuery]=useState('');
+  const [historySort,setHistorySort]=useState<'latest'|'score'|'attempts'>('latest');
+  const [historyLimit,setHistoryLimit]=useState(15);
+  const visibleHistory=useMemo(()=>{
+    const needle=historyQuery.trim().toLocaleLowerCase('vi-VN');
+    const matches=historyGroups.filter(g=>!needle||g.latest.examTitle.toLocaleLowerCase('vi-VN').includes(needle)||examCode(g.latest.examId).toLowerCase().includes(needle));
+    const score=(r:HistorySummary)=>r.score===null||r.totalScore<=0?-1:r.score/r.totalScore;
+    return historySort==='score'?matches.sort((a,b)=>score(b.latest)-score(a.latest)):historySort==='attempts'?matches.sort((a,b)=>b.attempts.length-a.attempts.length):matches;
+  },[historyGroups,historyQuery,historySort]);
 
   // Search & Filter state
   const [searchQuery, setSearchQuery] = useState('');
@@ -78,25 +90,34 @@ export default function StudentDashboardPage() {
   const [activeTab, setActiveTab] = useState<'my_exams' | 'history'>('my_exams');
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
-  // Separate failures from verified empty results and discard responses from an old account.
-  useEffect(() => {
-    if(authLoading||unknownSession)return;
+  // Independently bound loads: history no longer waits for the exam catalog.
+  useEffect(()=>{
+    if(authLoading||unknownSession||user&&classroomRole===undefined)return;
     const controller=new AbortController();
     const options={cache:'no-store' as const,signal:controller.signal,headers:user?{'x-zenox-expected-user':user.id}:undefined};
-    setIsLoading(true);setExamsError(false);setHistoryError(false);setExams([]);setSubmissions([]);
-    const fetchExams=fetch(user?'/api/exams':'/api/exams?public=true',options).then(async res=>{
+    setExamsError(false);setExamsScope('');
+    if(student){setExams([]);setExamsScope(currentScope);return;}
+    fetch(user?'/api/exams?summary=true':'/api/exams?public=true',options).then(async res=>{
       const data=await res.json();
       if(!res.ok||!data.success||!Array.isArray(data.exams))throw new Error();
       if(!controller.signal.aborted)setExams(data.exams);
-    }).catch(()=>{if(!controller.signal.aborted)setExamsError(true);});
-    const fetchHistory=user?fetch('/api/submissions?myHistory=true',options).then(async res=>{
+    }).catch(()=>{if(!controller.signal.aborted){setExams([]);setExamsError(true);}})
+      .finally(()=>{if(!controller.signal.aborted)setExamsScope(currentScope);});
+    return ()=>controller.abort();
+  },[authLoading,unknownSession,user?.id,student,classroomRole,currentScope]);
+  useEffect(()=>{
+    if(authLoading||unknownSession)return;
+    const controller=new AbortController();
+    setHistoryError(false);setHistoryScope('');setHistoryLimit(15);
+    if(!user){setSubmissions([]);setHistoryScope(currentScope);return;}
+    fetch('/api/submissions?myHistory=true&summary=true',{cache:'no-store',signal:controller.signal,headers:{'x-zenox-expected-user':user.id}}).then(async res=>{
       const data=await res.json();
       if(!res.ok||!data.success||!Array.isArray(data.submissions))throw new Error();
       if(!controller.signal.aborted)setSubmissions(data.submissions);
-    }).catch(()=>{if(!controller.signal.aborted)setHistoryError(true);}):Promise.resolve();
-    Promise.all([fetchExams,fetchHistory]).finally(()=>{if(!controller.signal.aborted){setConfirmedScope(currentScope);setIsLoading(false);}});
+    }).catch(()=>{if(!controller.signal.aborted){setSubmissions([]);setHistoryError(true);}})
+      .finally(()=>{if(!controller.signal.aborted)setHistoryScope(currentScope);});
     return ()=>controller.abort();
-  },[authLoading,unknownSession,user?.id,refresh,currentScope]);
+  },[authLoading,unknownSession,user?.id,currentScope]);
 
   // Filtered and searched exams
   const filteredExams = useMemo(() => {
@@ -151,7 +172,7 @@ export default function StudentDashboardPage() {
     return () => clearInterval(timer);
   }, []);
   const report = useMemo(() => weekReport(submissions, clock), [submissions, clock]);
-  const ready = clock > 0 && !isLoading && !historyError;
+  const ready = clock > 0 && !historyLoading && !historyError;
   const openList = (tab: typeof activeTab) => {
     setActiveTab(tab);
     window.history.replaceState(null, '', tab === 'history' ? '/#history' : '/');
@@ -198,11 +219,11 @@ export default function StudentDashboardPage() {
             {!student&&<button type="button" aria-pressed={activeTab === 'my_exams'} onClick={() => openList('my_exams')}>
               <BookOpen size={17} aria-hidden="true" />
               {user ? 'Đề thi của tôi' : 'Đề thi công khai'}
-              <span>{examsError||isLoading||authLoading?'—':exams.length}</span>
+              <span>{examsError||examLoading||authLoading?'—':exams.length}</span>
             </button>}
             {student&&<Link href="/classroom" className="flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-semibold text-indigo-700"><BookOpen size={17}/> Bài được giao</Link>}
             <button type="button" aria-pressed={activeTab === 'history'} onClick={() => openList('history')}>
-              <History size={17} aria-hidden="true" /> Lịch sử làm bài <span>{historyError || isLoading ? '—' : submissions.length}</span>
+              <History size={17} aria-hidden="true" /> Lịch sử làm bài <span>{historyError || historyLoading ? '—' : historyGroups.length}</span>
             </button>
           </div>
         </div>
@@ -237,7 +258,7 @@ export default function StudentDashboardPage() {
                       : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
                   }`}
                 >
-                  Tất cả ({examsError||isLoading||authLoading?'—':exams.length})
+                  Tất cả ({examsError||examLoading||authLoading?'—':exams.length})
                 </button>
                 <button
                   type="button"
@@ -269,7 +290,7 @@ export default function StudentDashboardPage() {
             </div>
 
             {/* Exam Cards Grid */}
-            {isLoading || authLoading ? (
+            {examLoading || authLoading ? (
               <p role="status" className="zenox-empty-state">Đang tải đề thi…</p>
             ) : examsError ? (
               <div role="alert" className="zenox-empty-state">Không tải được danh sách đề thi. <button type="button" className="font-bold underline" onClick={()=>setRefresh(v=>v+1)}>Thử lại danh sách đề</button></div>
@@ -443,9 +464,9 @@ export default function StudentDashboardPage() {
         {/* TAB 2: MY EXAM HISTORY (LỊCH SỬ BÀI ĐÃ LÀM CỦA TÔI) */}
         {(activeTab === 'history'||student) && (
           <div className="space-y-4">
-            {isLoading || authLoading ? (
+            {historyLoading || authLoading ? (
               <p role="status" className="zenox-empty-state">Đang tải lịch sử…</p>
-            ) : historyError ? <p role="alert">Không tải được lịch sử làm bài.</p> : submissions.length === 0 ? (
+            ) : historyError ? <p role="alert">Không tải được lịch sử làm bài. <button type="button" className="font-semibold underline" onClick={()=>setRefresh(v=>v+1)}>Thử lại</button></p> : submissions.length === 0 ? (
               <div className="zenox-empty-state">
                 <History className="h-10 w-10 text-gray-300 mx-auto mb-3" />
                 <h3 className="text-sm font-bold text-gray-800 mb-1">Bạn chưa hoàn thành bài thi nào</h3>
@@ -462,105 +483,37 @@ export default function StudentDashboardPage() {
                 </button>}
               </div>
             ) : (
-              <div className="rounded-2xl border border-gray-200 bg-white overflow-hidden shadow-xs">
-                <div className="bg-slate-50 px-5 py-3 border-b border-gray-200 flex items-center justify-between text-xs font-bold text-gray-700">
-                  <span>Bài kiểm tra đã nộp ({submissions.length})</span>
-                  <span>Điểm số / Đánh giá</span>
+              <div className="zx-history-list space-y-3">
+          <div className="zx-history-tools">
+            <div className="relative min-w-0 flex-1"><Search className="pointer-events-none absolute left-3 top-3 h-4 w-4 text-slate-500"/><input className="zenox-search-input" aria-label="Tìm lịch sử theo tên hoặc mã đề" placeholder="Tìm theo tên hoặc mã đề" value={historyQuery} onChange={e=>{setHistoryQuery(e.target.value);setHistoryLimit(15);}}/></div>
+            <select className="rounded-xl border bg-white px-3 py-2 text-sm font-medium" aria-label="Sắp xếp lịch sử" value={historySort} onChange={e=>{setHistorySort(e.target.value as typeof historySort);setHistoryLimit(15);}}>
+              <option value="latest">Mới làm gần nhất</option><option value="score">Điểm gần nhất cao nhất</option><option value="attempts">Nhiều lượt làm nhất</option>
+            </select>
+          </div>
+          <p className="text-sm text-slate-500">{visibleHistory.length}/{historyGroups.length} đề · {submissions.length} lượt nộp. Điểm hiển thị là lượt làm gần nhất.</p>
+          {!visibleHistory.length&&<p className="zenox-empty-state">Không tìm thấy đề phù hợp.</p>}
+          {visibleHistory.slice(0,historyLimit).map(({latest:sub,attempts})=>{
+            const hidden=sub.scoreHidden||sub.score===null;
+            return <article className="zx-history-card" key={sub.examId} data-exam-history={sub.examId}>
+              <div className="zx-history-main">
+                <span className="zx-lesson-icon" aria-hidden="true"><BookOpen size={20}/></span>
+                <div className="min-w-0 flex-1"><h3 className="font-bold break-words">{sub.examTitle}</h3>
+                  <p className="mt-1 text-xs text-slate-500">Mã {examCode(sub.examId)} · {attempts.length} lượt · {new Date(sub.submittedAt).toLocaleString('vi-VN')}</p>
                 </div>
-
-                <div className="divide-y divide-gray-100">
-                  {submissions.map((sub) => {
-                    const score = sub.score ?? 0;
-                    const scoreHidden = sub.scoreHidden || sub.score === null;
-                    const isHigh = score >= 8.0;
-                    const isPass = score >= 5.0;
-
-                    return (
-                      <div
-                        key={sub.id}
-                        className="p-4 sm:p-5 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 hover:bg-slate-50/70 transition"
-                      >
-                        <div className="space-y-1.5 flex-1 min-w-0">
-                          <h4 className="font-bold text-sm text-gray-900 truncate">
-                            {(sub as any).examTitle || `Đề thi: ${examCode(sub.examId)}`}
-                          </h4>
-
-                          <div className="flex flex-wrap items-center gap-2">
-                            <span className="rounded-md bg-indigo-50 border border-indigo-200 px-2 py-0.5 text-[11px] font-bold text-indigo-700">
-                              Mã đề: {examCode(sub.examId)}
-                            </span>
-                            <span className="text-xs text-gray-400">
-                              {submissionCode(sub.id)} · Nộp lúc: {new Date(sub.submittedAt).toLocaleString('vi-VN')}
-                            </span>
-                          </div>
-
-                          <div className="flex items-center gap-3 text-xs text-gray-500">
-                            {sub.timeSpentSeconds ? (
-                              <span className="flex items-center gap-1">
-                                <Clock className="h-3.5 w-3.5 text-gray-400" />
-                                {Math.floor(sub.timeSpentSeconds / 60)}p {sub.timeSpentSeconds % 60}s
-                              </span>
-                            ) : null}
-                            <span className="flex items-center gap-1">
-                              <Shield className="h-3.5 w-3.5 text-gray-400" />
-                              Vi phạm tab: {sub.proctoringViolations ?? 0} lần
-                            </span>
-                          </div>
-                        </div>
-
-                        <div className="flex flex-col sm:flex-row items-end sm:items-center gap-3">
-                          <div className="text-right">
-                            <div className="text-xl font-black text-emerald-600">
-                              {scoreHidden ? 'Chưa công bố' : score.toFixed(2)}{' '}
-                              {!scoreHidden && <span className="text-xs font-normal text-gray-400">/ {sub.totalScore}</span>}
-                            </div>
-                            <span
-                              className={`inline-block text-[10px] font-bold uppercase tracking-wider ${
-                                isHigh
-                                  ? 'text-emerald-600'
-                                  : isPass
-                                  ? 'text-blue-600'
-                                  : 'text-amber-600'
-                              }`}
-                            >
-                              {scoreHidden ? 'Chờ giáo viên' : isHigh ? 'Xuất sắc' : isPass ? 'Đạt' : 'Cần ôn lại'}
-                            </span>
-                          </div>
-
-                          <div className="flex items-center gap-1.5">
-                            <Link
-                              href={`/exam/${sub.examId}/result/${sub.id}`}
-                              className="inline-flex items-center gap-1 rounded-xl bg-indigo-600 px-3 py-1.5 text-xs font-bold text-white shadow-xs hover:bg-indigo-700 transition"
-                              title="Xem chi tiết đáp án và lời giải"
-                            >
-                              <Eye className="h-3.5 w-3.5" />
-                              <span>Kết quả</span>
-                            </Link>
-
-                            <Link
-                              href={`/exam/${sub.examId}/leaderboard?highlight=${sub.id}`}
-                              className="inline-flex items-center gap-1 rounded-xl border border-amber-300 bg-amber-50 px-2.5 py-1.5 text-xs font-bold text-amber-800 hover:bg-amber-100 transition"
-                              title="Xem Bảng Xếp Hạng"
-                            >
-                              <Trophy className="h-3.5 w-3.5 text-amber-600" />
-                              <span>BXH</span>
-                            </Link>
-
-                            <Link
-                              href={`/exam/${sub.examId}`}
-                              className="inline-flex items-center gap-1 rounded-xl border border-gray-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-gray-700 hover:bg-gray-50 transition"
-                              title="Làm lại đề thi này"
-                            >
-                              <RotateCcw className="h-3.5 w-3.5" />
-                              <span className="hidden sm:inline">Làm lại</span>
-                            </Link>
-                          </div>
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
+                <div className="zx-history-score"><small>Lần gần nhất</small><strong>{hidden?'Chưa công bố':sub.score!.toFixed(2)}{!hidden&&<small> / {sub.totalScore}</small>}</strong></div>
               </div>
+              <div className="zx-history-actions">
+                <Link href={'/exam/'+encodeURIComponent(sub.examId)+'/result/'+encodeURIComponent(sub.id)} className="zenox-primary inline-flex items-center gap-1 rounded-xl px-3 py-2 text-xs font-semibold"><Eye size={15}/>Kết quả</Link>
+                <Link href={'/exam/'+encodeURIComponent(sub.examId)+'/leaderboard?highlight='+encodeURIComponent(sub.id)} className="rounded-xl border px-3 py-2 text-xs font-semibold inline-flex gap-1 items-center"><Trophy size={15}/>BXH</Link>
+                <Link href={practiceRetakeHref(sub.examId,sub.id)} className="rounded-xl border px-3 py-2 text-xs font-semibold inline-flex gap-1 items-center"><RotateCcw size={15}/>Làm lại</Link>
+              </div>
+              {attempts.length>1&&<details className="zx-history-older"><summary className="cursor-pointer text-sm font-semibold text-indigo-700">Xem {attempts.length-1} lượt trước</summary><div className="mt-2 divide-y">
+                {attempts.slice(1).map(old=><div className="flex flex-wrap items-center justify-between gap-2 py-2 text-sm" key={old.id}><div><p className="font-medium">{old.scoreHidden||old.score===null?'Chưa công bố':old.score.toFixed(2)+' / '+old.totalScore}</p><p className="text-xs text-slate-500">{submissionCode(old.id)} · {new Date(old.submittedAt).toLocaleString('vi-VN')}</p></div><Link prefetch={false} href={'/exam/'+encodeURIComponent(old.examId)+'/result/'+encodeURIComponent(old.id)} className="text-xs font-semibold text-indigo-700">Xem kết quả</Link></div>)}
+              </div></details>}
+            </article>;
+          })}
+          {visibleHistory.length>historyLimit&&<button type="button" className="w-full rounded-xl border bg-white px-4 py-3 text-sm font-semibold" onClick={()=>setHistoryLimit(v=>v+15)}>Xem thêm đề ({visibleHistory.length-historyLimit})</button>}
+        </div>
             )}
           </div>
         )}

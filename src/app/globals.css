@@ -933,23 +933,8 @@ body,
 .zx-room-notices{grid-area:notice;min-width:0;display:grid;gap:8px}
 .zx-room-notices>p{overflow-wrap:anywhere}
 .zx-room-side{grid-area:side;position:sticky;top:88px;display:grid;gap:13px;background:white;border:1px solid #dbe3ef;border-radius:14px;padding:16px;min-width:0;max-height:calc(100dvh - 105px);overflow:auto}
-.zx-room-side-heading{display:flex;align-items:center;justify-content:space-between;gap:6px;font-size:.85rem}
-.zx-room-side-heading strong{display:flex;align-items:center;gap:5px}
-.zx-room-side-heading>span{font-weight:700;color:#2459ce;white-space:nowrap}
 .zx-room-side progress{width:100%;height:8px;accent-color:#2459ce}
-.zx-room-question-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(35px,1fr));gap:6px;max-height:300px;overflow:auto}
-.zx-room-question-grid button{height:36px;border:1px solid #d7e0eb;border-radius:7px;background:white;font-weight:700;font-size:13px}
-.zx-room-question-grid button[data-answer-state=done]{background:#e1f3ed;color:#096349;border-color:#88cdb5}
-.zx-room-question-grid button[data-answer-state=partial]{background:#fff3cf;color:#875508;border-color:#ebd292}
-.zx-room-actions{display:grid;gap:8px}
-.zx-room-actions>button{width:100%}
 .zx-room-questions{grid-area:questions;min-width:0;display:grid;gap:18px}
-.zx-room-question{scroll-margin-top:100px;background:white;border-color:#dbe3ef}
-.zx-room-question>legend{background:#f2f5f8;padding:4px 10px;border-radius:6px;color:#1645b1}
-.zx-room-question img{max-width:100%;height:auto}
-.zx-room-question .katex-display{max-width:100%;overflow-x:auto;overflow-y:hidden}
-.zx-room-option[data-selected=true]{border-color:#2459ce;background:#eaf0ff}
-.zx-room-option input{margin-top:4px;accent-color:#2459ce}
 .zx-room-preflight{width:min(100% - 24px,680px);margin:auto;padding:24px 0;display:grid;gap:14px}
 .zx-room-preflight>.zx-room-back{justify-self:start}
 .zx-room-preflight-title{background:white;border:1px solid #dbe3ef;border-radius:16px;padding:22px;display:grid;gap:8px}
@@ -1070,3 +1055,58 @@ body,
  .zx-class-picker button{padding:12px;min-height:115px}
 }
 @media print{.zd .zd-side,.zd .zx-bar{display:none}}
+
+/* History: one card per exam, expandable prior attempts; paginate the rendered list. */
+.zx-history-tools{display:flex;flex-wrap:wrap;align-items:center;gap:10px}
+.zx-history-tools>div{min-width:min(100%,220px)}
+.zx-history-card{background:var(--zenox-surface);border:1px solid var(--zenox-line);border-radius:17px;padding:16px;min-width:0}
+.zx-history-main{display:flex;flex-wrap:wrap;align-items:center;gap:12px}
+.zx-history-main>div:nth-child(2){min-width:min(100%,150px)}
+.zx-history-score{display:flex;flex-direction:column;gap:2px;align-items:flex-end;color:var(--zenox-teal);flex:none}
+.zx-history-score small{font-size:11px;font-weight:500;color:var(--zenox-muted)}
+.zx-history-score strong{font-size:1.2rem;font-variant-numeric:tabular-nums}
+.zx-history-actions{display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end;margin-top:12px}
+.zx-history-older{margin-top:12px;padding-top:11px;border-top:1px solid var(--zenox-line)}
+.zx-taking-sheet>div[id^=question-]{min-width:0;overflow-wrap:anywhere;scroll-margin-top:140px}
+.zx-taking-sheet img{max-width:100%;height:auto}
+.zx-taking-sheet .katex-display{max-width:100%;overflow-x:auto;overflow-y:hidden}
+.zx-shared-exam-room{background:#f8fafc}
+.zx-shared-exam-room .zx-room-header{display:flex;align-items:center;gap:10px;padding:9px max(12px,calc((100vw - 1280px)/2 + 24px));height:60px;max-width:100%;box-sizing:border-box}
+.zx-shared-exam-room .zx-room-heading{flex:1;min-width:0}
+.zx-shared-exam-room .zx-room-heading h1{font-size:14px}
+.zx-shared-exam-room .zx-room-heading p{font-size:11px;font-weight:500}
+.zx-shared-exam-room .zx-room-clock{padding:7px 10px;flex:none;white-space:nowrap;background:#eef2ff;color:#4338ca}
+.zx-shared-exam-room .zx-room-clock[data-urgent=true]{background:#fef2f2;color:#b91c1c}
+.zx-shared-exam-room .zx-room-clock strong{font-size:14px;font-family:ui-monospace,monospace}
+.zx-room-submit{flex:none}
+.zx-room-submit>button{font-size:12px;line-height:1.25;padding:10px 13px;max-width:130px}
+.zx-room-mobile-trigger,.zx-room-drawer-head,.zx-room-drawer-backdrop{display:none}
+.zx-room-progressbar{position:sticky;top:60px;z-index:20;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:7px;background:#fff;border-bottom:1px solid #e2e8f0;padding:8px max(12px,calc((100vw - 1280px)/2 + 24px))}
+.zx-room-progressbar progress{display:block;width:100%;height:6px;accent-color:#5140b6}
+.zx-shared-exam-room .zx-room-layout{max-width:1280px;grid-template-columns:minmax(0,1fr) minmax(246px,300px);gap:16px;padding:16px 24px 36px}
+.zx-shared-exam-room .zx-room-side{top:145px;background:transparent;border:0;padding:0;max-height:calc(100dvh - 162px)}
+.zx-shared-exam-room .zx-room-questions{gap:0}
+.zx-room-aux{display:flex;gap:8px;flex-wrap:wrap;align-items:center;border:1px solid #e2e8f0;border-radius:13px;background:#fff;padding:10px}
+.zx-room-aux>strong{font-size:13px;color:#312e81;margin-right:auto}
+.zx-room-aux>button{font-size:12px;padding:7px 10px}
+@media(max-width:960px){
+  .zx-shared-exam-room .zx-room-layout{grid-template-columns:minmax(0,1fr);grid-template-areas:"notice" "questions";padding:12px 12px 32px}
+  .zx-room-mobile-trigger{display:grid;place-items:center;flex:none;width:34px;height:34px;border:1px solid #c7d2fe;border-radius:9px;color:#4338ca;background:#eef2ff}
+  .zx-room-drawer-backdrop{display:block;position:fixed;inset:0;z-index:41;background:#0006}
+  .zx-shared-exam-room .zx-room-side{display:none;position:fixed;inset:auto 0 0;z-index:42;border-radius:20px 20px 0 0;padding:14px;background:white;max-height:75dvh;overflow:auto;box-shadow:0 -12px 32px #0002}
+  .zx-shared-exam-room .zx-room-side[data-open=true]{display:grid}
+  .zx-room-drawer-head{display:flex;align-items:center;justify-content:space-between;gap:8px;padding-bottom:8px}
+}
+@media(max-width:520px){
+  .zx-history-card{padding:13px}
+  .zx-history-main{gap:10px}
+  .zx-history-score{align-items:flex-start;width:100%;padding-left:52px}
+  .zx-history-actions{justify-content:flex-start}
+  .zx-shared-exam-room .zx-room-header{gap:5px;padding:7px 9px}
+  .zx-shared-exam-room .zx-room-back{padding:7px;flex:none}
+  .zx-shared-exam-room .zx-room-back span{display:none}
+  .zx-shared-exam-room .zx-room-clock{padding:6px;gap:3px}
+  .zx-shared-exam-room .zx-room-clock svg{display:none}
+  .zx-room-submit>button{max-width:88px;padding:8px;font-size:11px}
+  .zx-room-progressbar{gap:6px;padding:6px 12px}
+}

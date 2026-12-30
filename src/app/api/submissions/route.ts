@@ -10,7 +10,7 @@ import { ExamVersionChanged, examVersion } from '@/server/examVersion';
 import { admits, ExamAccessChanged } from '@/server/examPin';
 import { NextRequest, NextResponse } from 'next/server';
 import { examService } from '@/server/examService';
-import { managesExam, studentResult, privateResultHeaders } from '@/server/resultPolicy';
+import { managesExam, studentResult, resultPolicy, privateResultHeaders } from '@/server/resultPolicy';
 import { getAuthUser, isAdminOrOwner } from '@/server/authService';
 
 export async function GET(request: NextRequest) {
@@ -42,7 +42,16 @@ export async function GET(request: NextRequest) {
           submissions: (await examService.getSubmissions(examId,currentUser.userId,tx)).map(s => studentResult(s, exam, currentUser)),
         }, { headers: privateResultHeaders });
       }
-      const mine = await examService.getSubmissions(undefined,currentUser.userId,tx);
+      if(isMyHistory&&searchParams.get('summary')==='true'){
+      const rows=await examService.getHistoryRows(currentUser.userId,tx);
+      const submissions=rows.map(row=>{
+        const hidden=resultPolicy(row.exam,currentUser)==='hidden';
+        return {id:row.id,examId:row.examId,examTitle:row.exam?.title||'Đề thi trắc nghiệm',submittedAt:row.submittedAt,
+          score:hidden?null:row.score,totalScore:row.totalScore,scoreHidden:hidden};
+      });
+      return NextResponse.json({success:true,submissions},{headers:privateResultHeaders});
+    }
+    const mine = await examService.getSubmissions(undefined,currentUser.userId,tx);
       const exams = new Map(await Promise.all([...new Set(mine.map(s => s.examId))].map(async id =>
         [id, await examService.getExam(id,tx)] as const
       )));

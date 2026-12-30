@@ -53,6 +53,9 @@ describe('Result publication and privacy', () => {
       expect(response.headers.get('cache-control')).toContain('no-store');
       expect((await response.json()).submissions[0]).toMatchObject({id:sub.id,score:null,scoreHidden:true,answers:{}});
     }
+    const summary=await (await history(req('/api/submissions?myHistory=true&summary=true',student))).json();
+    expect(summary.submissions[0]).toMatchObject({id:sub.id,score:null,scoreHidden:true});
+    expect(summary.submissions[0]).not.toHaveProperty('answers');
     const data = await (await getDetail(sub.id,student)).json();
     expect(data.showPolicy).toBe('hidden');
     expect(data.submission.score).toBeNull();
@@ -93,13 +96,13 @@ describe('Result publication and privacy', () => {
     expect(review.submission.studentPhone).toBeUndefined();
   });
 
-  it('preserves guest result links but does not advertise them in ranking', async () => {
+  it('preserves legacy guest result links but excludes unverified accounts from rankings', async () => {
     await setPolicy('score_and_answers');
     const guest = await examService.submitExam({examId:exam.id,userId:null,studentName:'Guest QA',answers:{1:'B'},proctoringReport:{events:[],outScreenCount:0,fullscreenExitCount:0,totalOutDurationSeconds:0}});
     expect((await getDetail(guest.id)).status).toBe(200);
     const board = await (await getBoard()).json();
-    expect(board.leaderboard[0].id).not.toBe(guest.id);
-    expect((await (await getBoard(undefined, '?highlight='+guest.id)).json()).leaderboard[0].id).toBe(guest.id);
+    expect(board.leaderboard).toEqual([]);
+    expect((await (await getBoard(undefined, '?highlight='+guest.id)).json()).leaderboard).toEqual([]);
     expect(JSON.stringify(board)).not.toContain('0900000012');
     exam.isPublic = false;
     await examService.saveExam(exam);

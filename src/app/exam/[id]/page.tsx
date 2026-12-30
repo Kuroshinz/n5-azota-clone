@@ -21,7 +21,7 @@ import { shuffleExamQuestions, validateExamAccess } from '../../../utils/examSet
 import { useProctoring } from '../../../hooks/useProctoring';
 import { countedViolation, shouldCollectExam } from '@/proctoring/violationPolicy';
 import { createExamClock } from '@/utils/examClock';
-import { QuestionCard } from '../../../components/QuestionCard';
+import { ExamQuestionSheet,ExamViewControls } from '@/components/ExamQuestionSheet';
 import { isComplete, missingParts } from '@/utils/answerProgress';
 import { QuestionNavGrid } from '../../../components/QuestionNavGrid';
 import { ProctoringModal } from '../../../components/ProctoringModal';
@@ -650,8 +650,7 @@ function ExamSession({user}:{user:NonNullable<ReturnType<typeof useAuth>['user']
       try {
     const identity = 'account:' + user.id;
         const slot = activeExam.settings?.enableProctoring ? undefined : requestedRetakeSlot;
-        const key = await draftKey(examId, identity, isRetryParam, questionsToDisplay, slot);
-        const index = await draftIndexKey(examId,identity,isRetryParam,slot);
+        const [key,index] = await Promise.all([draftKey(examId, identity, isRetryParam, questionsToDisplay, slot),draftIndexKey(examId,identity,isRetryParam,slot)]);
         draftCandidate.current = { identity, key };
         const receiptRaw=sessionStorage.getItem(confirmedReceiptKey(index));
         if(receiptRaw!==null){
@@ -1356,75 +1355,7 @@ function ExamSession({user}:{user:NonNullable<ReturnType<typeof useAuth>['user']
           </div>
 
           <div className="flex items-center gap-2">
-            {/* Font Size Zoom Switcher */}
-            <div className="flex items-center bg-slate-100 p-0.5 rounded-xl border border-slate-200">
-              <button
-                type="button"
-                onClick={() => setFontSize('normal')}
-                className={`px-2 py-1 rounded-lg text-xs font-bold transition cursor-pointer ${
-                  fontSize === 'normal'
-                    ? 'bg-white text-indigo-700 shadow-xs'
-                    : 'text-slate-500 hover:text-slate-800'
-                }`}
-                title="Cỡ chữ tiêu chuẩn (100%)"
-              >
-                A
-              </button>
-              <button
-                type="button"
-                onClick={() => setFontSize('large')}
-                className={`px-2 py-1 rounded-lg text-xs font-bold transition cursor-pointer ${
-                  fontSize === 'large'
-                    ? 'bg-white text-indigo-700 shadow-xs'
-                    : 'text-slate-500 hover:text-slate-800'
-                }`}
-                title="Cỡ chữ lớn (115%)"
-              >
-                A+
-              </button>
-              <button
-                type="button"
-                onClick={() => setFontSize('xlarge')}
-                className={`px-2 py-1 rounded-lg text-xs font-bold transition cursor-pointer ${
-                  fontSize === 'xlarge'
-                    ? 'bg-white text-indigo-700 shadow-xs'
-                    : 'text-slate-500 hover:text-slate-800'
-                }`}
-                title="Cỡ chữ rất lớn (130%)"
-              >
-                A++
-              </button>
-            </div>
-
-            {/* View Mode Switcher */}
-            <div className="flex items-center gap-1 bg-slate-100 p-0.5 rounded-xl border border-slate-200">
-              <button
-                type="button"
-                aria-label="Xem tất cả"
-                onClick={() => changeViewMode('all')}
-                className={`flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-bold transition cursor-pointer ${
-                  viewMode === 'all'
-                    ? 'bg-white text-indigo-700 shadow-xs'
-                    : 'text-slate-500 hover:text-slate-800'
-                }`}
-              >
-                <List className="w-3.5 h-3.5" />
-                <span className="hidden sm:inline">Xem tất cả</span>
-              </button>
-              <button
-                type="button"
-                aria-label="Tập trung từng câu"
-                onClick={() => changeViewMode('single')}
-                className={`flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-bold transition cursor-pointer ${
-                  viewMode === 'single'
-                    ? 'bg-white text-indigo-700 shadow-xs'
-                    : 'text-slate-500 hover:text-slate-800'
-                }`}
-              >
-                <Layers className="w-3.5 h-3.5" />
-                <span className="hidden sm:inline">Tập trung từng câu</span>
-              </button>
-            </div>
+            <ExamViewControls mode={viewMode} fontSize={fontSize} onMode={changeViewMode} onSize={setFontSize}/>
           </div>
         </div>
 
@@ -1464,83 +1395,9 @@ function ExamSession({user}:{user:NonNullable<ReturnType<typeof useAuth>['user']
             })}
           </div>
           <div className="space-y-4 lg:col-span-3">
-            {viewMode === 'all' ? (
-              displayQuestions.map((q, index) => (
-                <QuestionCard
-                  key={q.id}
-                  question={q}
-                  displayNumber={index + 1}
-                  selectedOption={answers[q.id]}
-                  answerTooLong={answerTextTooLong(answers[q.id])}
-                  isFlagged={flaggedIds.has(q.id)}
-                  onSelectOption={val => handleSelectOption(q.id, val)}
-                  onClearAnswer={() => handleSelectOption(q.id, undefined)}
-                  onSelectTrueFalse={(key, value) => handleSelectTrueFalse(q.id, key, value)}
-                  onToggleFlag={() => handleToggleFlag(q.id)}
-                  audioPlayCount={audioPlays[q.id]??0}
-                  onAudioCompleted={() => handleAudioCompleted(q)}
-                  readOnly={answerSheetFrozen}
-                  audioDisabled={answerSheetFrozen}
-                  showAnswer={false}
-                  fontSize={fontSize}
-                />
-              ))
-            ) : (
-              displayQuestions[currentQuestionIndex] && (
-                <div className="space-y-4">
-                  <QuestionCard
-                    key={displayQuestions[currentQuestionIndex].id}
-                    question={displayQuestions[currentQuestionIndex]}
-                    displayNumber={currentQuestionIndex + 1}
-                    selectedOption={answers[displayQuestions[currentQuestionIndex].id]}
-                    answerTooLong={answerTextTooLong(answers[displayQuestions[currentQuestionIndex].id])}
-                    isFlagged={flaggedIds.has(displayQuestions[currentQuestionIndex].id)}
-                    onSelectOption={val => handleSelectOption(displayQuestions[currentQuestionIndex].id, val)}
-                    onClearAnswer={() => handleSelectOption(displayQuestions[currentQuestionIndex].id, undefined)}
-                    onSelectTrueFalse={(key, value) => handleSelectTrueFalse(displayQuestions[currentQuestionIndex].id, key, value)}
-                    onToggleFlag={() => handleToggleFlag(displayQuestions[currentQuestionIndex].id)}
-                    audioPlayCount={audioPlays[displayQuestions[currentQuestionIndex].id]??0}
-                    onAudioCompleted={() => handleAudioCompleted(displayQuestions[currentQuestionIndex])}
-                    readOnly={answerSheetFrozen}
-                    audioDisabled={answerSheetFrozen}
-                    showAnswer={false}
-                    fontSize={fontSize}
-                  />
-
-                  {/* Single Mode Navigation Bar */}
-                  <div className="flex items-center justify-between gap-3 bg-white p-4 rounded-2xl border border-gray-200/80 shadow-xs">
-                    <button
-                      type="button"
-                      disabled={currentQuestionIndex === 0}
-                      onClick={() => navigateTo(prev => Math.max(0, prev - 1))}
-                      className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-slate-50 border border-slate-200 text-slate-700 font-bold text-xs hover:bg-slate-100 disabled:opacity-40 transition cursor-pointer"
-                    >
-                      <ChevronLeft className="w-4 h-4" />
-                      <span>Câu trước</span>
-                    </button>
-
-                    <div className="flex items-center gap-2">
-                      <span className="text-xs font-bold text-indigo-700 bg-indigo-50 border border-indigo-100 px-3 py-1.5 rounded-xl">
-                        Câu {currentQuestionIndex + 1} / {displayQuestions.length}
-                      </span>
-                      <span className="hidden md:inline text-[11px] text-slate-400">
-                        (Dùng phím ← / →)
-                      </span>
-                    </div>
-
-                    <button
-                      type="button"
-                      disabled={currentQuestionIndex >= displayQuestions.length - 1}
-                      onClick={() => navigateTo(prev => Math.min(displayQuestions.length - 1, prev + 1))}
-                      className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-indigo-600 text-white font-bold text-xs hover:bg-indigo-700 disabled:opacity-40 transition shadow-xs cursor-pointer"
-                    >
-                      <span>Câu tiếp theo</span>
-                      <ChevronRight className="w-4 h-4" />
-                    </button>
-                  </div>
-                </div>
-              )
-            )}
+            <ExamQuestionSheet questions={displayQuestions} answers={answers} flaggedIds={flaggedIds} mode={viewMode} index={currentQuestionIndex} onNavigate={navigateTo} fontSize={fontSize}
+              readOnly={answerSheetFrozen} answerTooLong={answerTextTooLong} audioPlays={audioPlays}
+              onAnswer={handleSelectOption} onTrueFalse={handleSelectTrueFalse} onFlag={handleToggleFlag} onAudio={handleAudioCompleted}/>
           </div>
 
           {/* Navigation & Info Sidebar (1 Col) */}

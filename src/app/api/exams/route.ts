@@ -30,7 +30,7 @@ export async function GET(request: NextRequest) {
         if(conflict)return conflict;
         const all=searchParams.get('all')==='true'&&isAdminOrOwner(actor);
         if(isDatabaseConfigured&&!isAdminOrOwner(actor)&&await readClassroomRole(tx,actor!.userId)!=='teacher')return reply({success:true,exams:[]});
-        const exams=await examService.listExams(all?undefined:actor!.userId,tx);
+        const exams=await (searchParams.get('summary')==='true'?examService.listOwnedExamSummaries(all?undefined:actor!.userId,tx):examService.listExams(all?undefined:actor!.userId,tx));
         return reply({success:true,exams});
       });
     }

@@ -14,11 +14,11 @@ export function resultIdentityConflict(request:NextRequest,viewer:Viewer){
   return NextResponse.json({success:false,code:'RESULT_IDENTITY_CHANGED',error:'Phiên đăng nhập đã thay đổi. Hãy tải lại với đúng tài khoản.'},{status:409,headers:privateResultHeaders});
 }
 
-export function managesExam(exam: Exam | null, viewer: Viewer): boolean {
+export function managesExam(exam: Pick<Exam,'authorId'> | null, viewer: Viewer): boolean {
   return Boolean(viewer && (isAdminOrOwner(viewer) || (exam?.authorId && exam.authorId === viewer.userId)));
 }
 
-export function resultPolicy(exam: Exam | null, viewer: Viewer): ExamSettings['showResultAfterSubmit'] {
+export function resultPolicy(exam: Pick<Exam,'authorId'|'settings'> | null, viewer: Viewer): ExamSettings['showResultAfterSubmit'] {
   if (managesExam(exam, viewer)) return 'score_and_answers';
   if (!exam) return 'hidden';
   const policy = exam.settings?.showResultAfterSubmit;

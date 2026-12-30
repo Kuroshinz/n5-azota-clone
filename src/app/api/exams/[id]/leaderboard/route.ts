@@ -33,8 +33,7 @@ export async function GET(
       if (resultPolicy(exam, viewer) === 'hidden') {
         return NextResponse.json({ success: true, exam: examSummary, hidden: true, leaderboard: [] }, { headers: privateResultHeaders });
       }
-      const rawSubmissions = (await examService.getSubmissions(examId,undefined,tx))
-        .sort((a, b) => b.score - a.score || new Date(a.submittedAt).getTime() - new Date(b.submittedAt).getTime());
+      const rawSubmissions = await examService.getLeaderboardRows(examId,tx);
       const highlight = new URL(req.url).searchParams.get('highlight');
       // Calculate rank and strictly omit any phone number or sensitive student identifiers
       let currentRank = 1;
@@ -47,6 +46,7 @@ export async function GET(
         return {
           rank: currentRank,
           id: manager || sub.userId && sub.userId === viewer?.userId || sub.id === highlight ? sub.id : `rank-${index + 1}`,
+          isViewer: Boolean(viewer?.userId&&sub.userId===viewer.userId),
           studentName: sub.studentName || 'Thí sinh',
           score: sub.score,
           totalScore: sub.totalScore || 10,

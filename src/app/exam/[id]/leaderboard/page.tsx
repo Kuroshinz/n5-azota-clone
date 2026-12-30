@@ -31,6 +31,7 @@ interface LeaderboardEntry {
   score: number;
   totalScore: number;
   submittedAt: string;
+  isViewer?:boolean;
 }
 
 export default function ExamLeaderboardPage() {
@@ -134,7 +135,7 @@ export default function ExamLeaderboardPage() {
   const top2 = leaderboard.length > 1 ? leaderboard[1] : null;
   const top3 = leaderboard.length > 2 ? leaderboard[2] : null;
 
-  const myEntry = highlightSubId ? leaderboard.find(e => e.id === highlightSubId) : null;
+  const myEntry = leaderboard.find(e=>e.isViewer) ?? (highlightSubId ? leaderboard.find(e=>e.id===highlightSubId) : null);
 
   if(!authLoading&&sessionUnknown)return <SessionRetryNotice onRetry={()=>void refreshUser()}/>;
   return (
@@ -187,6 +188,7 @@ export default function ExamLeaderboardPage() {
             <p className="text-sm font-medium text-slate-600 mt-1 max-w-2xl truncate">
               {exam?.title || 'Đang tải thông tin đề thi...'}
             </p>
+            <p className="mt-1 text-xs text-slate-500">Mỗi tài khoản chỉ tính điểm của lượt nộp gần nhất.</p>
           </div>
 
           <Link
@@ -219,7 +221,7 @@ export default function ExamLeaderboardPage() {
               <div className="text-xl font-black text-emerald-600">
                 {myEntry.score} / {myEntry.totalScore} đ
               </div>
-              <div className="text-[11px] text-slate-400">Đã ghi nhận kết quả</div>
+              <div className="text-[11px] text-slate-400">Điểm lượt làm gần nhất</div>
             </div>
           </div>
         )}
@@ -380,7 +382,7 @@ export default function ExamLeaderboardPage() {
                   </thead>
                   <tbody className="divide-y divide-slate-100 font-medium">
                     {filteredLeaderboard.map((entry) => {
-                      const isMe = entry.id === highlightSubId;
+                      const isMe = entry.id === myEntry?.id;
                       return (
                         <tr
                           key={entry.id}

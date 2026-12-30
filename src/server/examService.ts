@@ -14,6 +14,7 @@ import { prisma, isDatabaseConfigured } from './prisma';
 import { deleteEmptyExams, ExamHasSubmissions } from './examDeletion';
 import { randomUUID, randomBytes } from 'node:crypto';
 import { Prisma } from '@prisma/client';
+import {latestAccountScores,type RankedSubmission} from '../utils/submissionHistory';
 import { checkSubmissionWindow, submissionIdForAttempt, readAttemptToken } from './examAttempt';
 import { ExamEditConflict, ExamVersionChanged, examEditBlocked, examVersion, rowEditRevision } from './examVersion';
 
@@ -276,6 +277,18 @@ export class ExamService {
     }));
   }
 
+  public async listOwnedExamSummaries(authorId?:string,db:Pick<Prisma.TransactionClient,'exam'>=prisma):Promise<Exam[]>{
+    if(isDatabaseConfigured){
+      const rows=await db.exam.findMany({where:authorId?{authorId}:undefined,
+        select:{id:true,title:true,durationMinutes:true,totalQuestions:true,isPublic:true,createdAt:true,authorId:true,settingsJson:true,_count:{select:{submissions:true}}},
+        orderBy:{createdAt:'desc'}});
+      return rows.map(row=>({id:row.id,title:row.title,durationMinutes:row.durationMinutes,totalQuestions:row.totalQuestions,
+        isPublic:row.isPublic,createdAt:row.createdAt.toISOString(),authorId:row.authorId,questions:[],submissionCount:row._count.submissions,
+        settings:{...DEFAULT_EXAM_SETTINGS,...visibleSettings(JSON.parse(row.settingsJson||'{}'))}}));
+    }
+    return (await this.listExams(authorId,db)).map(e=>({...e,questions:[]}));
+  }
+
   public async listPublicExams() {
     if(isDatabaseConfigured){
       try{
@@ -452,6 +465,42 @@ export class ExamService {
       const questions=JSON.parse(row.questionsJson);
       if(!Array.isArray(questions)||examVersion({id:exam.id,questions})!==row.id)throw new ExamReadUnavailable();
       return [row.id,{...exam,title:row.title,durationMinutes:row.durationMinutes,totalQuestions:questions.length,questions}];
+    }));
+  }
+
+  /** Lightweight, account-bound score rows: no answers, phone, user relation or proctoring JSON. */
+  public async getLeaderboardRows(examId:string,db:Pick<Prisma.TransactionClient,'submission'>=prisma):Promise<RankedSubmission[]>{
+    if(isDatabaseConfigured){
+      const rows=await db.submission.findMany({
+        where:{examId,userId:{not:null}},
+        select:{id:true,userId:true,studentName:true,score:true,totalScore:true,submittedAt:true},
+        orderBy:[{submittedAt:'desc'},{id:'desc'}],
+        distinct:['userId'],
+      });
+      return latestAccountScores(rows.map(row=>({...row,submittedAt:row.submittedAt.toISOString()})));
+    }
+    if(process.env.NODE_ENV==='production')throw new ExamReadUnavailable();
+    return latestAccountScores([...memorySubmissions.values()].filter(s=>s.examId===examId).map(({id,userId,studentName,score,totalScore,submittedAt})=>({id,userId,studentName,score,totalScore,submittedAt})));
+  }
+
+  /** Read history metadata plus current result policy in one query. Only the
+   * detail endpoint may load old answer sheets or question versions. */
+  public async getHistoryRows(userId:string,db:Pick<Prisma.TransactionClient,'submission'>=prisma){
+    if(isDatabaseConfigured){
+      const rows=await db.submission.findMany({
+        where:{userId},
+        select:{id:true,examId:true,score:true,totalScore:true,submittedAt:true,
+          exam:{select:{title:true,authorId:true,settingsJson:true}}},
+        orderBy:[{submittedAt:'desc'},{id:'desc'}],
+      });
+      return rows.map(row=>({id:row.id,examId:row.examId,score:row.score,totalScore:row.totalScore,submittedAt:row.submittedAt.toISOString(),
+        exam:{title:row.exam.title,authorId:row.exam.authorId,settings:{...DEFAULT_EXAM_SETTINGS,...visibleSettings(JSON.parse(row.exam.settingsJson||'{}'))}}}));
+    }
+    if(process.env.NODE_ENV==='production')throw new ExamReadUnavailable();
+    return Promise.all([...memorySubmissions.values()].filter(s=>s.userId===userId).map(async row=>{
+      const exam=await this.getExam(row.examId);
+      return {id:row.id,examId:row.examId,score:row.score,totalScore:row.totalScore,submittedAt:row.submittedAt,
+        exam:exam?{title:exam.title,authorId:exam.authorId,settings:exam.settings}:null};
     }));
   }
 

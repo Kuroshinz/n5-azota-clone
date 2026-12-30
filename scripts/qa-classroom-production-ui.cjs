@@ -179,7 +179,7 @@ async function enterRoom(page,trigger){
    r=await pending;assert.equal(r.status(),200,await r.text());const first=(await r.json()).attempt;
    assert.equal(first.questions[0].correctAnswer,undefined);
    await s.locator('.katex').first().waitFor();
-   await s.getByRole('radio',{name:'A. Chọn A'}).check();
+   await s.locator('.zx-class-room [data-option-key="A"]').filter({hasText:'Chọn A'}).click();
    const savedFixture=await s.evaluate(attemptId=>{
      const key=Object.keys(localStorage).find(k=>k.startsWith('zenox:classroom:')&&k.endsWith(attemptId));
      const raw=localStorage.getItem(key);localStorage.setItem(key,'{broken-draft');return {key,raw};
@@ -187,7 +187,7 @@ async function enterRoom(page,trigger){
    await s.reload();await enterRoom(s,s.getByRole('button',{name:'Tiếp tục làm bài'}));
    await s.getByText(/Bản nháp đã lưu bị lỗi/).waitFor();
    assert.ok(await s.getByRole('button',{name:'Nộp bài giao'}).isDisabled());
-   assert.ok(await s.getByRole('radio',{name:'A. Chọn A'}).isDisabled());
+   assert.ok(await s.locator('.zx-class-room [data-option-key="A"]').filter({hasText:'Chọn A'}).isDisabled());
    const rawDownload=s.waitForEvent('download');
    await s.getByRole('button',{name:'Tải bản nháp gốc đã lưu'}).click();
    assert.equal(await fs.readFile(await (await rawDownload).path(),'utf8'),'{broken-draft');
@@ -204,7 +204,7 @@ async function enterRoom(page,trigger){
    pending=wait(s,'start');await enterRoom(s,s.getByRole('button',{name:'Tiếp tục làm bài'}));
    r=await pending;const resumed=(await r.json()).attempt;
    assert.equal(resumed.id,first.id);assert.equal(resumed.deadline,first.deadline);
-   await s.getByRole('radio',{name:'A. Chọn A'}).waitFor();assert.ok(await s.getByRole('radio',{name:'A. Chọn A'}).isChecked());
+   await s.locator('.zx-class-room [data-option-key="A"]').filter({hasText:'Chọn A'}).waitFor();assert.ok(await s.locator('.zx-class-room [data-option-key="A"]').filter({hasText:'Chọn A'}).getAttribute('aria-pressed')==='true');
    await s.getByRole('button',{name:'Nộp bài giao'}).waitFor();assert.ok(await s.getByRole('button',{name:'Nộp bài giao'}).isEnabled());
    // Membership is a frozen roster for prior assignments.
    const membershipPage=await student.newPage();await membershipPage.goto(base+'/classroom');
@@ -237,13 +237,13 @@ async function enterRoom(page,trigger){
    // A second tab updates the same draft; stale tab must not overwrite or submit.
    const sibling=await student.newPage();await sibling.goto(base+'/classroom');
    await enterRoom(sibling,sibling.getByRole('button',{name:'Tiếp tục làm bài'}));
-   await sibling.getByRole('radio',{name:'B. Chọn B'}).check();
+   await sibling.locator('.zx-class-room [data-option-key="B"]').filter({hasText:'Chọn B'}).click();
    await s.getByText(/Bản nháp đã lưu bị lỗi/).waitFor();
    assert.ok(await s.getByRole('button',{name:'Nộp bài giao'}).isDisabled());
    assert.deepEqual(await s.evaluate(key=>JSON.parse(localStorage.getItem(key)).answers,savedFixture.key),{1:'B'});
-   await sibling.getByRole('radio',{name:'A. Chọn A'}).check();await sibling.close();
+   await sibling.locator('.zx-class-room [data-option-key="A"]').filter({hasText:'Chọn A'}).click();await sibling.close();
    await s.reload();await enterRoom(s,s.getByRole('button',{name:'Tiếp tục làm bài'}));
-   await s.getByRole('radio',{name:'A. Chọn A'}).waitFor();assert.ok(await s.getByRole('radio',{name:'A. Chọn A'}).isChecked());
+   await s.locator('.zx-class-room [data-option-key="A"]').filter({hasText:'Chọn A'}).waitFor();assert.ok(await s.locator('.zx-class-room [data-option-key="A"]').filter({hasText:'Chọn A'}).getAttribute('aria-pressed')==='true');
    const invalidOnce=async route=>{
     if(route.request().method()==='POST'&&route.request().postDataJSON().action==='submit'){
      const body=route.request().postDataJSON();return route.continue({postData:JSON.stringify({...body,answers:{...body.answers,999:'A'}})});
@@ -254,8 +254,8 @@ async function enterRoom(page,trigger){
    pending=wait(s,'submit');await s.getByRole('button',{name:'Nộp bài giao'}).click();
    r=await pending;assert.equal(r.status(),400);assert.equal((await r.json()).code,'INVALID_ASSIGNMENT_ANSWERS');
    await s.getByRole('button',{name:'Nộp bài giao'}).waitFor();
-   assert.ok(await s.getByRole('radio',{name:'A. Chọn A'}).isChecked());
-   assert.ok(await s.getByRole('radio',{name:'B. Chọn B'}).isEnabled());
+   assert.ok(await s.locator('.zx-class-room [data-option-key="A"]').filter({hasText:'Chọn A'}).getAttribute('aria-pressed')==='true');
+   assert.ok(await s.locator('.zx-class-room [data-option-key="B"]').filter({hasText:'Chọn B'}).isEnabled());
    assert.deepEqual(await s.evaluate(key=>JSON.parse(localStorage.getItem(key)).answers,savedFixture.key),{1:'A'});
    await s.unroute('**/api/classroom',invalidOnce);
    const failOnce=async route=>{
@@ -265,10 +265,10 @@ async function enterRoom(page,trigger){
    await s.route('**/api/classroom',failOnce);
    pending=wait(s,'submit');await s.getByRole('button',{name:'Nộp bài giao'}).click();
    r=await pending;assert.equal(r.status(),503);
-   await s.getByRole('button',{name:'Thử nộp lại bài giao'}).waitFor();assert.ok(await s.getByRole('radio',{name:'B. Chọn B'}).isDisabled());
+   await s.getByRole('button',{name:'Thử nộp lại bài giao'}).waitFor();assert.ok(await s.locator('.zx-class-room [data-option-key="B"]').filter({hasText:'Chọn B'}).isDisabled());
    await s.unroute('**/api/classroom',failOnce);
    await s.reload();await enterRoom(s,s.getByRole('button',{name:'Tiếp tục làm bài'}));
-   await s.getByRole('button',{name:'Thử nộp lại bài giao'}).waitFor();assert.ok(await s.getByRole('radio',{name:'A. Chọn A'}).isChecked());
+   await s.getByRole('button',{name:'Thử nộp lại bài giao'}).waitFor();assert.ok(await s.locator('.zx-class-room [data-option-key="A"]').filter({hasText:'Chọn A'}).getAttribute('aria-pressed')==='true');
    pending=wait(s,'submit');await s.getByRole('button',{name:'Thử nộp lại bài giao'}).click();
    r=await pending;assert.equal(r.status(),200,await r.text());assert.deepEqual((await r.json()).result,{score:10,totalScore:10});
    await s.getByText('Đã nộp bài: 10/10 điểm',{exact:true}).waitFor();
@@ -311,7 +311,7 @@ async function enterRoom(page,trigger){
    r=await teacher.request.post(base+route,{data:{action:'assign',classId,examId:id,opensAt:new Date(Date.now()-60000).toISOString(),closesAt:new Date(Date.now()+600000).toISOString()}});
    assert.equal(r.status(),200,await r.text());const hiddenAssignment=(await r.json()).id;
    await s.reload();await enterRoom(s,s.getByRole('button',{name:'Bắt đầu bài giao'}));
-   await s.getByRole('radio',{name:'A. Chọn A'}).check();
+   await s.locator('.zx-class-room [data-option-key="A"]').filter({hasText:'Chọn A'}).click();
    const firstDevice=await student.request.post(base+route,{data:{action:'start',assignmentId:hiddenAssignment}});
    assert.equal(firstDevice.status(),200,await firstDevice.text());const hiddenAttempt=(await firstDevice.json()).attempt;
    const official=await student.request.post(base+route,{data:{action:'submit',attemptId:hiddenAttempt.id,answers:{1:'B'}}});
@@ -342,7 +342,7 @@ async function enterRoom(page,trigger){
    assert.equal(r.status(),200,await r.text());const cancelledAssignment=(await r.json()).id;
    await s.reload();pending=wait(s,'start');await enterRoom(s,s.getByRole('button',{name:'Bắt đầu bài giao'}));
    r=await pending;const unfinished=(await r.json()).attempt;
-   await s.getByRole('radio',{name:'B. Chọn B'}).check();
+   await s.locator('.zx-class-room [data-option-key="B"]').filter({hasText:'Chọn B'}).click();
    await t.reload();await t.getByRole('button',{name:'Hủy bài giao',exact:true}).first().waitFor();
    // Confirm the destructive-looking action but preserve previously submitted records.
    t.once('dialog',d=>d.accept());pending=wait(t,'cancel_assignment');
@@ -368,7 +368,7 @@ async function enterRoom(page,trigger){
    await s.reload();pending=wait(s,'start');
    await enterRoom(s,s.getByRole('button',{name:'Bắt đầu bài giao'}));
    r=await pending;assert.equal(r.status(),200,await r.text());const expiring=(await r.json()).attempt;
-   await s.getByRole('radio',{name:'B. Chọn B'}).check();
+   await s.locator('.zx-class-room [data-option-key="B"]').filter({hasText:'Chọn B'}).click();
    await s.evaluate(()=>{const frozen=performance.now();performance.now=()=>frozen;});
    await new Promise(resolve=>setTimeout(resolve,Math.max(0,Date.parse(expiring.deadline)-Date.now()+600)));
    pending=wait(s,'submit');await s.getByRole('button',{name:'Nộp bài giao'}).click();
@@ -396,7 +396,7 @@ async function enterRoom(page,trigger){
    pending=wait(s,'start');await enterRoom(s,extendedCard.getByRole('button',{name:'Tiếp tục làm bài'}));
    r=await pending;const continued=(await r.json()).attempt;
    assert.equal(continued.id,expiring.id);assert.equal(continued.version,expiring.version);assert.equal(continued.deadline,extended);
-   await s.getByRole('radio',{name:'B. Chọn B'}).waitFor();assert.ok(await s.getByRole('radio',{name:'B. Chọn B'}).isChecked());
+   await s.locator('.zx-class-room [data-option-key="B"]').filter({hasText:'Chọn B'}).waitFor();assert.ok(await s.locator('.zx-class-room [data-option-key="B"]').filter({hasText:'Chọn B'}).getAttribute('aria-pressed')==='true');
    pending=wait(s,'submit');await s.getByRole('button',{name:'Nộp bài giao'}).click();
    r=await pending;assert.equal(r.status(),200,await r.text());
    // This paper uses hidden policy. Teacher sees actual grade, student still cannot see the score.
@@ -422,7 +422,7 @@ async function enterRoom(page,trigger){
    pending=wait(s,'start');await enterRoom(s,missed.getByRole('button',{name:'Bắt đầu bài giao'}));
    r=await pending;assert.equal(r.status(),200,await r.text());const makeupAttempt=(await r.json()).attempt;
    assert.ok(Date.parse(makeupAttempt.deadline)<Date.parse(makeupClose));
-   await s.getByRole('radio',{name:'B. Chọn B'}).check();pending=wait(s,'submit');await s.getByRole('button',{name:'Nộp bài giao'}).click();
+   await s.locator('.zx-class-room [data-option-key="B"]').filter({hasText:'Chọn B'}).click();pending=wait(s,'submit');await s.getByRole('button',{name:'Nộp bài giao'}).click();
    r=await pending;assert.equal(r.status(),200,await r.text());assert.deepEqual((await r.json()).result,{score:10,totalScore:10});
    await missed.getByText('Đã nộp: 10/10 điểm',{exact:true}).waitFor();
    // Revoke only one rostered student's unfinished assignment, while a second student can still submit.
@@ -432,7 +432,7 @@ async function enterRoom(page,trigger){
    r=await teacher.request.post(base+route,{data:{action:'assign',classId,examId:revokeExam,opensAt:new Date(Date.now()-60000).toISOString(),closesAt:new Date(Date.now()+600000).toISOString()}});assert.equal(r.status(),200,await r.text());const revokeAssignment=(await r.json()).id;
    await s.reload();const revokeCard=s.locator('article').filter({has:s.getByText(revokeExam,{exact:true})});
    pending=wait(s,'start');await enterRoom(s,revokeCard.getByRole('button',{name:'Bắt đầu bài giao'}));r=await pending;assert.equal(r.status(),200,await r.text());const revokeAttempt=(await r.json()).attempt;
-   await s.getByRole('radio',{name:'A. Chọn A'}).check();
+   await s.locator('.zx-class-room [data-option-key="A"]').filter({hasText:'Chọn A'}).click();
    await t.reload();const teacherRevoke=t.locator('li').filter({has:t.getByText(revokeExam,{exact:true})}).filter({has:t.getByRole('button',{name:'Xem sổ điểm'})});
    await teacherRevoke.getByRole('button',{name:'Xem sổ điểm'}).click();
    const studentRow=teacherRevoke.locator('li').filter({has:t.getByText('QA Class Student',{exact:true})});
@@ -451,7 +451,7 @@ async function enterRoom(page,trigger){
    assert.equal(revokedDraft.attemptId,revokeAttempt.id);assert.equal(revokedDraft.version,revokeAttempt.version);assert.deepEqual(revokedDraft.answers,{1:'A'});
    await o.reload();const siblingCard=o.locator('article').filter({has:o.getByText(revokeExam,{exact:true})});
    pending=wait(o,'start');await enterRoom(o,siblingCard.getByRole('button',{name:'Bắt đầu bài giao'}));r=await pending;assert.equal(r.status(),200,await r.text());
-   await o.getByRole('radio',{name:'A. Chọn A'}).check();pending=wait(o,'submit');await o.getByRole('button',{name:'Nộp bài giao'}).click();r=await pending;assert.equal(r.status(),200,await r.text());assert.deepEqual((await r.json()).result,{score:10,totalScore:10});
+   await o.locator('.zx-class-room [data-option-key="A"]').filter({hasText:'Chọn A'}).click();pending=wait(o,'submit');await o.getByRole('button',{name:'Nộp bài giao'}).click();r=await pending;assert.equal(r.status(),200,await r.text());assert.deepEqual((await r.json()).result,{score:10,totalScore:10});
    // Workspace totals can be refreshed before reopening the individual gradebook.
    // The previously open rows must not be presented as a fresh gradebook.
    await teacherRevoke.getByText('Sổ điểm bài giao',{exact:true}).waitFor();

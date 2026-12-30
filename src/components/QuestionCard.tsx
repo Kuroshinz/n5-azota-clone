@@ -201,6 +201,8 @@ export const QuestionCard: React.FC<QuestionCardProps> = ({
                 key={opt.key}
                 type="button"
                 disabled={readOnly}
+                data-option-key={opt.key}
+                aria-pressed={isSelected}
                 onClick={() => onSelectOption?.(opt.key)}
                 className={`flex items-start gap-3 rounded-xl border p-3 sm:p-3.5 text-left transition min-h-[44px] active:scale-[0.99] touch-manipulation cursor-pointer ${btnClass}`}
               >
@@ -258,6 +260,7 @@ export const QuestionCard: React.FC<QuestionCardProps> = ({
                       <button
                         type="button"
                         disabled={readOnly}
+                        aria-pressed={currentVal === true}
                         onClick={() => {
                           if (onSelectTrueFalse) onSelectTrueFalse(item.key, true);
                           else onSelectOption?.({ ...tfAnswers, [item.key]: true });
@@ -275,6 +278,7 @@ export const QuestionCard: React.FC<QuestionCardProps> = ({
                       <button
                         type="button"
                         disabled={readOnly}
+                        aria-pressed={currentVal === false}
                         onClick={() => {
                           if (onSelectTrueFalse) onSelectTrueFalse(item.key, false);
                           else onSelectOption?.({ ...tfAnswers, [item.key]: false });
@@ -312,6 +316,7 @@ export const QuestionCard: React.FC<QuestionCardProps> = ({
             </span>
             <input
               type="text"
+              aria-label={'Trả lời câu '+displayNum}
               disabled={readOnly}
               aria-invalid={answerTooLong || undefined}
               aria-describedby={answerTooLong ? `answer-limit-${question.id}` : undefined}

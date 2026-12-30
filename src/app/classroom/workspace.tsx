@@ -15,7 +15,6 @@ import {classroomGradeCsv,gradeStatusLabel,type GradeStatus} from '@/classroom/g
 import {inspectClassroomDraft,parseClassroomDraft,writeClassroomDraft,removeClassroomDraft} from '@/classroom/draft';
 import { useEffect,useRef,useState } from 'react';
 import {BookOpen,UsersRound,UserRoundCheck,ClipboardList,School,KeyRound} from 'lucide-react';
-import { MathView } from '@/components/MathView';
 import { QuestionCard } from '@/components/QuestionCard';
 import {mergeTrueFalseAnswer} from '@/utils/trueFalseAnswer';
 import {evaluateQuestion,formatQuestionPoints} from '@/utils/questionGrade';
@@ -33,7 +32,7 @@ type MyRequest={id:string;class_name:string;status:'pending'|'approved'|'rejecte
 type ClassroomRole='teacher'|'student';
 type MyMembership={class_id:string;class_name:string;approval_id:string|null;teacher_name:string;member_count:number};
 type Workspace={role:ClassroomRole|null;serverNow:number;myMemberships:MyMembership[];joinRequests:JoinRequest[];myRequests:MyRequest[];actorId:string;classes:ClassRow[];members:Member[];exams:ExamRow[];owned:Assignment[];assigned:Assignment[]};
-type Question={id:number;type?:string;content:string;score:number;options:{key:string;content:string}[];subItems?:{key:'a'|'b'|'c'|'d';content:string}[]};
+type Question=ReviewQuestion;
 type Attempt={id:string;deadline:string;serverNow:number;version:string;submitted:boolean;questions:Question[]};
 type GradeRow={attempt_no?:number|null;status:GradeStatus;user_id:string;attempt_id:string|null;extended_minutes:number|null;can_extend:boolean;can_makeup:boolean;can_revoke:boolean;revoked_at:string|null;makeup_closes_at:string|null;full_name:string;started_at:string|null;deadline:string|null;submitted_at:string|null;score:number|null;total_score:number|null};
 type HistoryRow={id:string;attempt_no:number;started_at:string;submitted_at:string|null;score:number|null;total_score:number|null};
@@ -525,6 +524,49 @@ export default function ClassroomWorkspace(){
       else downloadText(raw,'text/plain;charset=utf-8','zenox-draft-'+attemptId+'-goc.txt');
     }catch{setError('Không đọc được bản nháp trên thiết bị.');}
   }
+  if(attempt&&roomId){
+    if(!data||identityChanged||data.role!=='student')return <div className="zx-class-room">
+      <main className="zx-room-preflight"><h1 className="text-xl font-bold">Chưa xác nhận được tài khoản của lượt thi</h1>
+      <p role="alert">{error||'Hãy đăng nhập đúng tài khoản để tiếp tục. Bản nháp vẫn được giữ trên thiết bị.'}</p>
+      <button disabled={busy} className={button} onClick={refreshFromUi}>Tải lại dữ liệu</button>
+      <button disabled={busy} className="rounded-xl border px-4 py-2" onClick={leaveRoom}>Về danh sách</button></main></div>;
+    return <ClassroomExamRoom key={attempt.id} viewKey={'zenox:classroom-view:'+data.actorId+':'+attempt.id} onAnswer={changed} onTrueFalse={changedTrueFalse} readOnly={protectedDraft||identityChanged||pendingSubmission||busy||remaining===0||activeCancelled||activeExpired||activeRevoked} title={roomAssignment?.title||'Bài giao Classroom'} classTitle={roomAssignment?.class_name||'Lớp học'}
+      remaining={remaining} questions={attempt.questions} answers={answers} busy={busy} onLeave={leaveRoom}
+      notices={<>
+        {error&&<p role="alert" className="rounded-xl bg-rose-50 p-3 text-rose-900">{error}</p>}
+        {notice&&<p role="status" className="rounded-xl bg-emerald-50 p-3">{notice}</p>}
+                  <p className="text-xs text-slate-600">Hạn nộp: {display(attempt.deadline)}</p>
+          {activeCancelled&&<p role="status" className="text-sm text-rose-800">Bài giao đã hủy. Bạn vẫn có thể tải bản nháp.</p>}
+          {activeRevoked&&<p role="status" className="text-sm text-rose-800">Bài giao của bạn đã được thu hồi. Bạn vẫn có thể tải bản nháp.</p>}
+          {activeExpired&&<p role="status" className="text-sm text-rose-800">Lượt thi đã hết hạn. Bạn vẫn có thể tải bản nháp.</p>}
+          {protectedDraft&&<p role="alert" className="text-sm text-amber-900">Bản nháp đã lưu bị lỗi, khác phiên bản hoặc đã thay đổi ở thẻ khác. Không ghi đè hoặc nộp bài từ thẻ này; hãy tải bản nháp.</p>}
+          {identityChanged&&<p role="alert" className="text-sm text-rose-800">Phiên đăng nhập đã thay đổi. Hãy dùng lại đúng tài khoản để tiếp tục.</p>}
+          {pendingSubmission&&<p role="status" className="text-sm text-amber-900">Chưa xác nhận kết quả nộp bài; câu trả lời được giữ nguyên để thử lại, kể cả khi đã hết giờ. Máy chủ sẽ xác nhận kết quả chính thức nếu bài đã được lưu.</p>}
+          {draftFailed&&<p role="alert" className="text-sm text-amber-800">Không lưu được bản nháp trên thiết bị. Hãy tải bản nháp.</p>}
+          {!pendingSubmission&&classroomSheetTooLarge(answers)&&<p role="alert" className="text-sm text-amber-900">Bài giao có câu trả lời vượt giới hạn {CLASSROOM_MAX_ANSWER_TEXT.toLocaleString('vi-VN')} ký tự hoặc số lượng đáp án. Nội dung vẫn được giữ; hãy rút gọn hoặc bỏ chọn trước khi nộp.</p>}
+
+      </>} submitAction={<button disabled={busy||protectedDraft||identityChanged||(!pendingSubmission&&(remaining===0||attempt.submitted||activeCancelled||activeExpired||activeRevoked||classroomSheetTooLarge(answers)))} className={button} onClick={submit}>{pendingSubmission?'Thử nộp lại bài giao':'Nộp bài giao'}</button>} actions={<>
+{activeAssignment?.status==='in_progress'&&activeAssignment.attempt_deadline!==attempt.deadline&&<button disabled={busy} className="rounded-xl border px-4 py-2 text-sm" onClick={()=>begin(activeAssignment.id)}>Đồng bộ thời gian lượt thi</button>}
+            {(!protectedDraft||Object.keys(answers).length>0)&&<button disabled={busy} className="rounded-xl border px-4 py-2 text-sm" onClick={download}>Tải bản nháp</button>}
+            {protectedDraft&&<button className="rounded-xl border px-4 py-2 text-sm" onClick={()=>downloadSaved(attempt.id)}>Tải bản nháp gốc đã lưu</button>}
+
+          </>}/>;
+  }
+  if(roomId&&!attempt){
+    return <div className="zx-class-room">
+      <main className="zx-room-preflight">
+        <button type="button" className="zx-room-back" disabled={busy} onClick={leaveRoom}>← Về danh sách</button>
+        {roomAssignment&&data?.role==='student'&&roomEligible?<>
+          <div className="zx-room-preflight-title"><BookOpen size={28} aria-hidden="true"/><p className="text-sm font-semibold text-indigo-700">{roomAssignment.class_name}</p><h1>{roomAssignment.title}</h1></div>
+          <dl className="zx-room-preflight-stats"><div><dt>Thời lượng</dt><dd>{roomAssignment.duration_minutes} phút</dd></div><div><dt>Số lượt đã dùng</dt><dd>{roomAssignment.attempt_no??0}/{roomAssignment.attempt_limit===null?'Không giới hạn':roomAssignment.attempt_limit??1}</dd></div><div><dt>Hạn nộp</dt><dd>{display(roomAssignment.closes_at)}</dd></div></dl>
+          <div className="rounded-xl bg-blue-50 p-4 text-sm text-slate-800 space-y-2"><strong>Trước khi làm bài</strong><ul className="list-disc pl-5 space-y-1"><li>Thời gian chạy từ khi máy chủ xác nhận bắt đầu lượt. Lượt đang làm tiếp tục dùng hạn cũ.</li><li>Bài giao Classroom không bật giám sát chuyển tab. Bản nháp được giữ trên thiết bị nếu trình duyệt cho phép.</li><li>ZenoxExam ghi IP lúc bắt đầu và nộp bài. Hãy chờ xác nhận nộp bài trước khi đóng trang.</li></ul></div>
+          {error&&<p role="alert" className="rounded-xl bg-rose-50 p-3 text-rose-900">{error}</p>}
+          <button className={button+' w-full'} disabled={busy} onClick={()=>begin(roomAssignment.id,roomAssignment.status==='in_progress'||roomAssignment.status==='available'?undefined:roomAssignment.attempt_id??undefined)}>{roomAssignment.status==='in_progress'?'Tiếp tục làm bài':roomAssignment.status==='submitted'?'Làm lại bài giao':'Bắt đầu làm bài'}</button>
+          {roomAssignment.attempt_id&&<button type="button" className="rounded-xl border px-4 py-2" disabled={busy} onClick={()=>downloadSaved(roomAssignment.attempt_id!)}>Tải bản nháp đã lưu</button>}
+        </>:<><p role="status">{refreshing?'Đang xác nhận quyền làm bài…':error||'Bài giao không còn khả dụng. Hãy quay lại danh sách.'}</p>{!refreshing&&<button disabled={busy} className={button} onClick={refreshFromUi}>Thử lại</button>}</>}
+      </main>
+    </div>;
+  }
   const dashboard=data?classroomDashboard(selected,data):null;
   const sourceExam=data?.exams.find(e=>e.id===examId);
   const durationValid=validClassroomDuration(durationOverride===''?sourceExam?.durationMinutes:Number(durationOverride));
@@ -545,65 +587,7 @@ export default function ClassroomWorkspace(){
   const studentAssignments=data?classroomAssignments(studentClasses.some(c=>c.id===studentClass)?studentClass:'',data.assigned):[];
   const studentGroups=(['todo','upcoming','done','closed'] as const).map(key=>({key,label:{todo:'Cần làm',upcoming:'Sắp mở',done:'Đã nộp',closed:'Không còn mở'}[key],items:studentAssignments.filter(a=>studentAssignmentGroup(a)===key)}));
   const jump=(id:string)=>document.getElementById(id)?.scrollIntoView({block:'start',behavior:'smooth'});
-    if(attempt&&roomId){
-    if(!data||identityChanged||data.role!=='student')return <div className="zx-class-room">
-      <main className="zx-room-preflight"><h1 className="text-xl font-bold">Chưa xác nhận được tài khoản của lượt thi</h1>
-      <p role="alert">{error||'Hãy đăng nhập đúng tài khoản để tiếp tục. Bản nháp vẫn được giữ trên thiết bị.'}</p>
-      <button disabled={busy} className={button} onClick={refreshFromUi}>Tải lại dữ liệu</button>
-      <button disabled={busy} className="rounded-xl border px-4 py-2" onClick={leaveRoom}>Về danh sách</button></main></div>;
-    return <ClassroomExamRoom title={roomAssignment?.title||'Bài giao Classroom'} classTitle={roomAssignment?.class_name||'Lớp học'}
-      remaining={remaining} questions={attempt.questions} answers={answers} busy={busy} onLeave={leaveRoom}
-      notices={<>
-        {error&&<p role="alert" className="rounded-xl bg-rose-50 p-3 text-rose-900">{error}</p>}
-        {notice&&<p role="status" className="rounded-xl bg-emerald-50 p-3">{notice}</p>}
-                  <p className="text-xs text-slate-600">Hạn nộp: {display(attempt.deadline)}</p>
-          {activeCancelled&&<p role="status" className="text-sm text-rose-800">Bài giao đã hủy. Bạn vẫn có thể tải bản nháp.</p>}
-          {activeRevoked&&<p role="status" className="text-sm text-rose-800">Bài giao của bạn đã được thu hồi. Bạn vẫn có thể tải bản nháp.</p>}
-          {activeExpired&&<p role="status" className="text-sm text-rose-800">Lượt thi đã hết hạn. Bạn vẫn có thể tải bản nháp.</p>}
-          {protectedDraft&&<p role="alert" className="text-sm text-amber-900">Bản nháp đã lưu bị lỗi, khác phiên bản hoặc đã thay đổi ở thẻ khác. Không ghi đè hoặc nộp bài từ thẻ này; hãy tải bản nháp.</p>}
-          {identityChanged&&<p role="alert" className="text-sm text-rose-800">Phiên đăng nhập đã thay đổi. Hãy dùng lại đúng tài khoản để tiếp tục.</p>}
-          {pendingSubmission&&<p role="status" className="text-sm text-amber-900">Chưa xác nhận kết quả nộp bài; câu trả lời được giữ nguyên để thử lại, kể cả khi đã hết giờ. Máy chủ sẽ xác nhận kết quả chính thức nếu bài đã được lưu.</p>}
-          {draftFailed&&<p role="alert" className="text-sm text-amber-800">Không lưu được bản nháp trên thiết bị. Hãy tải bản nháp.</p>}
-          {!pendingSubmission&&classroomSheetTooLarge(answers)&&<p role="alert" className="text-sm text-amber-900">Bài giao có câu trả lời vượt giới hạn {CLASSROOM_MAX_ANSWER_TEXT.toLocaleString('vi-VN')} ký tự hoặc số lượng đáp án. Nội dung vẫn được giữ; hãy rút gọn hoặc bỏ chọn trước khi nộp.</p>}
-
-      </>} actions={          <>
-            <button disabled={busy||protectedDraft||identityChanged||(!pendingSubmission&&(remaining===0||attempt.submitted||activeCancelled||activeExpired||activeRevoked||classroomSheetTooLarge(answers)))} className={button} onClick={submit}>{pendingSubmission?'Thử nộp lại bài giao':'Nộp bài giao'}</button>
-            {activeAssignment?.status==='in_progress'&&activeAssignment.attempt_deadline!==attempt.deadline&&<button disabled={busy} className="rounded-xl border px-4 py-2 text-sm" onClick={()=>begin(activeAssignment.id)}>Đồng bộ thời gian lượt thi</button>}
-            {(!protectedDraft||Object.keys(answers).length>0)&&<button disabled={busy} className="rounded-xl border px-4 py-2 text-sm" onClick={download}>Tải bản nháp</button>}
-            {protectedDraft&&<button className="rounded-xl border px-4 py-2 text-sm" onClick={()=>downloadSaved(attempt.id)}>Tải bản nháp gốc đã lưu</button>}
-
-          </>}>
-                {attempt.questions.map((q,index)=><fieldset disabled={protectedDraft||identityChanged||pendingSubmission||busy||remaining===0||activeCancelled||activeExpired||activeRevoked} key={q.id} id={'zx-room-question-'+q.id} className="zx-room-question min-w-0 rounded-xl border p-4 space-y-3">
-            <legend className="font-semibold text-sm px-1">Câu {index+1} ({q.score} điểm)</legend>
-            <div className="min-w-0 break-words whitespace-pre-wrap"><MathView content={q.content}/></div>
-            {q.type==='short_answer'?<input className={field} aria-label={'Trả lời câu '+(index+1)} aria-invalid={classroomAnswerTooLong(answers[q.id])||undefined} value={typeof answers[q.id]==='string'?answers[q.id] as string:''} onChange={e=>changed(q.id,e.target.value)}/>:
-             q.type==='true_false'?(q.subItems||[]).map(sub=>{
-               const previous=typeof answers[q.id]==='object'?answers[q.id] as Record<'a'|'b'|'c'|'d',boolean>:undefined;
-               return <div key={sub.key} className="space-y-1"><div className="min-w-0 break-words">{sub.key}. <MathView content={sub.content}/></div><div className="flex gap-2">
-                {[true,false].map(val=><button type="button" key={String(val)} aria-pressed={previous?.[sub.key]===val} className={'rounded-lg border px-3 py-1.5 '+(previous?.[sub.key]===val?'bg-indigo-100 border-indigo-500':'')} onClick={()=>changedTrueFalse(q.id,sub.key,val)}>{val?'Đúng':'Sai'}</button>)}</div></div>;
-             }):
-             q.options.map(opt=><label key={opt.key} data-selected={answers[q.id]===opt.key} className="zx-room-option flex min-w-0 gap-3 items-start rounded-xl border p-3 cursor-pointer"><input type="radio" name={'q'+q.id} checked={answers[q.id]===opt.key} onChange={()=>changed(q.id,opt.key)}/><div className="break-words min-w-0">{opt.key}. <MathView content={opt.content}/></div></label>)}
-            {answers[q.id]!==undefined&&<button type="button" className="min-h-[40px] rounded-lg border px-3 text-xs font-semibold" onClick={()=>changed(q.id,undefined)}>Bỏ chọn câu trả lời</button>}
-          </fieldset>)}
-
-    </ClassroomExamRoom>;
-  }
-  if(roomId&&!attempt){
-    return <div className="zx-class-room">
-      <main className="zx-room-preflight">
-        <button type="button" className="zx-room-back" disabled={busy} onClick={leaveRoom}>← Về danh sách</button>
-        {roomAssignment&&data?.role==='student'&&roomEligible?<>
-          <div className="zx-room-preflight-title"><BookOpen size={28} aria-hidden="true"/><p className="text-sm font-semibold text-indigo-700">{roomAssignment.class_name}</p><h1>{roomAssignment.title}</h1></div>
-          <dl className="zx-room-preflight-stats"><div><dt>Thời lượng</dt><dd>{roomAssignment.duration_minutes} phút</dd></div><div><dt>Số lượt đã dùng</dt><dd>{roomAssignment.attempt_no??0}/{roomAssignment.attempt_limit===null?'Không giới hạn':roomAssignment.attempt_limit??1}</dd></div><div><dt>Hạn nộp</dt><dd>{display(roomAssignment.closes_at)}</dd></div></dl>
-          <div className="rounded-xl bg-blue-50 p-4 text-sm text-slate-800 space-y-2"><strong>Trước khi làm bài</strong><ul className="list-disc pl-5 space-y-1"><li>Thời gian chạy từ khi máy chủ xác nhận bắt đầu lượt. Lượt đang làm tiếp tục dùng hạn cũ.</li><li>Bài giao Classroom không bật giám sát chuyển tab. Bản nháp được giữ trên thiết bị nếu trình duyệt cho phép.</li><li>ZenoxExam ghi IP lúc bắt đầu và nộp bài. Hãy chờ xác nhận nộp bài trước khi đóng trang.</li></ul></div>
-          {error&&<p role="alert" className="rounded-xl bg-rose-50 p-3 text-rose-900">{error}</p>}
-          <button className={button+' w-full'} disabled={busy} onClick={()=>begin(roomAssignment.id,roomAssignment.status==='in_progress'||roomAssignment.status==='available'?undefined:roomAssignment.attempt_id??undefined)}>{roomAssignment.status==='in_progress'?'Tiếp tục làm bài':roomAssignment.status==='submitted'?'Làm lại bài giao':'Bắt đầu làm bài'}</button>
-          {roomAssignment.attempt_id&&<button type="button" className="rounded-xl border px-4 py-2" disabled={busy} onClick={()=>downloadSaved(roomAssignment.attempt_id!)}>Tải bản nháp đã lưu</button>}
-        </>:<><p role="status">{refreshing?'Đang xác nhận quyền làm bài…':error||'Bài giao không còn khả dụng. Hãy quay lại danh sách.'}</p>{!refreshing&&<button disabled={busy} className={button} onClick={refreshFromUi}>Thử lại</button>}</>}
-      </main>
-    </div>;
-  }
-  return <div className="zenox-workspace min-w-0 min-h-screen pb-24">
+    return <div className="zenox-workspace min-w-0 min-h-screen pb-24">
     <Navbar/>
     <main className="zx-classroom mx-auto max-w-7xl space-y-5 px-3 sm:px-6 py-5 sm:py-8">
       <header className="zx-page-heading zx-class-welcome flex flex-wrap items-center justify-between gap-3"><div><h1 className="text-2xl font-bold text-slate-900">{data?.role==='teacher'?'Lớp học của tôi':data?.role==='student'?'Không gian học tập':'Classroom'}</h1><p className="mt-1 text-sm text-slate-500">{data?.role==='teacher'?'Quản lý lớp, thành viên và bài tập':data?.role==='student'?'Lớp và bài tập của bạn':'Không gian lớp học trực tuyến'}</p></div>{data?.role==='student'&&<button type="button" disabled={busy} className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-semibold" onClick={refreshFromUi}>Làm mới danh sách</button>}</header>

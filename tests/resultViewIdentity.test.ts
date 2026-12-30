@@ -3,13 +3,13 @@ import {NextRequest} from 'next/server';
 const state=vi.hoisted(()=>({viewer:null as null|{userId:string;role:string;fullName:string},paper:vi.fn(),submission:vi.fn(),rows:vi.fn()}));
 vi.mock('@/server/authService',()=>({getAuthUser:async()=>state.viewer,isAdminOrOwner:(u:any)=>u?.role==='ADMIN'}));
 vi.mock('@/server/examReadSnapshot',()=>({withExamRead:async(viewer:any,fn:any)=>fn({},viewer)}));
-vi.mock('@/server/examService',()=>({examService:{getExam:state.paper,getSubmission:state.submission,getSubmissions:state.rows}}));
+vi.mock('@/server/examService',()=>({examService:{getExam:state.paper,getSubmission:state.submission,getLeaderboardRows:state.rows}}));
 import {GET as detail} from '@/app/api/submissions/[id]/route';
 import {GET as board} from '@/app/api/exams/[id]/leaderboard/route';
 const req=(path:string,expected?:string)=>new NextRequest('http://localhost'+path,{headers:expected===undefined?{}:{'x-zenox-expected-user':expected}});
 const paper={id:'paper',title:'QA',authorId:'teacher',questions:[],isPublic:true,settings:{showResultAfterSubmit:'score_and_answers'}};
 const guest={id:'sub',examId:'paper',userId:null,studentName:'QA Guest',score:10,totalScore:10,answers:{},submittedAt:new Date().toISOString()};
-beforeEach(()=>{vi.clearAllMocks();state.viewer=null;state.paper.mockResolvedValue(paper);state.submission.mockResolvedValue(guest);state.rows.mockResolvedValue([guest]);});
+beforeEach(()=>{vi.clearAllMocks();state.viewer=null;state.paper.mockResolvedValue(paper);state.submission.mockResolvedValue(guest);state.rows.mockResolvedValue([{...guest,id:'account-sub',userId:'learner'}]);});
 describe('bound result and leaderboard reads',()=>{
  for(const [label,viewer,expected] of [
   ['different valid manager',{userId:'admin',role:'ADMIN',fullName:'QA'},'teacher'],
