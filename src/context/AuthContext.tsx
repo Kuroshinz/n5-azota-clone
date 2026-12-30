@@ -97,6 +97,27 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     refreshUser();
   }, []);
 
+  useEffect(()=>{
+    if(!user?.id)return;
+    let live=true;
+    async function verify(){
+      if(document.hidden)return;
+      const stamp=generation.current;
+      try{
+        const res=await fetch('/api/auth/me',{cache:'no-store'});
+        const data=await res.json();
+        if(live && stamp===generation.current && (res.status===401 || (res.ok&&data.success&&data.user===null))){
+          generation.current++;
+          setUser(null);
+          window.location.replace('/login?redirect='+encodeURIComponent(location.pathname+location.search));
+        }
+      }catch{/* Preserve work during network failures. */}
+    }
+    const timer=window.setInterval(verify,60000);
+    document.addEventListener('visibilitychange',verify);
+    return ()=>{live=false;window.clearInterval(timer);document.removeEventListener('visibilitychange',verify)};
+  },[user?.id]);
+
   const login = async (identifier: string, password: string) => {
     try {
       const res = await fetch('/api/auth/login', {

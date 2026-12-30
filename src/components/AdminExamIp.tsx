@@ -1,4 +1,5 @@
 'use client';
+import {BanButton} from './AdminBans';
 import {useRef,useState} from 'react';
 
 const labels={exam_start:'Bắt đầu',exam_submit:'Nộp bài',class_start:'Lớp · Bắt đầu',class_submit:'Lớp · Nộp bài'};
@@ -38,7 +39,7 @@ export function AdminExamIp({request}:{request:(url:string,init:RequestInit)=>Pr
       {rows.map((row,i)=><li key={i} className="grid min-w-0 gap-1 py-3 text-sm sm:grid-cols-3 sm:gap-3">
         <div className="min-w-0 break-words"><strong>{row.name}</strong><div className="text-xs text-slate-600">{new Date(row.at).toLocaleString('vi-VN',{timeZone:'Asia/Ho_Chi_Minh'})}</div></div>
         <div className="min-w-0 break-words">{labels[row.kind]} {row.code}<div className="text-xs text-slate-600">{row.title??'Đề không còn khả dụng'}</div></div>
-        {row.ip?<button type="button" onClick={()=>void search(row.ip!)} className="break-all text-left font-mono text-blue-700 underline">{row.ip}</button>:<span>Không có IP xác thực</span>}
+        {row.ip?<div><button type="button" onClick={()=>void search(row.ip!)} className="break-all text-left font-mono text-blue-700 underline">{row.ip}</button><BanButton request={request} ip={row.ip}/></div>:<span>Không có IP xác thực</span>}
       </li>)}
     </ul>
   </details>;

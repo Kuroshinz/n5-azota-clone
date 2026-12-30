@@ -1,3 +1,4 @@
+import {denied} from '@/server/accessBans';
 import {sessionResponse} from '@/server/sessionCookie';
 import { authErrorResponse } from '@/server/authErrors';
 import { NextRequest, NextResponse } from 'next/server';
@@ -18,6 +19,7 @@ export async function POST(req: NextRequest) {
 
     const { user, token } = await authService.loginUser(identifier, password);
 
+    if(user.role!=='OWNER' && await denied(req,{id:user.id}))return NextResponse.json({success:false,error:'Tài khoản hoặc địa chỉ mạng đang bị chặn. Hãy liên hệ quản trị viên.'},{status:403});
     return sessionResponse(req,{success:true,user},token);
   } catch (err: any) {
     const authFailure = authErrorResponse(err);

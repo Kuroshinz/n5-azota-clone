@@ -1,3 +1,4 @@
+import {denied} from '@/server/accessBans';
 import {sessionResponse} from '@/server/sessionCookie';
 import { authErrorResponse } from '@/server/authErrors';
 import { NextRequest, NextResponse } from 'next/server';
@@ -25,6 +26,7 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ success: false, error: 'Mật khẩu tối thiểu 8 ký tự và tối đa 72 byte' }, { status: 400 });
     }
 
+    if(await denied(req,{phone,email:typeof email==='string'?email:undefined}))return NextResponse.json({success:false,error:'Thông tin đăng ký hoặc địa chỉ mạng đang bị chặn.'},{status:403});
     const {user,token} = await authService.registerSession({ fullName, phone, email, password, ...(classroomRole?{classroomRole}:{}) });
 
     return sessionResponse(req,{success:true,user},token);

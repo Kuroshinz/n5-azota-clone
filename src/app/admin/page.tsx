@@ -1,4 +1,5 @@
 'use client';
+import {BanHistory,BanButton} from '@/components/AdminBans';
 import {AdminExamIp} from '@/components/AdminExamIp';
 import {activityView} from '@/utils/activityView';
 import {SessionRetryNotice} from '@/components/SessionRetryNotice';
@@ -1324,6 +1325,7 @@ function AdminForAccount() {
         {/* TAB 2: USERS MANAGEMENT */}
         {activeTab === 'users' && (
           <div className="rounded-2xl border border-gray-200 bg-white p-5 shadow-sm space-y-4">
+            <BanHistory request={adminFetch}/>
             <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
               <div>
                 <h2 className="text-base font-bold text-gray-900 flex items-center gap-2">
@@ -1472,7 +1474,7 @@ function AdminForAccount() {
                             {u.fullName?.charAt(0) || 'U'}
                           </div>
                           <div>
-                            <span className="font-bold text-gray-900">{u.fullName}</span>{u._count && <small className="block text-xs text-slate-600">{u._count.exams} đề · {u._count.submissions} bài nộp</small>}
+                            <span className="font-bold text-gray-900">{u.fullName}</span>{u.role!=='ADMIN'&&u.role!=='OWNER'&&<BanButton account={u} request={adminFetch}/>}{u._count && <small className="block text-xs text-slate-600">{u._count.exams} đề · {u._count.submissions} bài nộp</small>}
                             {u.id === 'admin-master-root' && (
                               <span className="ml-1.5 text-[9px] bg-amber-100 text-amber-800 font-bold px-1.5 py-0.2 rounded">Master</span>
                             )}
@@ -1588,7 +1590,7 @@ function AdminForAccount() {
                       </div>
                       <div className="min-w-0 flex-1">
                         <div className="flex items-center gap-1.5 flex-wrap">
-                          <span className="font-bold text-gray-900 text-sm break-words min-w-0">{u.fullName}</span>{u._count && <small className="block text-xs text-slate-600">{u._count.exams} đề · {u._count.submissions} bài nộp</small>}
+                          <span className="font-bold text-gray-900 text-sm break-words min-w-0">{u.fullName}</span>{u.role!=='ADMIN'&&u.role!=='OWNER'&&<BanButton account={u} request={adminFetch}/>}{u._count && <small className="block text-xs text-slate-600">{u._count.exams} đề · {u._count.submissions} bài nộp</small>}
                           {u.id === 'admin-master-root' && (
                             <span className="text-[9px] bg-amber-100 text-amber-800 font-bold px-1.5 py-0.2 rounded">Master</span>
                           )}

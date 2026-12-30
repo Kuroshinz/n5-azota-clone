@@ -1,6 +1,7 @@
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import bcrypt from 'bcryptjs';
 import type {Prisma} from '@prisma/client';
+import {denied} from './accessBans';
 import jwt from 'jsonwebtoken';
 import { prisma, isDatabaseConfigured } from './prisma';
 import {rememberCredential,lockSessionActor,requireLockedCredential,type SessionIdentity} from './sessionAuthority';
@@ -68,6 +69,8 @@ export interface UserTokenPayload {
   fullName: string;
   phone?: string;
   credentialVersion?: string;
+  issuedMs?: number;
+  iat?: number;
 }
 
 export interface SanitizedUser {
@@ -211,7 +214,7 @@ export class AuthService {
   }
 
   createToken(payload: UserTokenPayload, passwordHash?: string): string {
-    return jwt.sign(passwordHash === undefined ? payload : {...payload,credentialVersion:credentialVersion(payload.userId,passwordHash)}, JWT_SECRET, { expiresIn: TOKEN_EXPIRY });
+    return jwt.sign({...payload,issuedMs:Date.now(),...(passwordHash === undefined ? {} : {credentialVersion:credentialVersion(payload.userId,passwordHash)})}, JWT_SECRET, { expiresIn: TOKEN_EXPIRY });
   }
 
   verifyToken(token: string): UserTokenPayload | null {
@@ -885,6 +888,8 @@ export async function getAuthUser(req: any, options: { rejectInvalid?: boolean }
       throw new AuthPersistenceError();
     }
     if (!account || !matchesCredential(claims,account.passwordHash)) return invalid();
+    if (resolveEffectiveRole(account.phone,account.role)!=='OWNER' &&
+        await denied(req,{id:account.id,issued:claims.issuedMs??(claims.iat??0)*1000})) return invalid();
     return rememberCredential({ userId: account.id, phone: account.phone, fullName: account.fullName,
       role: resolveEffectiveRole(account.phone, account.role) },account.passwordHash);
   }

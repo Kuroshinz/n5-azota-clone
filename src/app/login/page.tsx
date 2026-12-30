@@ -17,9 +17,11 @@ function LoginForm() {
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
-  const { login } = useAuth();
+  const { login, user } = useAuth();
   const router = useRouter();
-  const redirectUrl = authRedirect(searchParams.get('redirect'));
+  const [pending,setPending]=useState('');
+  const redirectUrl = pending || authRedirect(searchParams.get('redirect'));
+  const code=redirectUrl.match(/^\/exam\/code\/([A-Z2-9]{4}-?[A-Z2-9]{4})\b/i)?.[1];
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -86,7 +88,11 @@ function LoginForm() {
                 setError('Nhập mã 8 ký tự hoặc dán lời mời của một đề duy nhất.');
                 return;
               }
-              router.push(path);
+              if(user){router.push(path);return;}
+            setPending(path);
+            setError(null);
+            setJoin(false);
+            router.replace('/login?redirect='+encodeURIComponent(path));
             }}>
               <label className="block text-sm font-semibold" htmlFor="exam-entry">Mã đề hoặc liên kết</label>
               <textarea rows={3} id="exam-entry" autoFocus autoComplete="off" spellCheck={false} value={entry}
@@ -102,10 +108,15 @@ function LoginForm() {
                 <button type="button" className="py-2 font-semibold text-gray-600" onClick={() => { setEntry(''); setError(null); document.getElementById('exam-entry')?.focus(); }}>Xóa nội dung</button>
               </div>}
               <button className="w-full rounded-xl bg-indigo-600 py-3 text-sm font-bold text-white hover:bg-indigo-700">Vào phòng thi</button>
-              <p className="text-xs text-gray-500">Một số đề yêu cầu đăng nhập hoặc mã PIN của giáo viên.</p>
+              <p className="text-xs text-gray-500">Bạn cần đăng nhập để làm bài. Mã đề sẽ được giữ lại.</p>
             </form>
           ) : (
           <form onSubmit={handleSubmit} className="space-y-4">
+            {redirectUrl.startsWith('/exam/') && <div role="status" className="rounded-xl border border-blue-200 bg-blue-50 p-3 text-sm text-blue-950">
+              <strong>{code ? 'Mã đề '+code : 'Đã nhận liên kết đề'}</strong>
+              <p>Đăng nhập hoặc đăng ký để tiếp tục vào đề này.</p>
+              <button type="button" className="mt-1 font-bold text-blue-700 underline" onClick={()=>{setEntry(code||redirectUrl);setJoin(true);setError(null)}}>Đổi mã đề</button>
+            </div>}
             <div>
               <label className="block text-xs font-bold text-gray-700 mb-1.5">
                 Số điện thoại hoặc Email

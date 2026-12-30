@@ -1,7 +1,7 @@
 name: Zenox classroom production integration rehearsal
 on:
   push:
-    branches: [release/classroom-production-20261228, release/classroom-roles-20261228, release/exam-lifecycle-20261228, release/management-ui-20261228, release/classroom-shuffle-20261228, release/workspace-theme-20261228, release/snowfall-20261228, release/classroom-recovery-import-20261228, release/account-role-20261228, release/physics-import-20261229, release/import-workspace-20261229, release/approved-ui-20261229, release/classroom-editor-20261230, release/authoring-activity-20261230, release/verified-exam-ip-20261230]
+    branches: [release/classroom-production-20261228, release/classroom-roles-20261228, release/exam-lifecycle-20261228, release/management-ui-20261228, release/classroom-shuffle-20261228, release/workspace-theme-20261228, release/snowfall-20261228, release/classroom-recovery-import-20261228, release/account-role-20261228, release/physics-import-20261229, release/import-workspace-20261229, release/approved-ui-20261229, release/classroom-editor-20261230, release/authoring-activity-20261230, release/verified-exam-ip-20261230, release/account-blocks-quick-entry-20261230]
 permissions:
   contents: read
 jobs:
