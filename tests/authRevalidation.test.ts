@@ -7,6 +7,7 @@ import { GET as adminExams } from '@/app/api/admin/exams/route';
 
 const db = vi.hoisted(() => ({
   configured: true,
+  $queryRaw: vi.fn(),
   user: { findUnique: vi.fn(), findFirst: vi.fn(), create: vi.fn(), update: vi.fn() },
   exam: { findMany: vi.fn() },
 }));
@@ -20,6 +21,7 @@ const request = (body?: object, jwt = token) => new NextRequest('http://localhos
 beforeEach(() => {
   vi.resetAllMocks();
   db.configured = true;
+  db.$queryRaw.mockResolvedValue([{blocked:false}]);
   db.user.findUnique.mockResolvedValue(account);
 });
 afterEach(() => vi.unstubAllEnvs());
@@ -28,6 +30,21 @@ it('uses current database identity rather than stale role and owner phone claims
   expect(await getAuthUser(request())).toEqual({ userId:account.id,role:'USER',phone:account.phone,fullName:account.fullName });
   expect((await adminExams(request())).status).toBe(403);
   expect(db.exam.findMany).not.toHaveBeenCalled();
+});
+it('checks only the trusted IP for bans and rejects blocked sessions', async()=>{
+  vi.stubEnv('VERCEL','1');
+  const req=request();
+  req.headers.set('x-vercel-forwarded-for','192.0.2.31');
+  req.headers.set('x-forwarded-for','192.0.2.55');
+  db.$queryRaw.mockResolvedValue([{blocked:true}]);
+  expect(await getAuthUser(req)).toBeNull();
+  expect(db.$queryRaw.mock.calls[0]).toContain('192.0.2.31');
+  expect(db.$queryRaw.mock.calls[0]).not.toContain('192.0.2.55');
+  await expect(getAuthUser(req,{rejectInvalid:true})).rejects.toMatchObject({name:'InvalidAuthSession'});
+});
+it('refuses a session when the block list is unavailable',async()=>{
+  db.$queryRaw.mockRejectedValue(new Error('internal'));
+  await expect(getAuthUser(request())).rejects.toThrow();
 });
 it('returns no identity when an account was deleted', async () => {
   db.user.findUnique.mockResolvedValue(null);
