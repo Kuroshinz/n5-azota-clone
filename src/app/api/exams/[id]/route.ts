@@ -28,7 +28,8 @@ export async function GET(
     if (!id) {
       return NextResponse.json({ success: false, error: 'Exam ID is required' }, { status: 400 });
     }
-    const identity=await getAuthUser(request);
+    const identity=await getAuthUser(request,{rejectInvalid:true});
+    if(!identity)return NextResponse.json({success:false,error:'Vui lòng đăng nhập để mở đề.'},{status:401,headers:{'Cache-Control':'private, no-store'}});
     return await withExamRead(identity,async (tx,currentUser)=>{
       const conflict=editorIdentityConflict(request,currentUser?.userId??null,true);
       if(conflict)return conflict;

@@ -1,4 +1,5 @@
 'use client';
+import {AdminExamIp} from '@/components/AdminExamIp';
 import {activityView} from '@/utils/activityView';
 import {SessionRetryNotice} from '@/components/SessionRetryNotice';
 import {adminExamCsv,adminUserCsv,adminSubmissionCsv} from '@/utils/adminCsv';
@@ -2063,6 +2064,7 @@ function AdminForAccount() {
         {/* TAB 4: SUBMISSIONS MANAGEMENT */}
         {activeTab === 'submissions' && (
           <div className="rounded-2xl border border-gray-200 bg-white p-5 shadow-sm space-y-4">
+              <AdminExamIp request={adminFetch} />
             <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
               <div>
                 <h2 className="text-base font-bold text-gray-900 flex items-center gap-2">

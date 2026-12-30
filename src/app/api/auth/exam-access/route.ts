@@ -8,8 +8,9 @@ const limits = new Map<string, {until:number, count:number}>();
 export async function POST(req:NextRequest) {
   const fail = (status:number) => NextResponse.json({success:false},{status});
   try {
+    const actor=await getAuthUser(req,{rejectInvalid:true});
+    if(!actor)return fail(401);
     if(req.headers.has('x-zenox-expected-user')){
-      const actor=await getAuthUser(req);
       const conflict=editorIdentityConflict(req,actor?.userId??null,true);
       if(conflict)return conflict;
     }

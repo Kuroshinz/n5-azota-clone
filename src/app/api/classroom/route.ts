@@ -1,3 +1,4 @@
+import {recordExamIp} from '@/server/examIp';
 import {CLASSROOM_MAX_ANSWERS,classroomAnswerTooLong} from '@/classroom/answerLimits';
 import {validAttemptLimit} from '@/classroom/attemptPolicy';
 import {classroomAssignmentErrors,validClassroomDuration} from '@/classroom/assignmentContract';
@@ -156,10 +157,13 @@ export async function POST(req:NextRequest){
       }
       case 'start':
         if(!id(body.assignmentId)||(body.retakeFrom!==undefined&&!joinCode(body.retakeFrom)))return bad();
-        return reply({success:true,attempt:await service.start(actorId,body.assignmentId,body.retakeFrom)});
+        const started=await service.start(actorId,body.assignmentId,body.retakeFrom);
+        if(!started.submitted)await recordExamIp(req,actorId,'class_start',started.id,body.assignmentId);
+        return reply({success:true,attempt:started});
       case 'submit':
         if(!id(body.attemptId)||!answerSet(body.answers))return bad();
         const {alreadySubmitted,receipt,...result}=await service.submit(actorId,body.attemptId,body.answers);
+        if(!alreadySubmitted)await recordExamIp(req,actorId,'class_submit',body.attemptId,null);
         return reply({success:true,alreadySubmitted,receipt,result});
       default:return bad();
     }

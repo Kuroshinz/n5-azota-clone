@@ -1,8 +1,9 @@
+import {recordExamIp} from '@/server/examIp';
 import {editorIdentityConflict} from '@/server/examEditorIdentity';
 import {withExamRead} from '@/server/examReadSnapshot';
 import { calculateSubmissionScore, InvalidExamScore } from '@/server/submissionScore';
 import { normalizeProctoringReport } from '@/server/proctoringPayload';
-import { isObject,validAttemptId,validAnswerMap,validGuestLabel,answersFitQuestions,InvalidAnswersForExam } from '@/server/submissionPayload';
+import { isObject,validAttemptId,validAnswerMap,answersFitQuestions,InvalidAnswersForExam } from '@/server/submissionPayload';
 import { authErrorResponse } from '@/server/authErrors';
 import { ExamScheduleConflict, expectedAttemptIdentityMatches, attemptIdentityChanged } from '@/server/examAttempt';
 import { ExamVersionChanged, examVersion } from '@/server/examVersion';
@@ -62,6 +63,7 @@ export async function POST(request: NextRequest) {
   const receivedAt=Date.now();
   try {
     const currentUser = await getAuthUser(request, { rejectInvalid: true });
+    if(!currentUser)return NextResponse.json({success:false,error:'Vui lòng đăng nhập để nộp bài.'},{status:401,headers:privateResultHeaders});
     const raw = await request.json().catch(()=>null);
     const body:any=raw;
     const invalid=(message:string)=>NextResponse.json({success:false,code:'INVALID_SUBMISSION_PAYLOAD',error:message},{status:400,headers:privateResultHeaders});
@@ -71,16 +73,14 @@ export async function POST(request: NextRequest) {
     }
     if(body.attemptId!==undefined&&!validAttemptId(body.attemptId))return invalid('Mã lượt thi không hợp lệ. Hãy giữ bản nháp.');
     if(body.answers!==undefined&&!validAnswerMap(body.answers))return invalid('Dữ liệu câu trả lời không hợp lệ. Bản nháp chưa bị xóa.');
-    if(!currentUser&&(!validGuestLabel(body.studentName)||!validGuestLabel(body.studentPhone)))return invalid('Họ tên hoặc thông tin lớp/số điện thoại không hợp lệ.');
+
     const answers=body.answers===undefined?{}:body.answers as Record<number,import('@/types/exam').StudentAnswerValue>;
     // Other fields are checked below at their respective authorization boundaries.
 
     if (body.isPreview !== undefined && typeof body.isPreview !== 'boolean') {
       return NextResponse.json({success:false,error:'Chế độ làm bài không hợp lệ.'},{status:400});
     }
-    if (body.isPreview && !currentUser) {
-      return NextResponse.json({success:false,error:'Vui lòng đăng nhập để làm thử đề.'},{status:401});
-    }
+
     if (body.examVersion !== undefined && (typeof body.examVersion !== 'string' || !/^[a-f0-9]{64}$/.test(body.examVersion))) {
       return NextResponse.json({success:false,error:'Phiên bản đề không hợp lệ.'},{status:400});
     }
@@ -113,10 +113,9 @@ export async function POST(request: NextRequest) {
     if(!manager&&(paper.isPublic===false||(paper.settings?.password&&!await admits(paper.id,body.ticket))))throw new ExamAccessChanged();
     const version=body.examVersion??examVersion(paper);
 
-    // Accept submission from logged in user or guest student
-    const studentName = (currentUser ? currentUser.fullName : (body.studentName && body.studentName.trim())) || 'Học sinh';
-    const studentPhone = currentUser ? currentUser.phone || null : (body.studentPhone?.trim() || null);
-    const userId = currentUser?.userId ?? null;
+    const studentName=currentUser.fullName || 'Học sinh';
+    const studentPhone=currentUser.phone || null;
+    const userId=currentUser.userId;
     const attemptId = body.attemptId as string|undefined;
 
     const submission = await examService.submitExam({
@@ -130,6 +129,7 @@ export async function POST(request: NextRequest) {
       answers,
       proctoringReport: body.proctoringReport,
     }, { durable: true, receivedAt, access:{manager:Boolean(currentUser&&isAdminOrOwner(currentUser)),ticket:body.ticket,session:currentUser??undefined} });
+    if(!submission.alreadySubmitted)await recordExamIp(request,userId,'exam_submit',submission.id,paper.id);
     // The grade is durable now. A later read failure or credential revocation
     // must not turn a committed grade into a misleading failed submission.
     // Fresh authority determines what can be shown; uncertain identity/policy

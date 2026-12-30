@@ -18,6 +18,18 @@ try{
  const assignment=await post(t,route,{action:'assign',classId:cls.id,examId:id,opensAt:new Date(Date.now()-60000).toISOString(),closesAt:new Date(Date.now()+3600000).toISOString()});
  const oldResponse=await (await t.request.get(base+'/api/exams/'+id)).json(),oldPaper=oldResponse.exam;
  const attemptId=require('node:crypto').randomUUID();
+ const guest=await browser.newContext();
+ const entry=await guest.request.get(base+'/exam/'+id+'?retry=true',{maxRedirects:0});
+ assert.equal(entry.status(),307);
+ assert.equal(new URL(entry.headers().location,base).searchParams.get('redirect'),'/exam/'+id+'?retry=true');
+ for(const headers of [{},{cookie:'azota_token=expired'}]){
+   assert.equal((await guest.request.get(base+'/api/exams/'+id,{headers})).status(),401);
+   for(const path of ['/api/exams/'+id+'/attempt','/api/submissions','/api/auth/exam-access']){
+     assert.equal((await guest.request.post(base+path,{headers,data:{id,examId:id,examVersion:oldResponse.examVersion,attemptId,answers:{1:'A'}}})).status(),401,path);
+   }
+ }
+ await guest.close();
+ console.log('PASS guest and invalid-session blocks, login return URL');
  const lease=await post(s,'/api/exams/'+id+'/attempt',{attemptId,examVersion:oldResponse.examVersion,expectedUserId:student.id});
  const old=(await post(s,'/api/submissions',{examId:id,answers:{1:'A'}})).submission;assert.equal(old.score,10);
  const edited=await t.request.put(base+'/api/exams/'+id,{data:{editRevision:oldPaper.editRevision,preserveHistory:true,questions:[{...question,content:'Updated QA?',correctAnswer:'B'}]}});
@@ -70,5 +82,21 @@ try{
  const result=await post(s,route,{action:'submit',attemptId:started.id,answers:{1:'A'}});assert.equal(result.result.score,10);
  const book=await post(t,route,{action:'gradebook',assignmentId:assignment.id});assert.equal(book.rows[0].score,10);
  console.log('PASS versioned historical review, revision-safe confirmed purge, dashboard and independent Classroom grade');
- await t.close();await s.close();
+ const auditPath='/api/admin/exam-ip';
+ for(const ctx of [s,t])assert.equal((await ctx.request.post(base+auditPath,{data:{query:''}})).status(),403);
+ const admin=await browser.newContext();
+ await post(admin,'/api/auth/login',{identifier:'0964400051',password:'QA-Shell-12345'});
+ const events=(await post(admin,auditPath,{query:'0964400032'})).events;
+ assert.deepEqual([...new Set(events.map(e=>e.kind))].sort(),['class_start','class_submit','exam_start','exam_submit']);
+ assert.ok(events.every(e=>e.ip===null),'No trusted edge on localhost');
+ assert.ok(events.some(e=>e.kind==='exam_submit'&&e.code));
+ const ui=await admin.newPage();
+ await ui.goto(base+'/admin');
+ await ui.getByRole('button',{name:/^Bài nộp( |$)/}).click();
+ await ui.locator('summary').filter({hasText:'Nhật ký IP làm bài'}).click();
+ await ui.getByLabel('Tìm nhật ký IP').fill('0964400032');
+ await ui.getByRole('button',{name:'Tra cứu',exact:true}).click();
+ await ui.locator('details').getByText('QA Lifecycle student',{exact:true}).first().waitFor();
+ console.log('PASS private exam and Classroom IP history with admin-only search');
+ await admin.close();await t.close();await s.close();
 }finally{await browser.close();}})().catch(e=>{console.error(e);process.exitCode=1;});

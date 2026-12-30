@@ -1,3 +1,4 @@
+import {recordExamIp} from '@/server/examIp';
 import {studentExamSettings} from '@/server/studentPaper';
 import {validAttemptPolicy} from '@/utils/attemptLease';
 import {validAttemptQuestionIds} from '@/utils/examPaperRead';
@@ -14,10 +15,12 @@ import { ExamScheduleConflict, issueAttempt, expectedAttemptIdentityMatches, att
 export async function POST(req:NextRequest,{params}:{params:{id:string}}) {
   const reply=(body:object,status=200)=>NextResponse.json(body,{status,headers:{'Cache-Control':'private, no-store'}});
   try {
+    const identity=await getAuthUser(req,{rejectInvalid:true});
+    if(!identity)return reply({success:false,error:'Vui lòng đăng nhập để làm bài.'},401);
     const body=await req.json().catch(()=>null);
     if(!body||!validAttemptId(body.attemptId)||typeof body.examVersion!=='string'||! /^[a-f0-9]{64}$/.test(body.examVersion))return reply({success:false,error:'Lượt thi không hợp lệ.'},400);
-    const identity=await getAuthUser(req, { rejectInvalid: true });
-    return await withExamRead(identity,async(tx,viewer)=>{
+    
+    const response=await withExamRead(identity,async(tx,viewer)=>{
       const exam=await examService.getExam(params.id,tx);
       if(!exam)return reply({success:false,error:'Không tìm thấy đề thi.'},404);
       if(!expectedAttemptIdentityMatches(body.expectedUserId,viewer?.userId??null))return reply({success:false,code:'ATTEMPT_IDENTITY_CHANGED',error:attemptIdentityChanged},409);
@@ -32,6 +35,8 @@ export async function POST(req:NextRequest,{params}:{params:{id:string}}) {
       const lease=issueAttempt(binding,exam.settings,exam.durationMinutes);
       return reply({success:true,...binding,...lease,policy});
     });
+    if(response.ok)await recordExamIp(req,identity.userId,'exam_start',body.attemptId,params.id);
+    return response;
   } catch(error) {
     const authFailure = authErrorResponse(error);
     if (authFailure) return authFailure;

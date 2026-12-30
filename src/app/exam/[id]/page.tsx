@@ -3,7 +3,7 @@ import {oversizedAnswerIds,MAX_ANSWER_TEXT_CHARS,answerTextTooLong,answerCountTo
 import {matchesPaperRead,matchesPaperClock,deadlineAfterPaperRead} from '../../../utils/examPaperRead';
 import {deadlineForIssuedLease,matchesAttemptLease,readLeaseWindow} from '../../../utils/attemptLease';
 import {matchesSubmissionReceipt} from '../../../utils/submissionReceipt';
-import {guestIdentityError} from '../../../utils/guestIdentity';
+
 import {examRequestJson} from '../../../utils/examRequest';
 import {SessionRetryNotice} from '@/components/SessionRetryNotice';
 
@@ -33,13 +33,11 @@ import {
   Shield,
   AlertCircle,
   FileText,
-  User,
   ArrowRight,
   BookOpen,
   Lock,
   Calendar,
   Home,
-  LogIn,
   LayoutGrid,
   X,
   List,
@@ -123,12 +121,17 @@ export default function ExamTakingPage() {
   const { user, loading, sessionUnavailable, refreshUser } = useAuth();
   const params = useParams();
   const query = useSearchParams();
+  const router=useRouter();
+  useEffect(()=>{
+    if(!loading&&!sessionUnavailable&&!user)router.replace('/login?redirect='+encodeURIComponent(window.location.pathname+window.location.search));
+  },[loading,sessionUnavailable,user,router]);
   if (loading) return <p role="status" className="p-6 text-center">Đang tải đề thi…</p>;
   if(sessionUnavailable&&!user)return <SessionRetryNotice onRetry={()=>void refreshUser()} description="Hãy kiểm tra kết nối và thử lại. Chưa mở đề hoặc tạo lượt thi để tránh nhầm tài khoản."/>;
-  return <ExamSession key={JSON.stringify([params?.id, user?.id, query.get('retry'), query.get('preview'), practiceSlot(query.get('practiceFrom'))])} />;
+  if(!user)return <p role="status" className="p-6 text-center">Đang chuyển đến trang đăng nhập…</p>;
+  return <ExamSession user={user} key={JSON.stringify([params?.id, user.id, query.get('retry'), query.get('preview'), practiceSlot(query.get('practiceFrom'))])} />;
 }
 
-function ExamSession() {
+function ExamSession({user}:{user:NonNullable<ReturnType<typeof useAuth>['user']>}) {
   const params = useParams();
   const router = useRouter();
   const examId = (params?.id as string) || 'sample-exam-1';
@@ -148,8 +151,7 @@ function ExamSession() {
   const [exam, setExam] = useState<Exam>(DEFAULT_SAMPLE_EXAM);
   const retakeSlot = exam.settings?.enableProctoring ? undefined : requestedRetakeSlot;
   const [displayQuestions, setDisplayQuestions] = useState<Question[]>(DEFAULT_SAMPLE_EXAM.questions);
-  const [studentName, setStudentName] = useState('');
-  const [studentPhone, setStudentPhone] = useState('');
+
   const [locked, setLocked] = useState(false);
   const [readyId, setReadyId] = useState('');
   const [checking, setChecking] = useState(false);
@@ -168,7 +170,7 @@ function ExamSession() {
   const [versionConflict, setVersionConflict] = useState(false);
   const [passwordInput, setPasswordInput] = useState('');
   const [accessError, setAccessError] = useState<string | null>(null);
-  const { user } = useAuth();
+
   const starting = useRef(false);
   const candidate = useRef<{userId:string|null;name:string;phone:string|null}|null>(null);
   const recovering=useRef(false);
@@ -183,14 +185,7 @@ function ExamSession() {
   const identityConflict=(data:any)=>['EXAM_EDITOR_IDENTITY_CHANGED','AUTH_SESSION_INVALID'].includes(data?.code);
 
 
-  useEffect(() => {
-    if (user?.fullName) {
-      setStudentName(user.fullName);
-    }
-    if (user?.phone) {
-      setStudentPhone(user.phone);
-    }
-  }, [user]);
+
 
   const [hasStarted, setHasStarted] = useState(false);
 
@@ -561,16 +556,8 @@ function ExamSession() {
   };
 
   const startExam = async () => {
-    // Validate the same guest label boundary used by the server before a
-    // signed lease is allocated. Never silently shorten a learner's identity.
-    const activeName = user?.fullName || studentName.trim();
-    const identityIssue = !user ? guestIdentityError(activeName,studentPhone) : null;
-    if (identityIssue || !activeName) {
-      setAccessError(identityIssue || 'Vui lòng nhập họ và tên của bạn trước khi bắt đầu làm bài thi!');
-      return;
-    }
-
-    const startingCandidate = {userId:user?.id??null,name:activeName,phone:user?.phone||studentPhone.trim()||null};
+    const activeName=user.fullName || 'Học sinh';
+    const startingCandidate = {userId:user.id,name:activeName,phone:user.phone||null};
     // Validate access (password / time limits)
     if (readyId !== examId || checking) return;
     setAccessError(null);
@@ -661,7 +648,7 @@ function ExamSession() {
     if (!isPreview) {
       setChecking(true);
       try {
-        const identity = user?.id ? 'account:' + user.id : 'guest:' + JSON.stringify([activeName, studentPhone.trim()]);
+    const identity = 'account:' + user.id;
         const slot = activeExam.settings?.enableProctoring ? undefined : requestedRetakeSlot;
         const key = await draftKey(examId, identity, isRetryParam, questionsToDisplay, slot);
         const index = await draftIndexKey(examId,identity,isRetryParam,slot);
@@ -893,9 +880,7 @@ function ExamSession() {
   const exportAnswers=(data:object)=>downloadFile(JSON.stringify(data,null,2),'application/json','Zenox-bai-lam-chua-nop.json');
   const downloadDraft = () => exportAnswers({examId:exam.id,examVersion:version.current,attemptId:pendingAttempt.current,answers:latestAnswers.current});
   const lookupSavedIdentity=async()=>{
-    const name=user?.fullName||studentName.trim();
-    if(!name)throw new Error('Nhập đúng họ tên đã dùng lúc làm bài để tìm bản nháp.');
-    const identity=user?.id?'account:'+user.id:'guest:'+JSON.stringify([name,studentPhone.trim()]);
+    const identity='account:'+user.id;
     const index=await draftIndexKey(examId,identity,isRetryParam,retakeSlot);
     return {identity,index};
   };
@@ -1018,10 +1003,7 @@ function ExamSession() {
       <section className="rounded-2xl border border-gray-200 bg-white p-6 text-center shadow-sm">
         <h1 className="text-xl font-bold text-gray-900">{accessError?'Chưa thể mở đề thi':'Đang tải đề thi...'}</h1>
         {accessError&&<><p role="alert" className="my-4 break-words text-sm text-gray-600">{accessError}</p>
-          {!user&&<div className="mb-3 space-y-2 text-left">
-            <label className="block text-xs font-semibold">Họ tên đã dùng khi làm bài<input value={studentName} onChange={e=>setStudentName(e.target.value)} className="mt-1 w-full rounded-lg border p-2 text-sm" /></label>
-            <label className="block text-xs font-semibold">Lớp / Số điện thoại đã dùng (nếu có)<input value={studentPhone} onChange={e=>setStudentPhone(e.target.value)} className="mt-1 w-full rounded-lg border p-2 text-sm" /></label>
-          </div>}
+
           <button type="button" onClick={downloadSavedDraft} className="mb-2 w-full rounded-xl border border-gray-300 py-3 text-sm font-semibold">Tải bản nháp đã lưu</button>
           <button type="button" onClick={recoverSubmission} disabled={isRecovering} className="mb-2 w-full rounded-xl border border-indigo-300 py-3 text-sm font-semibold text-indigo-800">Kiểm tra bài đã nộp</button>
           {recoverMessage&&<p role="status" className="mb-2 text-sm text-amber-900">{recoverMessage}</p>}
@@ -1050,10 +1032,7 @@ function ExamSession() {
       <section className="space-y-4 rounded-2xl border border-gray-200 bg-white p-6 text-center shadow-sm">
         <h1 className="text-xl font-bold text-gray-900">Luyện lại câu sai đã chuyển về trang kết quả</h1>
         <p className="text-sm text-gray-600">Lượt luyện tập cũ không được nộp vào bảng điểm. Bản nháp nếu có vẫn được giữ; bạn có thể tải về hoặc kiểm tra bài đã nộp trước đây.</p>
-        {!user&&<div className="space-y-2 text-left">
-          <label className="block text-sm font-semibold">Họ tên đã dùng khi làm bài<input value={studentName} onChange={e=>setStudentName(e.target.value)} className="mt-1 w-full rounded-lg border p-2 text-sm"/></label>
-          <label className="block text-sm font-semibold">Lớp / Số điện thoại đã dùng (nếu có)<input value={studentPhone} onChange={e=>setStudentPhone(e.target.value)} className="mt-1 w-full rounded-lg border p-2 text-sm"/></label>
-        </div>}
+
         {accessError&&<p role="alert" className="text-sm text-amber-900">{accessError}</p>}
         {recoverMessage&&<p role="status" className="text-sm text-amber-900">{recoverMessage}</p>}
         <button type="button" onClick={downloadSavedDraft} className="w-full rounded-xl border px-4 py-3 text-sm font-semibold">Tải bản nháp đã lưu</button>
@@ -1145,7 +1124,7 @@ function ExamSession() {
           )}
 
           {/* Candidate Identity Section */}
-          {user ? (
+
             <div className="mb-5 rounded-xl border border-emerald-200 bg-emerald-50/70 p-3.5 flex items-center justify-between text-left">
               <div className="flex items-center gap-2.5">
                 <div className="h-8 w-8 rounded-full bg-emerald-600 text-white font-bold text-xs flex items-center justify-center shadow-sm">
@@ -1160,54 +1139,7 @@ function ExamSession() {
                 Đã xác thực
               </span>
             </div>
-          ) : (
-            <div className="mb-5 text-left space-y-3.5">
-              <div>
-                <label className="block text-xs font-semibold text-gray-700 mb-1.5">
-                  Họ và tên thí sinh <span className="text-rose-500">*</span>:
-                </label>
-                <div className="relative">
-                  <input
-                    type="text"
-                    value={studentName}
-                    disabled={checking || isRecovering}
-                    onChange={e => setStudentName(e.target.value)}
-                    placeholder="Nhập họ và tên của bạn để nộp bài..."
-                    className="w-full rounded-xl border border-gray-300 py-2.5 pl-10 pr-4 text-sm font-medium focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500 bg-white"
-                  />
-                  <User className="pointer-events-none absolute left-3 top-3 h-4 w-4 text-gray-400" />
-                </div>
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-gray-700 mb-1.5">
-                  Lớp / Số điện thoại <span className="text-gray-400 font-normal">(tùy chọn)</span>:
-                </label>
-                <div className="relative">
-                  <input
-                    type="text"
-                    value={studentPhone}
-                    disabled={checking || isRecovering}
-                    onChange={e => setStudentPhone(e.target.value)}
-                    placeholder="Ví dụ: Lớp 12A1 hoặc 0912..."
-                    className="w-full rounded-xl border border-gray-300 py-2.5 pl-10 pr-4 text-sm font-medium focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500 bg-white"
-                  />
-                  <FileText className="pointer-events-none absolute left-3 top-3 h-4 w-4 text-gray-400" />
-                </div>
-              </div>
-
-              <div className="flex items-center justify-between text-xs text-gray-500 pt-0.5">
-                <span>Đã có tài khoản Zenox Exam?</span>
-                <Link
-                  href={`/login?redirect=/exam/${exam.id}`}
-                  className="font-semibold text-indigo-600 hover:text-indigo-800 transition underline underline-offset-2 flex items-center gap-1"
-                >
-                  <LogIn className="h-3 w-3" />
-                  <span>Đăng nhập tài khoản</span>
-                </Link>
-              </div>
-            </div>
-          )}
+          <p className="mb-4 text-left text-xs leading-5 text-slate-600">ZenoxExam ghi IP khi bắt đầu và nộp bài để kiểm tra lạm dụng. Chỉ quản trị viên và chủ hệ thống xem được trong 30 ngày.</p>
 
           {/* Password Gate if required */}
           {hasPassword && (
