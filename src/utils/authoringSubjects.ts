@@ -5,7 +5,7 @@ export const AUTHORING_SUBJECTS = [
     "label": "Tổng hợp",
     "hint": "Trắc nghiệm, đúng/sai và trả lời ngắn",
     "sample": "Câu 1: Thủ đô Việt Nam là thành phố nào?\n*A. Hà Nội\nB. Huế\nC. Đà Nẵng\nD. Hải Phòng\n\nCâu 2: Một tuần có bao nhiêu ngày?\nĐáp số: 7",
-    "snippets": [["Đáp án", "Đáp án: A"], ["Lời giải", "Lời giải: "]]
+    "snippets": [["Đáp án", "\nĐáp án: A\n"], ["Lời giải", "\nLời giải: "]]
   },
   {
     "id": "math",
@@ -95,7 +95,7 @@ export const AUTHORING_SUBJECTS = [
       ],
       [
         "Đáp án",
-        "Answer: A"
+        "\nAnswer: A\n"
       ]
     ]
   }

@@ -13,13 +13,13 @@ describe('PWA Manifest & Configuration', () => {
     const content = fs.readFileSync(manifestPath, 'utf8');
     const manifest = JSON.parse(content);
 
-    expect(manifest.name).toBe('Zenox Exam - Nền tảng Khảo thí & Luyện thi Trực tuyến');
-    expect(manifest.short_name).toBe('Zenox Exam');
+    expect(manifest.name).toBe('ZenoxExam - Nền tảng Khảo thí & Luyện thi Trực tuyến');
+    expect(manifest.short_name).toBe('ZenoxExam');
     expect(manifest.display).toBe('standalone');
     expect(manifest.start_url).toBe('/');
     expect(manifest.id).toBe('/');
     expect(manifest.scope).toBe('/');
-    expect(manifest.theme_color).toBe('#4f46e5');
+    expect(manifest.theme_color).toBe('#3272dc');
     expect(Array.isArray(manifest.icons)).toBe(true);
     expect(manifest.icons.length).toBeGreaterThanOrEqual(2);
   });
@@ -32,7 +32,12 @@ describe('PWA Manifest & Configuration', () => {
       const iconFilePath = path.join(rootDir, 'public', relativePath);
       expect(fs.existsSync(iconFilePath)).toBe(true);
       const stat = fs.statSync(iconFilePath);
-      expect(stat.size).toBeGreaterThan(100); // Must be a valid non-empty file
+      expect(stat.size).toBeGreaterThan(100);
+      const image=fs.readFileSync(iconFilePath);
+      expect(image.subarray(0,8).toString('hex')).toBe('89504e470d0a1a0a');
+      const [width,height]=icon.sizes.split('x').map(Number);
+      expect(image.readUInt32BE(16)).toBe(width);
+      expect(image.readUInt32BE(20)).toBe(height);
     }
   });
 

@@ -26,6 +26,12 @@ describe('specialized authoring examples',()=>{
   it('recognizes Q-number headings',()=>{
     expect(parseExamText('Q1. Select a word.\n(A) Go\n*(B) Went\n(C) Gone\n(D) Going').questions[0].correctAnswer).toBe('B');
   });
+  it('does not treat a physics unit as a true/false answer marker',()=>{
+    const q=parseExamText('Câu 1: Xét các phát biểu đúng sai.\na) Vận tốc 10 m/s\nb) Tần số tăng [Đúng]\nc) Chu kỳ giảm [Sai]\nd) Biên độ được giữ nguyên [Đúng]').questions[0];
+    expect(q.subItems?.length).toBe(4);
+    expect(q.subItems?.[0].correctAnswer).toBeUndefined();
+    expect(q.subItems?.[1].correctAnswer).toBe(true);
+  });
   it('flags conflicting explicit and table answer evidence for review',()=>{
     const first='Câu 1: Question\n*A. First\nB. Second\nBẢNG ĐÁP ÁN:\n1 B';
     expect(parseExamText(first).questions[0].correctAnswer).toBeUndefined();

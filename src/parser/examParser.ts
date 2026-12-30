@@ -431,11 +431,13 @@ export function parseExamText(rawText: string, metadata?: Partial<Exam>): Exam {
 
         // Check for inline answer: e.g. "→ [ĐÚNG]", "-> [SAI]", "[ĐÚNG]", "[SAI]", "→ ĐÚNG"
         let itemAnswer: boolean | undefined = undefined;
-        const ansM = itemText.match(/(?:\s*(?:→|->|—|:)?\s*\[(ĐÚNG|SAI|TRUE|FALSE|Đ|S)\]|\s*(?:→|->|—|:)\s*(ĐÚNG|SAI|TRUE|FALSE|Đ|S)|(?:^|\s+)(ĐÚNG|SAI|TRUE|FALSE|Đ|S))\s*$/i);
-        if (ansM) {
-          const v = (ansM[1]??ansM[2]??ansM[3]).toUpperCase();
+        const ansM = itemText.match(/(?:\[(ĐÚNG|SAI|TRUE|FALSE|Đ|S)\]|(ĐÚNG|SAI|TRUE|FALSE|Đ|S))$/i);
+        const prefix=ansM?itemText.slice(0,ansM.index):'';
+        // A bare truth marker must be a separate token, not the end of a unit (m/s).
+        if (ansM && (ansM[1]||!prefix||/[\s→—:>-]$/.test(prefix))) {
+          const v = (ansM[1]??ansM[2]).toUpperCase();
           itemAnswer = v === 'Đ' || v === 'ĐÚNG' || v === 'TRUE';
-          itemText = itemText.substring(0, ansM.index).trim();
+          itemText = prefix.trimEnd().replace(/(?:→|->|—|:|-)$/,'').trimEnd();
         } else {
           itemAnswer = tfAnswersMap.get(curr.key);
         }
