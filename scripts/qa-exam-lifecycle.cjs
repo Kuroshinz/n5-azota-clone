@@ -90,6 +90,13 @@ try{
  assert.deepEqual([...new Set(events.map(e=>e.kind))].sort(),['class_start','class_submit','exam_start','exam_submit']);
  assert.ok(events.every(e=>e.ip===null),'No trusted edge on localhost');
  assert.ok(events.some(e=>e.kind==='exam_submit'&&e.code));
+ const fixtureDb=new (require('@prisma/client').PrismaClient)();
+ try {
+   await fixtureDb.$executeRaw`UPDATE public.zenox_exam_ip_events SET client_ip='2001:db8::52'::inet WHERE actor_id=${student.id} AND event_kind='class_submit'`;
+   const matching=await post(admin,auditPath,{query:'2001:db8::52'});
+   assert.equal(matching.events.length,1);
+   assert.equal(matching.events[0].ip,'2001:db8::52');
+ } finally {await fixtureDb.$disconnect();}
  const ui=await admin.newPage();
  await ui.goto(base+'/admin');
  await ui.getByRole('button',{name:/^Bài nộp( |$)/}).click();
