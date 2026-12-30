@@ -8,6 +8,18 @@ export function normalizePdfInlineChoices(text: string): string {
   return text
     .split(/\r?\n/)
     .map((line) => {
+      // PDF extraction may collapse column gaps to a single space.
+      // Require a complete, ordered set with content and consistent delimiters.
+      const markers = Array.from(line.matchAll(/(?:^|[ \t])(\*?([A-D])([.):]))(?=[ \t])/g));
+      if (markers.length === 4 && markers.map(m=>m[2]).join('') === 'ABCD' &&
+          markers.every((m,i)=>m[3]===markers[0][3] &&
+            line.slice(m.index!+m[0].length,markers[i+1]?.index).trim())) {
+        const start = markers[0].index!;
+        if (!line.slice(0,start).trim() || /^\s*(?:Câu|Question|Bài)\s*\d+/i.test(line)) {
+          const parts = markers.map((m,i)=>line.slice(m.index!,markers[i+1]?.index).trim());
+          return [line.slice(0,start).trimEnd(),...parts].filter(Boolean).join('\n');
+        }
+      }
       // Guard: Only split if the line contains at least 2 distinct choice markers
       const optionCount = (line.match(/(?:^|(?<!\t)\t+|(?<!\s)\s{2,})(\*?[A-D][.:\)]|\*?\[[A-D]\]|\*?\([A-D]\))(?=\s+)/g) || []).length;
       if (optionCount < 2) {
@@ -55,6 +67,7 @@ export function cleanPdfExamText(rawText: string): string {
     if (!trimmed) return true;
 
     // Filter out: "Trang 1/5", "Trang 1", "Page 1 of 5", "- 1 -"
+    if (/^Trang[ \t]+\d+(?:[ \t]*\/[ \t]*\d+)?[ \t]+(?:-[ \t]*)?Mã[ \t]+đề(?:[ \t]+thi)?[ \t:.\-]*[\w-]+$/i.test(trimmed)) return false;
     if (/^Trang\s+\d+(\s*\/\s*\d+)?$/i.test(trimmed)) return false;
     if (/^Page\s+\d+(\s+of\s+\d+)?$/i.test(trimmed)) return false;
     // PDF workers and printed exam sheets can combine the page number and
@@ -88,7 +101,7 @@ export function cleanPdfExamText(rawText: string): string {
 
   // 3. Normalize Câu / Bài headers (e.g. "CÂU 1.", "Câu 1 :", "Bài 1.", "[Câu 1]", "Câu 1 -")
   text = text
-    .replace(/(?:^|\n)\[?(?:C[AÂ]U|B[AÀ]I|QUESTION)\s*(\d+)\]?[\s.:\-–—\/]+/gi, '\nCâu $1: ')
+    .replace(/(?:^|\n)\[?(?:C[AÂ]U|B[AÀ]I|QUESTION)[ \t]*(\d+)\]?(?:[ \t]*[.:\/][ \t]*|[ \t]*-[ \t]+|[ \t]*\n[ \t]*|[ \t]+)/gi, '\nCâu $1: ')
     .replace(/(?:^|\n)(?:C[AÂ]U|B[AÀ]I|QUESTION)\s*(\d+)(?=\s+[A-Z0-9À-Ỹ])/gi, '\nCâu $1: ');
 
   // 4. Normalize standalone numbers at start of line followed by dot/dash (e.g. "1. Cho hàm số...")

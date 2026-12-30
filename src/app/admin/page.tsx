@@ -1,4 +1,5 @@
 'use client';
+import {activityView} from '@/utils/activityView';
 import {SessionRetryNotice} from '@/components/SessionRetryNotice';
 import {adminExamCsv,adminUserCsv,adminSubmissionCsv} from '@/utils/adminCsv';
 import { examCode, examSharePath, examEntryPath, normalizeExamCode } from '@/utils/examCode';
@@ -81,12 +82,18 @@ function AdminForAccount() {
   }>({ users: [], exams: [], submissions: [] });
 
   // Users Management State
-  const [usersList, setUsersList] = useState<any[]>([]);
+  const [loadedUsers, setUsersList] = useState<any[]>([]);
+  const [userActivity,setUserActivity]=useState('');
+  const [userOrder,setUserOrder]=useState('newest');
+  const usersList = useMemo(()=>activityView(loadedUsers,userActivity,userOrder),[loadedUsers,userActivity,userOrder]);
   const [userSearch, setUserSearch] = useState('');
   const [userRoleFilter, setUserRoleFilter] = useState('');
 
   // Exams Management State
-  const [examsList, setExamsList] = useState<any[]>([]);
+  const [loadedExams, setExamsList] = useState<any[]>([]);
+  const [examActivity,setExamActivity]=useState('');
+  const [examOrder,setExamOrder]=useState('newest');
+  const examsList = useMemo(()=>activityView(loadedExams,examActivity,examOrder),[loadedExams,examActivity,examOrder]);
   const [examSearch, setExamSearch] = useState('');
   const [examVisibilityFilter, setExamVisibilityFilter] = useState('');
 
@@ -146,8 +153,8 @@ function AdminForAccount() {
   const [omnibarQuery, setOmnibarQuery] = useState('');
 
   const omnibarResults = useMemo(() => {
-    return searchOmnibar(omnibarQuery, usersList, examsList, submissionsList);
-  }, [omnibarQuery, usersList, examsList, submissionsList]);
+    return searchOmnibar(omnibarQuery, loadedUsers, loadedExams, submissionsList);
+  }, [omnibarQuery, loadedUsers, loadedExams, submissionsList]);
 
   // Global Keydown Listener for Ctrl + K / Cmd + K and Escape
   useEffect(() => {
@@ -511,7 +518,7 @@ function AdminForAccount() {
 
   // Exam Actions: Toggle Public/Private
   const handleToggleVisibility = async (examId: string, currentPublic: boolean) => {
-    const exam=examsList.find(e=>e.id===examId);
+    const exam=loadedExams.find(e=>e.id===examId);
     const editRevision=exam?.editRevision;
     if(typeof editRevision!=='string'||!/^[a-f0-9]{64}$/.test(editRevision)){showToast('Chưa xác nhận phiên bản đề. Hãy tải lại danh sách.','error');return;}
     if(!currentPublic&&!window.confirm(`Công khai đề thi \"${exam.title}\" để học sinh có thể truy cập theo cấu hình hiện tại?`))return;
@@ -536,7 +543,7 @@ function AdminForAccount() {
 
   // Exam Actions: Delete Exam
   const handleDeleteExam = async (examId: string, title: string) => {
-    const revision=examsList.find(e=>e.id===examId)?.editRevision;
+    const revision=loadedExams.find(e=>e.id===examId)?.editRevision;
     if(typeof revision!=='string'||!/^[a-f0-9]{64}$/.test(revision)){showToast('Chưa xác nhận được phiên bản đề. Hãy tải lại danh sách trước khi xóa.', 'error');return;}
     if (!window.confirm(`Bạn có chắc muốn xóa đề thi "${title}"? Chỉ đề chưa có bài nộp mới được xóa.`)) return;
     try {
@@ -1375,7 +1382,23 @@ function AdminForAccount() {
               </button>
             </div>
 
-            <p className="rounded-xl bg-amber-50 px-3 py-2 text-xs text-amber-900">
+            <div className="zx-activity" aria-label="Hoạt động tài khoản" role="group">
+  <select aria-label="Lọc hoạt động tài khoản" value={userActivity}
+    onChange={e=>{setSelectedUserIds(new Set());setUserActivity(e.target.value);}}>
+    <option value="">Tất cả hoạt động</option>
+    <option value="created">Đã tạo đề</option>
+    <option value="submitted">Đã có bài nộp</option>
+    <option value="unused">Chưa tạo đề và chưa nộp bài</option>
+  </select>
+  <select aria-label="Sắp xếp tài khoản" value={userOrder}
+    onChange={e=>setUserOrder(e.target.value)}>
+    <option value="newest">Mới nhất</option><option value="oldest">Cũ nhất</option>
+    <option value="exams">Nhiều đề nhất</option>
+    <option value="submissions">Nhiều bài nộp nhất</option>
+  </select>
+  <span role="status">{usersList.length}/{loadedUsers.length} tài khoản</span>
+</div>
+<p className="rounded-xl bg-amber-50 px-3 py-2 text-xs text-amber-900">
               Chỉ xóa tài khoản chưa tạo đề và chưa nộp bài. Nếu danh sách có tài khoản được bảo vệ, không tài khoản nào bị xóa.
             </p>
 
@@ -1448,7 +1471,7 @@ function AdminForAccount() {
                             {u.fullName?.charAt(0) || 'U'}
                           </div>
                           <div>
-                            <span className="font-bold text-gray-900">{u.fullName}</span>
+                            <span className="font-bold text-gray-900">{u.fullName}</span>{u._count && <small className="block text-xs text-slate-600">{u._count.exams} đề · {u._count.submissions} bài nộp</small>}
                             {u.id === 'admin-master-root' && (
                               <span className="ml-1.5 text-[9px] bg-amber-100 text-amber-800 font-bold px-1.5 py-0.2 rounded">Master</span>
                             )}
@@ -1564,7 +1587,7 @@ function AdminForAccount() {
                       </div>
                       <div className="min-w-0 flex-1">
                         <div className="flex items-center gap-1.5 flex-wrap">
-                          <span className="font-bold text-gray-900 text-sm break-words min-w-0">{u.fullName}</span>
+                          <span className="font-bold text-gray-900 text-sm break-words min-w-0">{u.fullName}</span>{u._count && <small className="block text-xs text-slate-600">{u._count.exams} đề · {u._count.submissions} bài nộp</small>}
                           {u.id === 'admin-master-root' && (
                             <span className="text-[9px] bg-amber-100 text-amber-800 font-bold px-1.5 py-0.2 rounded">Master</span>
                           )}
@@ -1705,7 +1728,22 @@ function AdminForAccount() {
               </button>
             </div>
 
-            {/* Bulk Actions Banner for Exams */}
+            <div className="zx-activity" aria-label="Hoạt động đề thi" role="group">
+  <select aria-label="Lọc lượt nộp" value={examActivity}
+    onChange={e=>{setSelectedExamIds(new Set());setExamActivity(e.target.value);}}>
+    <option value="">Tất cả hoạt động</option>
+    
+    <option value="submitted">Đã có bài nộp</option>
+    <option value="empty">Chưa có bài nộp</option>
+  </select>
+  <select aria-label="Sắp xếp đề thi" value={examOrder}
+    onChange={e=>setExamOrder(e.target.value)}>
+    <option value="newest">Mới nhất</option><option value="oldest">Cũ nhất</option>
+    
+    <option value="submissions">Nhiều bài nộp nhất</option>
+  </select>
+  <span role="status">{examsList.length}/{loadedExams.length} đề thi</span>
+</div>
             {selectedExamIds.size > 0 && (
               <div className="flex flex-wrap items-center justify-between gap-3 bg-indigo-50 border border-indigo-200 rounded-xl px-4 py-2.5 text-xs text-indigo-900 animate-in fade-in">
                 <div className="font-bold">
@@ -3003,7 +3041,7 @@ function AdminForAccount() {
                   className="w-full px-3.5 py-2 bg-slate-50 border border-gray-200 rounded-xl text-xs font-medium focus:outline-none"
                 >
                   <option value="">Giữ nguyên tác giả hiện tại</option>
-                  {usersList.map((u) => (
+                  {loadedUsers.map((u) => (
                     <option key={u.id} value={u.id}>
                       {u.fullName} ({u.phone}) - {u.role}
                     </option>

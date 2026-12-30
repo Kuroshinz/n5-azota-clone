@@ -32,6 +32,10 @@ export function ExamQuestionReview({
   onChange,
   canUndo, canRedo, onUndo, onRedo,
 }: ExamQuestionReviewProps) {
+  const [keyPage, setKeyPage] = useState(0);
+  const pageSize = 24;
+  const lastPage = Math.max(0, Math.ceil(questions.length / pageSize) - 1);
+  const page = Math.min(keyPage, lastPage);
   const [preview, setPreview] = useState(false);
   const [onlyIssues, setOnlyIssues] = useState(false);
   const [query, setQuery] = useState('');
@@ -127,7 +131,37 @@ export function ExamQuestionReview({
               </select>
               <button type="button" onClick={reset} className={toolButton}>Xóa bộ lọc</button>
             </div>
-            {(warningCount > 0 || warningsOnly) && (
+            <details className="zx-key-panel">
+            <summary>Bảng đáp án · {questions.length} câu{review.invalidCount ? ' · ' + review.invalidCount + ' cần sửa' : ''}</summary>
+            <div className="zx-key-grid">
+              {questions.slice(page * pageSize, (page + 1) * pageSize).map((q, offset) => {
+                const i = page * pageSize + offset;
+                const invalid = review.issues[i].length > 0;
+                return <div className="zx-key-cell" key={q.id} data-invalid={invalid}>
+                  <button type="button" className="zx-key-link" onClick={() => {
+                    reset(); setQuery('#' + (i+1));
+                    requestAnimationFrame(() => document.getElementById('zx-review-row-'+i)?.scrollIntoView({block:'start'}));
+                  }}>Câu {i+1}{invalid ? ' · Cần sửa' : ''}</button>
+                  {q.type === 'true_false' ? <span>{q.subItems?.map(item => item.key + ') ' + (item.correctAnswer === true ? 'Đ' : item.correctAnswer === false ? 'S' : '—')).join('  ') || 'Thiếu ý'}</span>
+                    : q.type === 'short_answer' ? <span>{q.acceptedAnswers?.filter(a=>a.trim()).join(' / ') || 'Chưa có đáp án'}</span>
+                    : <select aria-label={'Đáp án nhanh câu '+(i+1)} disabled={sourceChanged}
+                        value={q.correctAnswer ?? ''} onChange={event=>{
+                          const key=q.options.find(o=>o.key===event.target.value)?.key;
+                          onChange(questions.map((question,j)=>j===i ? {...question,correctAnswer:key} : question));
+                        }}>
+                        <option value="">Chưa chọn</option>
+                        {q.options.map(o=><option key={o.key} value={o.key}>{o.key}</option>)}
+                      </select>}
+                </div>;
+              })}
+            </div>
+            {lastPage>0 && <div className="zx-key-pages">
+              <button type="button" className={toolButton} disabled={page===0} onClick={()=>setKeyPage(page-1)}>Trước</button>
+              <span>Trang {page+1}/{lastPage+1}</span>
+              <button type="button" className={toolButton} disabled={page===lastPage} onClick={()=>setKeyPage(page+1)}>Sau</button>
+            </div>}
+          </details>
+          {(warningCount > 0 || warningsOnly) && (
               <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-indigo-100 bg-indigo-50 p-3 text-xs text-indigo-950">
                 <span>{warningCount} câu có nội dung trùng cần đối chiếu. Bạn vẫn có thể xuất bản nếu không có lỗi.</span>
                 <label className="flex items-center gap-2 font-bold">
@@ -175,7 +209,7 @@ export function ExamQuestionReview({
           return preview ? (
             <QuestionCard key={question.id} displayNumber={index + 1} question={question} readOnly />
           ) : (
-            <div key={question.id} className="space-y-2"
+            <div key={question.id} id={'zx-review-row-'+index} className="space-y-2 scroll-mt-24"
               onFocus={() => setEditing(question.id)}
               onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) setEditing(null); }}>
               {warnings[index].length > 0 && (

@@ -40,6 +40,20 @@ try{
    assert.equal(await page.locator('.zd').evaluate(el=>getComputedStyle(el).backgroundColor),'rgb(17, 30, 43)','dark canvas '+path);
    assert.equal(await page.locator('.zd-side').evaluate(el=>getComputedStyle(el).backgroundColor),'rgb(28, 43, 60)','dark sidebar '+path);
  }
+ await page.goto(base+'/teacher/create');
+await page.getByRole('button',{name:'Soạn thảo & Chỉnh sửa'}).click();
+await page.getByLabel('Văn bản nguồn của đề thi').fill('Câu 1: Hai cộng hai bằng bao nhiêu?\n*A. 4\nB. 3\nC. 2\nD. 1');
+await page.locator('.zx-key-panel summary').click();
+const key=page.getByLabel('Đáp án nhanh câu 1',{exact:true});
+assert.equal(await key.inputValue(),'A');
+await key.selectOption('B');
+assert.equal(await key.inputValue(),'B');
+await page.locator('#zx-create-review').getByRole('button',{name:'Hoàn tác',exact:true}).click();
+assert.equal(await key.inputValue(),'A');
+await page.setViewportSize({width:390,height:844});
+assert.ok(await page.locator('.zx-key-panel').evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+await page.setViewportSize({width:1280,height:800});
+console.log('PASS answer grid, edit, undo, mobile');
  // Promote only the disposable fixture account; never production.
  const {PrismaClient}=require('@prisma/client'),prisma=new PrismaClient();
  try{await prisma.user.update({where:{phone:'0964400051'},data:{role:'ADMIN'}});}finally{await prisma.$disconnect();}
@@ -49,7 +63,17 @@ try{
  assert.equal(await page.locator('.zenox-admin-header').evaluate(el=>getComputedStyle(el).backgroundColor),'rgb(28, 43, 60)');
  assert.equal(await page.locator('[aria-label="Thao tác quản trị nhanh"]').count(),0);
  assert.ok(await page.getByRole('button',{name:'Hệ thống',exact:true}).isVisible());
- console.log('PASS persistent dark theme across settings, admin, teacher, Classroom and home; single admin navigation');
+ await page.getByRole('button',{name:/^Người dùng( |$)/}).click();
+await page.getByLabel('Lọc hoạt động tài khoản').selectOption('unused');
+await page.getByLabel('Sắp xếp tài khoản').selectOption('oldest');
+await page.locator('tbody').getByText('QA Workspace shell',{exact:true}).first().waitFor();
+await page.getByLabel('Lọc hoạt động tài khoản').selectOption('created');
+assert.equal(await page.locator('tbody').getByText('QA Workspace shell',{exact:true}).count(),0);
+await page.getByRole('button',{name:/^Đề thi( |$)/}).click();
+await page.getByLabel('Lọc lượt nộp').selectOption('empty');
+await page.getByLabel('Sắp xếp đề thi').selectOption('submissions');
+console.log('PASS activity and submission filters');
+console.log('PASS persistent dark theme across settings, admin, teacher, Classroom and home; single admin navigation');
  await page.goto(base+'/classroom');await page.waitForFunction(()=>document.querySelector('.zd')?.getAttribute('data-zx-theme')==='dark');
  await page.getByRole('button',{name:'Giao diện sáng'}).click();await page.waitForFunction(()=>!document.querySelector('.zd')?.hasAttribute('data-zx-theme'));
  console.log('PASS approved blue/teal palette, shared light theme and selectable dark theme');

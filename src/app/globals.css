@@ -876,3 +876,20 @@ body,
 .zd[data-zx-theme=dark]:not(:has([data-zenox-taking-exam="true"])) :is(.border-gray-100,.border-slate-100,.divide-y>:not([hidden])~:not([hidden])){border-color:var(--zenox-line)}
 .zd[data-zx-theme=dark]:not(:has([data-zenox-taking-exam="true"])) .bg-gradient-to-r.from-amber-100{background:#493e2b;color:#ffe2a3;border-color:#735c35}
 .zd[data-zx-theme=dark]:not(:has([data-zenox-taking-exam="true"])) :is(.zx-question-editor,.zx-class-assignment-card){box-shadow:none}
+
+/* Answer review and activity filters share the workspace palette. */
+.zx-key-panel,.zx-activity{--ink:#203955;--muted:#47627e;--paper:#fff;--wash:#f2f7fd;--line:#d6e3f1;--accent:#1959bd;--warning:#a23812;color:var(--ink);font-size:14px;line-height:1.5}
+.zd[data-zx-theme=dark] :is(.zx-key-panel,.zx-activity){--ink:#eef6ff;--muted:#bad0e3;--paper:#1c2b3c;--wash:#142336;--line:#415974;--accent:#9bc9ff;--warning:#ffbd89;color-scheme:dark}
+.zx-key-panel{border:1px solid var(--line);border-radius:14px;background:var(--wash);overflow:hidden}
+.zx-key-panel summary{cursor:pointer;padding:12px 15px;font-weight:650;color:var(--accent)}
+.zx-key-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,138px),1fr));gap:8px;padding:0 12px 12px}
+.zx-key-cell{display:grid;align-content:start;min-width:0;gap:6px;background:var(--paper);border:1px solid var(--line);padding:10px;border-radius:10px;overflow-wrap:anywhere}
+.zx-key-link{text-align:left;cursor:pointer;font-weight:650;color:var(--accent);font-size:13px}
+.zx-key-link:hover{text-decoration:underline}
+.zx-key-cell[data-invalid=true] .zx-key-link{color:var(--warning)}
+.zx-activity,.zx-key-pages{display:flex;flex-wrap:wrap;gap:10px;align-items:center;color:var(--muted)}
+.zx-key-pages{justify-content:center;padding:0 10px 12px}
+.zx-activity{padding:10px;background:var(--wash);border-radius:14px;border:1px solid var(--line)}
+.zx-activity span{margin-inline-start:auto;padding-inline:6px;font-weight:600}
+:is(.zx-activity,.zx-key-cell) select{min-width:0;max-width:100%;border-radius:9px;padding:8px 10px;border:1px solid var(--line);background:var(--paper);color:var(--ink);font-size:14px}
+@media(max-width:600px){.zx-activity select{flex:1 1 100%}.zx-key-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.zx-key-cell{padding:7px}.zx-key-cell select{padding:7px 2px}}
