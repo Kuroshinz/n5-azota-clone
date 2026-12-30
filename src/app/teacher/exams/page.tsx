@@ -418,10 +418,11 @@ function TeacherExamWorkspace({actorId}:{actorId:string}) {
             return (
               <div
                 key={exam.id}
-                className="group zx-exam-row flex min-w-0 flex-col justify-between rounded-xl border border-gray-200/80 bg-white p-4 transition hover:border-indigo-300"
+                data-period={state}
+                      className="group zx-exam-row flex min-w-0 flex-col justify-between rounded-xl border border-gray-200/80 bg-white p-4 transition hover:border-indigo-300"
               >
                 <div className="zx-exam-info">
-                  <div className="mb-3 flex items-center justify-between">
+                  <div className="zx-paper-cover mb-3 flex items-center justify-between gap-2"><span className="zx-lesson-icon"><BookOpen size={21}/></span>
                     <button type="button" disabled={checkingShare} onClick={() => copy(exam, 'code')} aria-label={'Sao chép mã đề ' + examCode(exam.id)}
                       className="inline-flex items-center gap-1.5 rounded-full bg-indigo-50 px-2.5 py-1.5 text-xs font-bold text-indigo-700 hover:bg-indigo-100">
                       <Copy className="h-3 w-3" />

@@ -3,7 +3,7 @@
 import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
-import { Home, Settings, LogOut, BookOpen, Plus, History, Shield, ChevronRight, LogIn, UsersRound, LayoutDashboard, Moon, Sun, ClipboardList, BookOpenCheck } from 'lucide-react';
+import { Home, Settings, LogOut, BookOpen, Plus, History, Shield, ChevronRight, LogIn, UsersRound, LayoutDashboard, Moon, Sun, ClipboardList, BookOpenCheck, MoreHorizontal } from 'lucide-react';
 import { useAuth } from '@/context/AuthContext';
 import Snowfall from './Snowfall';
 
@@ -33,6 +33,9 @@ export function Workspace({children}: {children: React.ReactNode}) {
   const [compact, setCompact] = useState(false);
   const [darkManagement,setDarkManagement]=useState(false);
   const [hash,setHash]=useState('');
+ const [mobileMore,setMobileMore]=useState(false);
+ useEffect(()=>setMobileMore(false),[path]);
+ useEffect(()=>{if(!mobileMore)return;const close=(e:KeyboardEvent)=>{if(e.key==='Escape')setMobileMore(false)}; window.addEventListener('keydown',close);return()=>window.removeEventListener('keydown',close);},[mobileMore]);
   const history=path==='/'&&hash==='#history';
   const student=classroomRole==='student';
   const classJoin=path==='/classroom'&&hash==='#classroom-join';
@@ -68,22 +71,24 @@ export function Workspace({children}: {children: React.ReactNode}) {
     { href:'/guide', title:'Hướng dẫn sử dụng', label:'Hướng dẫn', icon:BookOpenCheck, active:path==='/guide' },
     { href:'/settings', title:'Cài đặt', label:'Cài đặt', icon:Settings, active:path === '/settings' }
   ];
-  function toggle() {
+  const mobilePrimary=new Set(teacher?['/','/teacher/exams','/classroom','/teacher/create']:student?['/','/classroom','/classroom#classroom-join','/#history']:['/','/classroom','/#history']);
+ function toggle() {
     setCompact(!compact);
     try { localStorage.setItem('zenox:compact', compact ? '0' : '1'); } catch {}
   }
   return (
     <div className={'zd zx-inner' + (compact ? ' small' : '')} data-zx-theme={darkManagement?'dark':undefined}>
       <Snowfall/>
-      <nav className="zd-side" aria-label="Điều hướng chính">
+      <nav className="zd-side" data-mobile-more={mobileMore?'open':undefined} aria-label="Điều hướng chính">
         <button className="zd-brand" aria-label="Thu gọn hoặc mở rộng menu" aria-expanded={!compact} onClick={toggle}>
           <span className="zx-brand-mark" aria-hidden="true">Z↗</span><span className="zx-brand-text"><strong>Zenox<span>Exam</span></strong><small>{teacher?'Không gian giáo viên':student?'Không gian học sinh':'Tài khoản ZenoxExam'}</small></span><span className="zx-brand-collapse" aria-hidden="true">«</span>
         </button>
         <span className="zd-nav-label" aria-hidden="true">{teacher?'Giảng dạy':student?'Học tập':'Điều hướng'}</span>
         {items.map(({href, title, label, icon:Icon, active}) =>
-          <React.Fragment key={href}>{href==='/#history'&&<span className="zd-nav-label" aria-hidden="true">Theo dõi</span>}<Link href={href} title={title} aria-label={title} aria-current={active ? 'page' : undefined}
+          <React.Fragment key={href}>{href==='/#history'&&<span className="zd-nav-label" aria-hidden="true">Theo dõi</span>}<Link href={href} title={title} aria-label={title} aria-current={active ? 'page' : undefined} data-mobile-extra={!mobilePrimary.has(href)?'true':undefined}
             onClick={e => {
               if(e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
+            setMobileMore(false);
               if(path==='/classroom'&&student&&(href==='/classroom'||href==='/classroom#classroom-join')){
                 e.preventDefault();
                 const target=href.endsWith('#classroom-join')?'classroom-join':'classroom-assigned';
@@ -103,10 +108,11 @@ export function Workspace({children}: {children: React.ReactNode}) {
             className={(active ? 'zd-on ' : '') + (href === '/settings' ? 'zd-foot' : '')}>
             <Icon size={20} aria-hidden="true"/><span>{label}</span>
           </Link></React.Fragment>)}
-        {<button title={darkManagement?'Giao diện sáng':'Giao diện tối'} aria-label={darkManagement?'Giao diện sáng':'Giao diện tối'} onClick={()=>{setDarkManagement(!darkManagement);try{localStorage.setItem('zenox:management-theme',darkManagement?'light':'dark')}catch{}}}>{darkManagement?<Sun size={20}/>:<Moon size={20}/>}<span>{darkManagement?'Giao diện sáng':'Giao diện tối'}</span></button>}
-        {!loading && !(sessionUnavailable&&!user) && (user ? <button title="Đăng xuất" aria-label="Đăng xuất" onClick={async () => {if(await logout()) router.replace('/login')}}><LogOut size={20}/><span>Đăng xuất</span></button>
-          : <Link href="/login" title="Đăng nhập" aria-label="Đăng nhập"><LogIn size={20}/><span>Đăng nhập</span></Link>)}
-        {user&&<div className="zd-profile"><span className="zd-profile-avatar" aria-hidden="true">{user.fullName?.trim().slice(0,1).toUpperCase()||'U'}</span><span className="zd-profile-info"><strong>{user.fullName}</strong><small>{teacher?'Giáo viên':student?'Học sinh':'Tài khoản'}</small></span></div>}
+        {<button data-mobile-extra="true" title={darkManagement?'Giao diện sáng':'Giao diện tối'} aria-label={darkManagement?'Giao diện sáng':'Giao diện tối'} onClick={()=>{setDarkManagement(!darkManagement);try{localStorage.setItem('zenox:management-theme',darkManagement?'light':'dark')}catch{}}}>{darkManagement?<Sun size={20}/>:<Moon size={20}/>}<span>{darkManagement?'Giao diện sáng':'Giao diện tối'}</span></button>}
+        {!loading && !(sessionUnavailable&&!user) && (user ? <button data-mobile-extra="true" title="Đăng xuất" aria-label="Đăng xuất" onClick={async () => {if(await logout()) router.replace('/login')}}><LogOut size={20}/><span>Đăng xuất</span></button>
+          : <Link data-mobile-extra="true" href="/login" title="Đăng nhập" aria-label="Đăng nhập"><LogIn size={20}/><span>Đăng nhập</span></Link>)}
+        <button type="button" className="zx-mobile-more" aria-label="Menu khác" aria-expanded={mobileMore} onClick={()=>setMobileMore(v=>!v)}><MoreHorizontal size={20}/><span>Thêm</span></button>
+ {user&&<div className="zd-profile"><span className="zd-profile-avatar" aria-hidden="true">{user.fullName?.trim().slice(0,1).toUpperCase()||'U'}</span><span className="zd-profile-info"><strong>{user.fullName}</strong><small>{teacher?'Giáo viên':student?'Học sinh':'Tài khoản'}</small></span></div>}
       </nav>
       {onboarding||rejectedTeacher?<div className="p-6" role="status">Đang chuyển tới Classroom…</div>:user&&classroomRole===undefined&&!['/classroom','/admin','/settings','/guide'].includes(path)&&!path.startsWith('/exam/')?<div className="p-6" role="status">{classroomRoleUnavailable?<><p>Chưa xác nhận được vai trò tài khoản.</p><button className="zenox-primary rounded-lg px-4 py-2 mt-2" onClick={()=>void refreshClassroomRole()}>Thử lại</button></>:'Đang xác nhận vai trò…'}</div>:children}
     </div>

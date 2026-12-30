@@ -55,6 +55,7 @@ export default function StudentDashboardPage() {
   const router = useRouter();
   const { user, loading: authLoading, sessionUnavailable, refreshUser,classroomRole } = useAuth();
   const student=classroomRole==='student';
+ const teacher=classroomRole==='teacher';
 
   const [loadedExams, setExams] = useState<Exam[]>([]);
   const [loadedSubmissions, setSubmissions] = useState<HistorySubmission[]>([]);
@@ -162,20 +163,21 @@ export default function StudentDashboardPage() {
     <>
       <Navbar sectionLabel={activeTab==='history'?'Lịch sử làm bài':'Trang chủ'}/>
       <div className="zx-home">
-      <div className="zd-top">
-        <form onSubmit={handleEnterCode}><KeyRound size={20}/><input required aria-label="Mã đề hoặc liên kết" placeholder="Nhập mã đề, VD: K7XM-RT8P" value={examCodeInput} onChange={e => setExamCodeInput(e.target.value)}/><button>Vào thi <ArrowRight size={17}/></button></form>
-      </div>
-      {user&&activeTab!=='history'&&<GuideNotice topic="quick" className="mb-4"/>}
-        <header className="zd-hero">
+      <header className="zd-hero zx-welcome-hero" data-audience={teacher?'teacher':'student'}>
         <div>
           <p className="zd-home-date">{clock ? new Date(clock).toLocaleDateString('vi-VN',{timeZone:'Asia/Ho_Chi_Minh', weekday:'long',day:'numeric',month:'long'}) : 'Trang chủ'}</p>
           <h1>Xin chào, {user?.fullName || 'bạn'}</h1>
-          <p>{ready && report.days.has(report.today) ? 'Bạn đã học hôm nay. Xem lại kết quả để tìm câu cần ôn.' : 'Nhập mã đề để bắt đầu hoặc chọn một bài đã làm để luyện lại.'}</p>
-          <div className="zx-home-actions">{student&&user&&<Link href="/classroom" className="zx-home-primary">Xem bài được giao <ArrowRight size={18}/></Link>}<button className={student&&user?'zx-home-secondary':undefined} onClick={() => openList('history')}>Xem lịch sử làm bài <ArrowRight size={18}/></button></div>
+          <p>{teacher?'Chuẩn bị bài mới, giao bài cho lớp và theo dõi tiến độ học tập.':ready && report.days.has(report.today) ? 'Bạn đã học hôm nay. Xem lại kết quả để tìm câu cần ôn.' : 'Sẵn sàng cho một buổi học mới? Chọn bài được giao hoặc nhập mã đề để bắt đầu.'}</p>
+          <div className="zx-home-actions">{teacher?<><Link href="/teacher/create" className="zx-home-primary">Soạn đề mới <ArrowRight size={18}/></Link><Link href="/classroom" className="zx-home-secondary">Đến lớp học</Link></>:<>{student&&user&&<Link href="/classroom" className="zx-home-primary">Xem bài được giao <ArrowRight size={18}/></Link>}<button className={student&&user?'zx-home-secondary':undefined} onClick={() => openList('history')}>Xem lịch sử làm bài <ArrowRight size={18}/></button></>}</div>
         </div>
-        {ready&&<div className="zd-home-streak"><span><Flame size={22}/></span><div><strong>{report.streak} ngày</strong><p>Chuỗi học tập</p></div></div>}
+        {!teacher&&ready&&<div className="zd-home-streak"><span><Flame size={22}/></span><div><strong>{report.streak} ngày</strong><p>Chuỗi học tập</p></div></div>}
       </header>
-      <section className="zd-week">
+<div className="zd-top">
+        <form onSubmit={handleEnterCode}><KeyRound size={20}/><input required aria-label="Mã đề hoặc liên kết" placeholder="Nhập mã đề, VD: K7XM-RT8P" value={examCodeInput} onChange={e => setExamCodeInput(e.target.value)}/><button>Vào thi <ArrowRight size={17}/></button></form>
+      </div>
+      {user&&activeTab!=='history'&&<GuideNotice topic="quick" className="mb-4"/>}
+        
+      {(!teacher||activeTab==='history')&&<section className="zd-week">
         <div><h2>Tuần này của bạn</h2><button onClick={() => openList('history')}>Xem lịch sử ›</button></div>
         {!ready ? <p className="p-5" role="status">{historyError ? 'Chưa tải được lịch sử. Hãy tải lại trang.' : 'Đang tải tiến độ…'}</p> :
         <article>
@@ -188,10 +190,10 @@ export default function StudentDashboardPage() {
           <div>Đề đã làm<strong>{report.count}</strong></div>
           <div>Điểm trung bình<strong>{report.avg} <small>/ 10</small></strong></div>
         </article>}
-      </section>
+      </section>}
       <main id="my-work" className="zenox-home-content">
         <div className="zenox-section-header">
-          <h2>{user ? 'Bảng làm việc của bạn' : 'Kho đề và luyện tập'}</h2>
+          <h2>{user ? (student?'Hoạt động gần đây':'Đề và kết quả') : 'Kho đề và luyện tập'}</h2>
           <div className="zenox-home-tabs" role="group" aria-label="Chọn nội dung">
             {!student&&<button type="button" aria-pressed={activeTab === 'my_exams'} onClick={() => openList('my_exams')}>
               <BookOpen size={17} aria-hidden="true" />
@@ -450,14 +452,14 @@ export default function StudentDashboardPage() {
                 <p className="text-xs text-gray-500 max-w-sm mx-auto mb-5">
                   Khi bạn tham gia làm bài thi từ link của người khác hoặc đề thi của mình, kết quả điểm số cá nhân sẽ được lưu trữ an toàn tại đây.
                 </p>
-                <button
+                {student?<Link href="/classroom" className="zenox-primary inline-flex items-center gap-2 rounded-xl px-4 py-2 text-sm font-semibold"><BookOpen className="h-4 w-4"/>Tìm bài được giao</Link>:<button
                   type="button"
                   onClick={() => openList('my_exams')}
                   className="zenox-primary inline-flex items-center gap-2 rounded-xl px-4 py-2 text-sm font-semibold transition"
                 >
                   <BookOpen className="h-4 w-4" />
                   <span>Xem danh sách đề thi của bạn</span>
-                </button>
+                </button>}
               </div>
             ) : (
               <div className="rounded-2xl border border-gray-200 bg-white overflow-hidden shadow-xs">

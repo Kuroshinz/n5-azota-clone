@@ -21,14 +21,15 @@ try{
    const a=document.querySelector('.zd-side'),b=document.querySelector('.zx-bar'),w=document.querySelector('.zd');const r=a.getBoundingClientRect(),q=b.getBoundingClientRect(),s=getComputedStyle(a),t=getComputedStyle(b);
    return {sidebar:[r.x,r.y,r.width,r.height],sidebarColor:s.backgroundColor,sidebarRadius:s.borderTopLeftRadius,header:[q.x,q.width,q.height],headerColor:t.backgroundColor,canvas:getComputedStyle(w).backgroundColor,active:getComputedStyle(a.querySelector('[aria-current="page"]')).backgroundColor,overflow:document.documentElement.scrollWidth>innerWidth+1};
   });
-  assert.equal(value.overflow,false,'overflow on '+path);assert.equal(value.sidebarColor,'rgb(255, 255, 255)');assert.equal(value.active,'rgb(234, 240, 255)');assert.equal(value.canvas,'rgb(242, 245, 248)');assert.equal(value.sidebar[0],0);
+  assert.equal(value.overflow,false,'overflow on '+path);assert.equal(value.sidebarColor,'rgb(255, 255, 255)');assert.equal(value.active,'rgb(238, 234, 255)');assert.equal(value.canvas,'rgb(248, 247, 244)');assert.equal(value.sidebar[0],(await page.viewportSize()).width>960?12:0);
   // Mobile nav has a fixed position; it may scroll internally, but never the document.
   return value;
  }
  for(const width of [1280,390]){
    await page.setViewportSize({width,height:844});const home=await shell('/');
    for(const path of ['/teacher/dashboard','/classroom','/teacher/exams','/teacher/create','/settings','/#history'])assert.deepEqual(await shell(path),home,'inconsistent workspace at '+width+' '+path);
-   console.log('PASS shared sidebar, header, active state, canvas and width across seven workspace routes',width);
+   if(width===390){const menu=page.getByRole('button',{name:'Menu khác'});assert.equal(await page.getByRole('link',{name:'Cài đặt',exact:true}).count(),0);await menu.click();await page.getByRole('link',{name:'Cài đặt',exact:true}).waitFor();assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth+1),false);await page.keyboard.press('Escape');assert.equal(await menu.getAttribute('aria-expanded'),'false');console.log('PASS compact mobile navigation and secondary menu');}
+ console.log('PASS shared sidebar, header, active state, canvas and width across seven workspace routes',width);
  }
  await page.setViewportSize({width:1280,height:800});const expanded=await shell('/');
  await page.getByRole('button',{name:'Thu gọn hoặc mở rộng menu'}).click();await page.waitForFunction(()=>document.querySelector('.zd.small'));

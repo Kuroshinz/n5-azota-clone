@@ -529,7 +529,7 @@ export default function CreateExamPage() {
       <Navbar />
 
       {/* Main Sub-Header */}
-      <div className="zenox-admin-header px-3 sm:px-6">
+      <div className="zenox-admin-header zx-author-heading px-3 sm:px-6">
         <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3">
             <Link
