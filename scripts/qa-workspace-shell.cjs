@@ -35,6 +35,22 @@ try{
  await page.getByRole('button',{name:'Thu gọn hoặc mở rộng menu'}).click();await page.waitForFunction(()=>!document.querySelector('.zd.small'));
  await page.getByRole('button',{name:'Giao diện tối'}).click();await page.waitForFunction(()=>document.querySelector('.zd')?.getAttribute('data-zx-theme')==='dark');
  assert.equal(await page.locator('.zd').evaluate(el=>getComputedStyle(el).backgroundColor),'rgb(17, 30, 43)');
+ for(const path of ['/settings','/teacher/create','/teacher/dashboard','/teacher/exams','/classroom','/']){
+   await page.goto(base+path);await page.waitForFunction(()=>document.querySelector('.zd')?.getAttribute('data-zx-theme')==='dark');
+   assert.equal(await page.locator('.zd').evaluate(el=>getComputedStyle(el).backgroundColor),'rgb(17, 30, 43)','dark canvas '+path);
+   assert.equal(await page.locator('.zd-side').evaluate(el=>getComputedStyle(el).backgroundColor),'rgb(28, 43, 60)','dark sidebar '+path);
+ }
+ // Promote only the disposable fixture account; never production.
+ const {PrismaClient}=require('@prisma/client'),prisma=new PrismaClient();
+ try{await prisma.user.update({where:{phone:'0964400051'},data:{role:'ADMIN'}});}finally{await prisma.$disconnect();}
+ await page.goto(base+'/admin');await page.getByRole('heading',{name:'Quản trị hệ thống',exact:true}).waitFor();
+ await page.waitForFunction(()=>document.querySelector('.zd')?.getAttribute('data-zx-theme')==='dark');
+ assert.equal(await page.locator('.zd-side').evaluate(el=>getComputedStyle(el).backgroundColor),'rgb(28, 43, 60)');
+ assert.equal(await page.locator('.zenox-admin-header').evaluate(el=>getComputedStyle(el).backgroundColor),'rgb(28, 43, 60)');
+ assert.equal(await page.locator('[aria-label="Thao tác quản trị nhanh"]').count(),0);
+ assert.ok(await page.getByRole('button',{name:'Hệ thống',exact:true}).isVisible());
+ console.log('PASS persistent dark theme across settings, admin, teacher, Classroom and home; single admin navigation');
+ await page.goto(base+'/classroom');await page.waitForFunction(()=>document.querySelector('.zd')?.getAttribute('data-zx-theme')==='dark');
  await page.getByRole('button',{name:'Giao diện sáng'}).click();await page.waitForFunction(()=>!document.querySelector('.zd')?.hasAttribute('data-zx-theme'));
  console.log('PASS approved blue/teal palette, shared light theme and selectable dark theme');
  await page.emulateMedia({reducedMotion:'reduce'});assert.equal(await page.locator('.zx-snow').isVisible(),false);

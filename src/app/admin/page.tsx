@@ -943,7 +943,7 @@ function AdminForAccount() {
     return (
       <div className="flex h-screen items-center justify-center bg-slate-50">
         <div className="flex flex-col items-center gap-3">
-          <div className="h-10 w-10 animate-spin rounded-full border-4 border-purple-600 border-t-transparent" />
+          <div className="h-10 w-10 animate-spin rounded-full border-4 border-indigo-600 border-t-transparent" />
           <p className="text-sm font-semibold text-gray-600">Đang xác thực quyền Admin...</p>
         </div>
       </div>
@@ -992,13 +992,13 @@ function AdminForAccount() {
                     Chủ sở hữu
                   </span>
                 ) : (
-                  <span className="rounded-full bg-purple-100 px-2.5 py-0.5 text-[10px] font-black uppercase text-purple-700 border border-purple-200">
+                  <span className="rounded-full bg-indigo-100 px-2.5 py-0.5 text-[10px] font-black uppercase text-indigo-700 border border-indigo-200">
                     Quản trị viên (Admin)
                   </span>
                 )}
               </div>
               <p className="text-sm text-slate-600 mt-1.5">
-                Quản lý toàn diện người dùng, đề thi, lượt làm bài và theo dõi vi phạm thi cử
+                Quản lý người dùng, đề thi và bài nộp
               </p>
             </div>
           </div>
@@ -1007,12 +1007,12 @@ function AdminForAccount() {
             <button
               type="button"
               onClick={() => setOmnibarOpen(true)}
-              className="flex items-center gap-2 rounded-xl border border-purple-200 bg-purple-50/70 hover:bg-purple-100/80 px-3.5 py-2 text-xs font-bold text-purple-900 shadow-2xs transition active:scale-95 cursor-pointer"
+              className="flex items-center gap-2 rounded-xl border border-indigo-200 bg-indigo-50/70 hover:bg-indigo-100/80 px-3.5 py-2 text-xs font-bold text-indigo-900 shadow-2xs transition active:scale-95 cursor-pointer"
               title="Tìm nhanh người dùng, đề thi, bài nộp (Ctrl + K)"
             >
-              <Search className="h-3.5 w-3.5 text-purple-600" />
+              <Search className="h-3.5 w-3.5 text-indigo-600" />
               <span className="hidden sm:inline">Tìm kiếm nhanh...</span>
-              <kbd className="inline-flex items-center gap-0.5 rounded-md bg-white px-1.5 py-0.5 text-[10px] font-black text-purple-700 border border-purple-200 shadow-2xs">
+              <kbd className="inline-flex items-center gap-0.5 rounded-md bg-white px-1.5 py-0.5 text-[10px] font-black text-indigo-700 border border-indigo-200 shadow-2xs">
                 Ctrl K
               </kbd>
             </button>
@@ -1027,7 +1027,7 @@ function AdminForAccount() {
               }}
               className="flex items-center gap-1.5 rounded-xl border border-gray-200 bg-white px-3.5 py-2 text-xs font-semibold text-gray-700 hover:bg-gray-50 shadow-xs transition active:scale-95 cursor-pointer"
             >
-              <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin text-purple-600' : 'text-gray-500'}`} />
+              <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin text-indigo-600' : 'text-gray-500'}`} />
               <span>Làm mới dữ liệu</span>
             </button>
           </div>
@@ -1047,7 +1047,6 @@ function AdminForAccount() {
 
       {/* Main Admin Content */}
       <main className="mx-auto max-w-7xl px-3 sm:px-6 pt-6">
-        {activeTab==='overview'&&<div className="mb-5 grid grid-cols-2 gap-3 lg:grid-cols-4" aria-label="Thao tác quản trị nhanh">{([{tab:'users',label:'Người dùng',Icon:Users},{tab:'exams',label:'Kho đề',Icon:FileText},{tab:'submissions',label:'Bài nộp',Icon:CheckSquare},{tab:'system',label:'Hệ thống',Icon:Activity}] as const).map(({tab,label,Icon})=><button key={tab} onClick={()=>setActiveTab(tab)} className="flex items-center gap-3 rounded-xl border border-slate-200 bg-white p-4 text-left font-semibold text-slate-800 hover:border-indigo-300 hover:bg-indigo-50"><Icon size={20} className="text-indigo-600"/>{label}<ChevronRight size={15} className="ml-auto text-slate-400"/></button>)}</div>}
         {statsError && (
           <div role="alert" className="mb-4 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-950">
             <p className="font-semibold">Chưa xác minh được dữ liệu hệ thống</p>
@@ -1070,6 +1069,7 @@ function AdminForAccount() {
         <div className="zenox-admin-tabs mb-6 flex items-center gap-1 overflow-x-auto">
           <button
             type="button"
+            aria-pressed={activeTab==='overview'}
             onClick={() => setActiveTab('overview')}
             className={`flex items-center gap-2 rounded-xl px-4 py-2 text-xs sm:text-sm font-bold transition whitespace-nowrap cursor-pointer ${
               activeTab === 'overview'
@@ -1083,6 +1083,7 @@ function AdminForAccount() {
 
           <button
             type="button"
+            aria-pressed={activeTab==='users'}
             onClick={() => setActiveTab('users')}
             className={`flex items-center gap-2 rounded-xl px-4 py-2 text-xs sm:text-sm font-bold transition whitespace-nowrap cursor-pointer ${
               activeTab === 'users'
@@ -1096,6 +1097,7 @@ function AdminForAccount() {
 
           <button
             type="button"
+            aria-pressed={activeTab==='exams'}
             onClick={() => setActiveTab('exams')}
             className={`flex items-center gap-2 rounded-xl px-4 py-2 text-xs sm:text-sm font-bold transition whitespace-nowrap cursor-pointer ${
               activeTab === 'exams'
@@ -1109,6 +1111,7 @@ function AdminForAccount() {
 
           <button
             type="button"
+            aria-pressed={activeTab==='submissions'}
             onClick={() => setActiveTab('submissions')}
             className={`flex items-center gap-2 rounded-xl px-4 py-2 text-xs sm:text-sm font-bold transition whitespace-nowrap cursor-pointer ${
               activeTab === 'submissions'
@@ -1125,9 +1128,10 @@ function AdminForAccount() {
             )}
           </button>
 
-          {user?.role === 'OWNER' && (
+          {(
             <button
               type="button"
+              aria-pressed={activeTab==='system'}
               onClick={() => setActiveTab('system')}
               className={`flex items-center gap-2 rounded-xl px-4 py-2 text-xs sm:text-sm font-bold transition whitespace-nowrap cursor-pointer ${
                 activeTab === 'system'
@@ -1136,7 +1140,7 @@ function AdminForAccount() {
               }`}
             >
               <Crown className="h-4 w-4 text-amber-500 fill-amber-500" />
-              <span>Khu vực chủ sở hữu</span>
+              <span>{user?.role==='OWNER'?'Khu vực chủ sở hữu':'Hệ thống'}</span>
             </button>
           )}
         </div>
@@ -1165,7 +1169,7 @@ function AdminForAccount() {
                   </div>
                 </div>
                 <div className="zenox-metric-value mt-2 text-gray-900">{stats.totalExams}</div>
-                <div className="mt-1 text-[11px] text-gray-500">Chuẩn GDPT 2018 trên hệ thống</div>
+                <div className="mt-1 text-[11px] text-gray-500">Đề trên hệ thống</div>
               </div>
 
               <div className="rounded-2xl border border-gray-200 bg-white p-5 shadow-sm">
@@ -1187,7 +1191,7 @@ function AdminForAccount() {
                   </div>
                 </div>
                 <div className="zenox-metric-value mt-2 text-rose-700">{stats.violationCount}</div>
-                <div className="mt-1 text-[11px] text-rose-600">Bài làm có rời màn hình / gian lận</div>
+                <div className="mt-1 text-[11px] text-rose-600">Bài làm có ghi nhận vi phạm</div>
               </div>
             </div>
 
@@ -1202,7 +1206,7 @@ function AdminForAccount() {
                   </h3>
                   <button
                     onClick={() => setActiveTab('users')}
-                    className="text-xs font-semibold text-purple-600 hover:underline flex items-center gap-0.5 cursor-pointer"
+                    className="text-xs font-semibold text-indigo-600 hover:underline flex items-center gap-0.5 cursor-pointer"
                   >
                     <span>Xem tất cả</span>
                     <ChevronRight className="h-3 w-3" />
@@ -1216,7 +1220,7 @@ function AdminForAccount() {
                         <div className="text-[11px] text-gray-400">{u.phone}</div>
                       </div>
                       <span className={`rounded-md px-2 py-0.5 text-[10px] font-bold ${
-                        u.role === 'ADMIN' ? 'bg-purple-100 text-purple-700' : 'bg-slate-100 text-slate-600'
+                        u.role === 'ADMIN' ? 'bg-indigo-100 text-indigo-700' : 'bg-slate-100 text-slate-600'
                       }`}>
                         {u.role}
                       </span>
@@ -1237,7 +1241,7 @@ function AdminForAccount() {
                   </h3>
                   <button
                     onClick={() => setActiveTab('exams')}
-                    className="text-xs font-semibold text-purple-600 hover:underline flex items-center gap-0.5 cursor-pointer"
+                    className="text-xs font-semibold text-indigo-600 hover:underline flex items-center gap-0.5 cursor-pointer"
                   >
                     <span>Xem tất cả</span>
                     <ChevronRight className="h-3 w-3" />
@@ -1276,7 +1280,7 @@ function AdminForAccount() {
                   </h3>
                   <button
                     onClick={() => setActiveTab('submissions')}
-                    className="text-xs font-semibold text-purple-600 hover:underline flex items-center gap-0.5 cursor-pointer"
+                    className="text-xs font-semibold text-indigo-600 hover:underline flex items-center gap-0.5 cursor-pointer"
                   >
                     <span>Xem tất cả</span>
                     <ChevronRight className="h-3 w-3" />
@@ -1315,7 +1319,7 @@ function AdminForAccount() {
             <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
               <div>
                 <h2 className="text-base font-bold text-gray-900 flex items-center gap-2">
-                  <Users className="h-5 w-5 text-purple-600" />
+                  <Users className="h-5 w-5 text-indigo-600" />
                   <span>Danh sách người dùng hệ thống</span>
                 </h2>
                 <p className="text-xs text-gray-500 mt-0.5">
@@ -1326,7 +1330,7 @@ function AdminForAccount() {
               <div className="flex items-center gap-2">
                 <button
                   onClick={() => setAddUserModalOpen(true)}
-                  className="flex items-center gap-1.5 rounded-xl bg-purple-600 hover:bg-purple-700 text-white px-3.5 py-2 text-xs font-bold shadow-sm shadow-purple-200 transition cursor-pointer"
+                  className="flex items-center gap-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white px-3.5 py-2 text-xs font-bold shadow-sm shadow-purple-200 transition cursor-pointer"
                 >
                   <UserPlus className="h-4 w-4" />
                   <span>+ Thêm người dùng mới</span>
@@ -1344,7 +1348,7 @@ function AdminForAccount() {
                   value={userSearch}
                   onChange={(e) => setUserSearch(e.target.value)}
                   onKeyDown={(e) => e.key === 'Enter' && loadUsers()}
-                  className="w-full pl-10 pr-4 py-2 bg-slate-50 border border-gray-200 rounded-xl text-xs font-medium focus:bg-white focus:outline-none focus:ring-2 focus:ring-purple-500/20 focus:border-purple-600 transition"
+                  className="w-full pl-10 pr-4 py-2 bg-slate-50 border border-gray-200 rounded-xl text-xs font-medium focus:bg-white focus:outline-none focus:ring-2 focus:ring-purple-500/20 focus:border-indigo-600 transition"
                 />
               </div>
 
@@ -1377,15 +1381,15 @@ function AdminForAccount() {
 
             {/* Bulk Actions Banner for Users */}
             {selectedUserIds.size > 0 && (
-              <div className="flex flex-wrap items-center justify-between gap-3 bg-purple-50 border border-purple-200 rounded-xl px-4 py-2.5 text-xs text-purple-900 animate-in fade-in">
+              <div className="flex flex-wrap items-center justify-between gap-3 bg-indigo-50 border border-indigo-200 rounded-xl px-4 py-2.5 text-xs text-indigo-900 animate-in fade-in">
                 <div className="font-bold">
-                  Đã chọn <span className="text-purple-700">{selectedUserIds.size}</span> người dùng:
+                  Đã chọn <span className="text-indigo-700">{selectedUserIds.size}</span> người dùng:
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
                   {user.role === 'OWNER' && (
                   <button
                     onClick={() => handleBulkUserRole('USER')}
-                    className="px-2.5 py-1 bg-white hover:bg-purple-100 text-purple-700 border border-purple-300 rounded-lg font-bold transition shadow-2xs cursor-pointer"
+                    className="px-2.5 py-1 bg-white hover:bg-indigo-100 text-indigo-700 border border-indigo-300 rounded-lg font-bold transition shadow-2xs cursor-pointer"
                   >
                     Chuyển thành tài khoản thường
                   </button>
@@ -1415,7 +1419,7 @@ function AdminForAccount() {
                         type="checkbox"
                         checked={usersList.length > 0 && selectedUserIds.size === usersList.length}
                         onChange={handleToggleSelectAllUsers}
-                        className="rounded text-purple-600 cursor-pointer"
+                        className="rounded text-indigo-600 cursor-pointer"
                       />
                     </th>
                     <th className="px-4 py-3">Họ và tên</th>
@@ -1435,12 +1439,12 @@ function AdminForAccount() {
                           aria-label={`Chọn tài khoản ${u.fullName}`}
                           checked={selectedUserIds.has(u.id)}
                           onChange={() => handleToggleSelectUser(u.id)}
-                          className="rounded text-purple-600 cursor-pointer"
+                          className="rounded text-indigo-600 cursor-pointer"
                         />
                       </td>
                       <td className="px-4 py-3">
                         <div className="flex items-center gap-2.5">
-                          <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-purple-100 text-purple-700 font-bold text-xs uppercase">
+                          <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-indigo-100 text-indigo-700 font-bold text-xs uppercase">
                             {u.fullName?.charAt(0) || 'U'}
                           </div>
                           <div>
@@ -1456,7 +1460,7 @@ function AdminForAccount() {
                       <td className="px-4 py-3">
                         <span className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold ${
                           u.role === 'ADMIN'
-                            ? 'bg-purple-100 text-purple-800 border border-purple-200'
+                            ? 'bg-indigo-100 text-indigo-800 border border-indigo-200'
                             : 'bg-slate-100 text-slate-700 border border-slate-200'
                         }`}>
                           {u.role === 'OWNER' ? 'OWNER' : u.role === 'ADMIN' ? 'Admin' : 'User'}
@@ -1505,8 +1509,8 @@ function AdminForAccount() {
                               title={u.role === 'ADMIN' ? 'Hạ quyền thành User' : 'Nâng cấp quyền Admin'}
                               className={`p-1.5 rounded-lg transition cursor-pointer ${
                                 u.role === 'ADMIN'
-                                  ? 'text-purple-600 hover:bg-purple-50'
-                                  : 'text-slate-400 hover:text-purple-600 hover:bg-purple-50'
+                                  ? 'text-indigo-600 hover:bg-indigo-50'
+                                  : 'text-slate-400 hover:text-indigo-600 hover:bg-indigo-50'
                               }`}
                             >
                               <Shield className="h-4 w-4" />
@@ -1543,7 +1547,7 @@ function AdminForAccount() {
                 <div
                   key={u.id}
                   className={`rounded-2xl border p-4 transition bg-white shadow-xs space-y-3 ${
-                    selectedUserIds.has(u.id) ? 'border-purple-500 ring-1 ring-purple-400 bg-purple-50/20' : 'border-gray-200'
+                    selectedUserIds.has(u.id) ? 'border-indigo-500 ring-1 ring-purple-400 bg-indigo-50/20' : 'border-gray-200'
                   }`}
                 >
                   <div className="flex flex-wrap items-start justify-between gap-2">
@@ -1553,9 +1557,9 @@ function AdminForAccount() {
                         aria-label={`Chọn tài khoản ${u.fullName}`}
                           checked={selectedUserIds.has(u.id)}
                         onChange={() => handleToggleSelectUser(u.id)}
-                        className="rounded text-purple-600 cursor-pointer h-4 w-4"
+                        className="rounded text-indigo-600 cursor-pointer h-4 w-4"
                       />
-                      <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-purple-100 text-purple-700 font-bold text-sm uppercase shrink-0">
+                      <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-indigo-100 text-indigo-700 font-bold text-sm uppercase shrink-0">
                         {u.fullName?.charAt(0) || 'U'}
                       </div>
                       <div className="min-w-0 flex-1">
@@ -1571,7 +1575,7 @@ function AdminForAccount() {
 
                     <span className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold shrink-0 ${
                       u.role === 'ADMIN'
-                        ? 'bg-purple-100 text-purple-700 border border-purple-200'
+                        ? 'bg-indigo-100 text-indigo-700 border border-indigo-200'
                         : u.role === 'OWNER'
                         ? 'bg-amber-100 text-amber-800 border border-amber-200'
                         : 'bg-slate-100 text-slate-700 border border-slate-200'
@@ -1823,7 +1827,7 @@ function AdminForAccount() {
                           <button
                             onClick={() => handleOpenQuickEdit(e)}
                             title="Sửa nhanh thông tin & Tác giả đề thi"
-                            className="p-1.5 rounded-lg text-slate-400 hover:text-purple-600 hover:bg-purple-50 transition cursor-pointer"
+                            className="p-1.5 rounded-lg text-slate-400 hover:text-indigo-600 hover:bg-indigo-50 transition cursor-pointer"
                           >
                             <Sliders className="h-4 w-4" />
                           </button>
@@ -2271,7 +2275,7 @@ function AdminForAccount() {
               <div className="rounded-2xl border border-gray-200 bg-white p-5 shadow-sm space-y-3">
                 <div className="flex items-center justify-between">
                   <span className="text-xs font-bold text-gray-400 uppercase">Cơ sở dữ liệu</span>
-                  <div className="p-2 rounded-xl bg-purple-50 text-purple-600">
+                  <div className="p-2 rounded-xl bg-indigo-50 text-indigo-600">
                     <Server className="w-5 h-5" />
                   </div>
                 </div>
@@ -2337,7 +2341,7 @@ function AdminForAccount() {
             {/* Platform Backup & Maintenance Actions */}
             <div className="rounded-2xl border border-gray-200 bg-white p-6 shadow-sm space-y-4">
               <h3 className="text-base font-bold text-gray-900 flex items-center gap-2">
-                <HardDrive className="w-5 h-5 text-purple-600" />
+                <HardDrive className="w-5 h-5 text-indigo-600" />
                 <span>Xuất dữ liệu & Bảo trì Hệ thống</span>
               </h3>
               <p className="text-xs text-gray-500">
@@ -2347,7 +2351,7 @@ function AdminForAccount() {
               <div className="flex flex-wrap items-center gap-3 pt-2">
                 <button
                   onClick={handleDownloadBackup}
-                  className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-purple-600 hover:bg-purple-700 text-white font-bold text-xs shadow-md shadow-purple-200 transition cursor-pointer"
+                  className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs shadow-md shadow-purple-200 transition cursor-pointer"
                 >
                   <Download className="w-4 h-4" />
                   <span>Xuất dữ liệu (JSON)</span>
@@ -2394,7 +2398,7 @@ function AdminForAccount() {
                       act.badgeColor === 'blue'
                         ? 'bg-blue-100 text-blue-700'
                         : act.badgeColor === 'purple'
-                        ? 'bg-purple-100 text-purple-700'
+                        ? 'bg-indigo-100 text-indigo-700'
                         : 'bg-emerald-100 text-emerald-700'
                     }`}>
                       {act.type === 'user_registered' ? '👤' : act.type === 'exam_created' ? '📄' : '📝'}
@@ -2429,7 +2433,7 @@ function AdminForAccount() {
           <div className="w-full max-w-md max-h-[92vh] overflow-y-auto rounded-2xl bg-white p-4 sm:p-6 shadow-2xl border border-gray-200">
             <div className="flex items-center justify-between border-b border-gray-100 pb-3 mb-4">
               <h3 className="text-base font-bold text-gray-900 flex items-center gap-2">
-                <UserPlus className="w-5 h-5 text-purple-600" />
+                <UserPlus className="w-5 h-5 text-indigo-600" />
                 Thêm tài khoản người dùng mới
               </h3>
               <button
@@ -2523,7 +2527,7 @@ function AdminForAccount() {
                 </button>
                 <button
                   type="submit"
-                  className="px-5 py-2 rounded-xl bg-purple-600 hover:bg-purple-700 text-white text-xs font-bold shadow-md shadow-purple-200 transition"
+                  className="px-5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold shadow-md shadow-purple-200 transition"
                 >
                   {createUserBusy ? 'Đang tạo...' : 'Tạo người dùng'}
                 </button>
@@ -2814,7 +2818,7 @@ function AdminForAccount() {
               {selectedExamDetail && (
                 <Link
                   href={`/teacher/edit/${selectedExamDetail.id}`}
-                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-purple-600 hover:bg-purple-700 text-white text-xs font-bold transition shadow-sm shadow-purple-200"
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold transition shadow-sm shadow-purple-200"
                 >
                   <Edit3 className="w-3.5 h-3.5" />
                   <span>Mở Trình Soạn Thảo Đề Chi Tiết</span>
@@ -2940,7 +2944,7 @@ function AdminForAccount() {
           <div role="dialog" aria-modal="true" aria-label="Sửa nhanh thông tin đề thi" className="w-full max-w-lg max-h-[92vh] overflow-y-auto rounded-2xl bg-white shadow-2xl border border-gray-200">
             <div className="flex items-center justify-between border-b border-gray-200 px-6 py-4 bg-slate-50">
               <h3 className="text-base font-bold text-gray-900 flex items-center gap-2">
-                <Sliders className="w-5 h-5 text-purple-600" />
+                <Sliders className="w-5 h-5 text-indigo-600" />
                 Sửa Nhanh Thông Tin Đề Thi
               </h3>
               <button
@@ -3038,7 +3042,7 @@ function AdminForAccount() {
               <div className="pt-2">
                 <Link
                   href={`/teacher/edit/${targetExamForEdit.id}`}
-                  className="text-xs font-bold text-purple-600 hover:text-purple-800 hover:underline flex items-center gap-1"
+                  className="text-xs font-bold text-indigo-600 hover:text-indigo-800 hover:underline flex items-center gap-1"
                 >
                   <Edit3 className="w-3.5 h-3.5" />
                   <span>Chỉnh sửa toàn bộ câu hỏi và đáp án bằng Trình soạn thảo chuyên sâu &rarr;</span>
@@ -3058,7 +3062,7 @@ function AdminForAccount() {
                 type="button"
                 disabled={isSavingQuickEdit}
                 onClick={handleSaveQuickEdit}
-                className="px-4 py-2 rounded-xl bg-purple-600 text-white text-xs font-bold hover:bg-purple-700 transition flex items-center gap-1.5"
+                className="px-4 py-2 rounded-xl bg-indigo-600 text-white text-xs font-bold hover:bg-indigo-700 transition flex items-center gap-1.5"
               >
                 {isSavingQuickEdit ? 'Đang lưu...' : 'Lưu thay đổi'}
               </button>
@@ -3236,7 +3240,7 @@ function AdminForAccount() {
           >
             {/* Search Input Bar */}
             <div className="flex items-center gap-3 px-4 py-3.5 border-b border-gray-200 bg-slate-50/70">
-              <Search className="h-5 w-5 text-purple-600 shrink-0" />
+              <Search className="h-5 w-5 text-indigo-600 shrink-0" />
               <input
                 type="text"
                 autoFocus
@@ -3289,7 +3293,7 @@ function AdminForAccount() {
                   {/* Category: Users */}
                   {omnibarResults.users.length > 0 && (
                     <div className="pt-2">
-                      <div className="text-[11px] font-black uppercase text-purple-700 tracking-wider mb-2 px-2 flex items-center gap-1.5">
+                      <div className="text-[11px] font-black uppercase text-indigo-700 tracking-wider mb-2 px-2 flex items-center gap-1.5">
                         <Users className="h-3.5 w-3.5" />
                         <span>Người dùng ({omnibarResults.users.length})</span>
                       </div>
@@ -3302,14 +3306,14 @@ function AdminForAccount() {
                               setEditUserModalOpen(true);
                               setOmnibarOpen(false);
                             }}
-                            className="flex items-center justify-between p-2.5 rounded-xl hover:bg-purple-50 transition cursor-pointer group"
+                            className="flex items-center justify-between p-2.5 rounded-xl hover:bg-indigo-50 transition cursor-pointer group"
                           >
                             <div className="flex items-center gap-2.5">
-                              <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-purple-100 text-purple-700 font-bold text-xs uppercase">
+                              <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-indigo-100 text-indigo-700 font-bold text-xs uppercase">
                                 {u.fullName?.charAt(0) || 'U'}
                               </div>
                               <div>
-                                <span className="font-bold text-gray-900 group-hover:text-purple-700 block">
+                                <span className="font-bold text-gray-900 group-hover:text-indigo-700 block">
                                   {u.fullName}
                                 </span>
                                 <span className="text-[11px] text-gray-500 font-mono">
@@ -3317,7 +3321,7 @@ function AdminForAccount() {
                                 </span>
                               </div>
                             </div>
-                            <span className="rounded-md bg-purple-100 px-2 py-0.5 text-[10px] font-bold text-purple-700">
+                            <span className="rounded-md bg-indigo-100 px-2 py-0.5 text-[10px] font-bold text-indigo-700">
                               {u.role === 'ADMIN' ? 'Quản trị' : u.role === 'OWNER' ? 'Chủ sở hữu' : 'Tài khoản thường'}
                             </span>
                           </div>

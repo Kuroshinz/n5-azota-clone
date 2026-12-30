@@ -52,6 +52,13 @@ try{
  await page.getByRole('button',{name:'Dạng thẻ'}).click();assert.equal(await page.getByRole('button',{name:'Dạng thẻ'}).getAttribute('aria-pressed'),'true');await card.waitFor();
  await page.getByRole('button',{name:'Dạng danh sách'}).click();await page.setViewportSize({width:390,height:844});assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'Exam list mobile overflow');await page.setViewportSize({width:1280,height:800});
 
+ await page.goto(base+'/teacher/edit/'+id);const editor=page.locator('.zx-question-editor').first();await editor.waitFor();
+ const audio=editor.getByRole('button',{name:'Thêm âm thanh (tùy chọn)'});assert.equal(await audio.getAttribute('aria-expanded'),'false');await audio.click();await editor.getByPlaceholder('Đường dẫn tệp âm thanh (HTTPS)').waitFor();await audio.click();assert.equal(await editor.getByPlaceholder('Đường dẫn tệp âm thanh (HTTPS)').count(),0);
+ const content=editor.getByLabel('Nội dung câu 1');const original=await content.inputValue();await content.focus();await content.press('End');await editor.getByLabel('Chèn công thức').selectOption({label:'Phân số'});assert.ok((await content.inputValue()).includes('\\frac{a}{b}'));await editor.locator('.katex').first().waitFor();
+ await content.fill(original);await page.getByLabel('Đi tới câu hỏi').selectOption({label:'Câu 1 · Trắc nghiệm'});
+ await page.setViewportSize({width:390,height:844});assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'Editor mobile overflow');await page.setViewportSize({width:1280,height:800});
+ console.log('PASS editor optional audio, formula insertion and actual preview, mobile fit');
+ await page.goto(base+'/teacher/exams');await card.waitFor();
  await card.getByRole('button',{name:'Xóa đề thi'}).click();
  const dialog=page.getByRole('dialog',{name:'Xác nhận xóa đề thi?'});await dialog.waitFor();assert.ok(await dialog.getByRole('button',{name:'Xóa vĩnh viễn'}).isDisabled());
  await dialog.getByLabel('Nhập XÓA để xác nhận').fill('XÓA');

@@ -594,7 +594,7 @@ export default function EditExamPage() {
     <div className="min-h-screen bg-slate-100 pb-20">
       <Navbar />
 
-      <main className="mx-auto max-w-5xl px-4 sm:px-6 pt-6">
+      <main className="zx-exam-editor mx-auto max-w-7xl px-4 sm:px-6 pt-6">
         {/* Top Header Navigation */}
         <div className="mb-6 flex flex-wrap items-center justify-between gap-4">
           <div className="flex items-center gap-3">
@@ -977,15 +977,7 @@ export default function EditExamPage() {
             </div>
           )}
 
-          {/* Quick Tip for Drag & Drop Reordering */}
-          {questions.length > 1 && !normalizedSearchQuery && (
-            <div className="flex items-center gap-2 text-[11px] text-gray-600 bg-slate-50/80 px-3.5 py-2 rounded-xl border border-gray-200 shadow-2xs">
-              <span className="font-bold text-indigo-600 shrink-0">💡 Mẹo sắp xếp:</span>
-              <span>
-                Bạn có thể <strong>kéo thả biểu tượng ⠿</strong> ở đầu mỗi câu hoặc bấm nút <strong>▲ / ▼</strong> để di chuyển vị trí câu hỏi theo ý muốn!
-              </span>
-            </div>
-          )}
+          {filteredQuestionEntries.length>0&&<div className="zx-question-jump"><label htmlFor="zx-edit-jump">Đi tới câu</label><select id="zx-edit-jump" aria-label="Đi tới câu hỏi" value="" onChange={e=>{if(e.target.value)document.getElementById(e.target.value)?.scrollIntoView({block:'start',behavior:'smooth'});}}><option value="">Chọn câu hỏi…</option>{filteredQuestionEntries.map(({question,index})=><option key={question.id} value={'zx-edit-question-'+question.id}>Câu {index+1} · {(question.type??'multiple_choice')==='true_false'?'Đúng/Sai':question.type==='short_answer'?'Trả lời ngắn':'Trắc nghiệm'}</option>)}</select></div>}
 
           {filteredQuestionEntries.map(({ question: q, index: idx }) => (
             <React.Fragment key={q.id || idx}>
@@ -1008,13 +1000,14 @@ export default function EditExamPage() {
               )}
 
               <div
+                id={'zx-edit-question-'+q.id}
                 draggable={!normalizedSearchQuery}
                 onDragStart={(e) => handleDragStart(e, idx)}
                 onDragOver={(e) => handleDragOver(e, idx)}
                 onDragLeave={() => { if (dragOverIndex === idx) setDragOverIndex(null); }}
                 onDrop={(e) => handleDrop(e, idx)}
                 onDragEnd={handleDragEnd}
-                className="transition-all"
+                className="transition-all scroll-mt-24"
               >
                 <QuestionEditorCard
                   displayNumber={idx + 1}

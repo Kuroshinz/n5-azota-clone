@@ -60,6 +60,14 @@ export const QuestionEditorCard: React.FC<QuestionEditorCardProps> = ({
   isDragOver,
 }) => {
   const [showPreview, setShowPreview] = useState(false);
+  const [audioExpanded,setAudioExpanded] = useState(Boolean(question.audioUrl));
+  const contentRef=React.useRef<HTMLTextAreaElement>(null);
+  const insertContent=(snippet:string)=>{
+    const source=question.content||'',el=contentRef.current;
+    const start=el?.selectionStart??source.length,end=el?.selectionEnd??start;
+    handleContentChange(source.slice(0,start)+snippet+source.slice(end));
+    requestAnimationFrame(()=>{contentRef.current?.focus();contentRef.current?.setSelectionRange(start+snippet.length,start+snippet.length);});
+  };
 
   const qType = question.type || 'multiple_choice';
 
@@ -207,7 +215,7 @@ export const QuestionEditorCard: React.FC<QuestionEditorCardProps> = ({
 
   return (
     <div
-      className={`rounded-2xl border bg-white p-5 shadow-sm transition-all duration-150 ${
+      className={`zx-question-editor rounded-2xl border bg-white p-4 sm:p-5 shadow-sm transition-all duration-150 ${
         isDragging
           ? 'opacity-40 scale-[0.99] border-dashed border-indigo-400 bg-indigo-50/20'
           : isDragOver
@@ -262,9 +270,9 @@ export const QuestionEditorCard: React.FC<QuestionEditorCardProps> = ({
               onChange={(e) => handleTypeChange(e.target.value as any)}
               className="max-w-full appearance-none rounded-lg border border-gray-200 bg-slate-50 py-1 pl-2.5 pr-7 text-xs font-semibold text-gray-700 hover:bg-slate-100 focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500 cursor-pointer"
             >
-              <option value="multiple_choice">Dạng 1: Trắc nghiệm (A, B, C, D)</option>
-              <option value="true_false">Dạng 2: Đúng / Sai (a, b, c, d)</option>
-              <option value="short_answer">Dạng 3: Trả lời ngắn</option>
+              <option value="multiple_choice">Trắc nghiệm (A, B, C, D)</option>
+              <option value="true_false">Đúng / Sai (a, b, c, d)</option>
+              <option value="short_answer">Trả lời ngắn</option>
             </select>
             <ChevronDown className="pointer-events-none absolute right-2 top-2 h-3 w-3 text-gray-400" />
           </div>
@@ -333,11 +341,13 @@ export const QuestionEditorCard: React.FC<QuestionEditorCardProps> = ({
       </div>
 
       {/* Audio / Listening Comprehension Section */}
-      <div className="mb-4 rounded-xl border border-blue-100 bg-blue-50/40 p-3">
+      <div className="zx-question-audio mb-3">
+        <button type="button" className="zx-editor-tool" aria-expanded={audioExpanded} onClick={()=>setAudioExpanded(x=>!x)}><Volume2 size={15}/> {question.audioUrl?'Âm thanh đã đính kèm':'Thêm âm thanh (tùy chọn)'} <ChevronDown size={14}/></button>
+        {audioExpanded&&<div className="mt-2 rounded-xl border border-slate-200 bg-slate-50 p-3">
         <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
           <div className="flex items-center gap-1.5 text-xs font-bold text-blue-900">
             <Volume2 className="h-4 w-4 text-blue-600" />
-            <span>File âm thanh / Nghe hiểu (JLPT Choukai / Tiếng Anh):</span>
+            <span>Âm thanh nghe hiểu</span>
           </div>
           {question.audioUrl && (
             <button
@@ -355,7 +365,7 @@ export const QuestionEditorCard: React.FC<QuestionEditorCardProps> = ({
               type="text"
               value={question.audioUrl || ''}
               onChange={(e) => onChange({ ...question, audioUrl: e.target.value.trim() || undefined })}
-              placeholder="Dán link audio MP3 (ví dụ: https://domain.com/choukai-mondai1.mp3)..."
+              placeholder="Đường dẫn tệp âm thanh (HTTPS)"
               className="w-full rounded-lg border border-gray-200 bg-white px-3 py-1.5 text-xs text-gray-800 focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
             />
           </div>
@@ -367,7 +377,7 @@ export const QuestionEditorCard: React.FC<QuestionEditorCardProps> = ({
             >
               <option value={0}>Nghe không giới hạn</option>
               <option value={1}>Chỉ nghe 1 lần</option>
-              <option value={2}>Nghe tối đa 2 lần (Chuẩn JLPT)</option>
+              <option value={2}>Nghe tối đa 2 lần</option>
               <option value={3}>Nghe tối đa 3 lần</option>
             </select>
           </div>
@@ -377,6 +387,7 @@ export const QuestionEditorCard: React.FC<QuestionEditorCardProps> = ({
             <audio controls src={question.audioUrl} className="w-full h-8 rounded" controlsList="nodownload" />
           </div>
         )}
+        </div>}
       </div>
 
       {hasIssues && (
@@ -424,8 +435,7 @@ export const QuestionEditorCard: React.FC<QuestionEditorCardProps> = ({
             <button
               type="button"
               onClick={() => {
-                const tableSnippet = '\n\n| Nhiệt độ (°C) | [H2] (mol/L) | [I2] (mol/L) | [HI] (mol/L) | Kc |\n| :--- | :--- | :--- | :--- | :--- |\n| 25 | 0,0355 | 0,0388 | 0,9220 | 50 |\n| 340 | 0,0380 | 0,0455 | 0,3870 | 9,6 |\n';
-                handleContentChange((question.content || '') + tableSnippet);
+                insertContent('\n\n| Tên cột 1 | Tên cột 2 |\n| --- | --- |\n|  |  |\n');
               }}
               className="rounded-md bg-emerald-50 border border-emerald-200 px-2 py-0.5 text-[11px] font-semibold text-emerald-700 hover:bg-emerald-100 transition flex items-center gap-1 cursor-pointer"
               title="Chèn bảng số liệu vào nội dung câu hỏi"
@@ -433,20 +443,24 @@ export const QuestionEditorCard: React.FC<QuestionEditorCardProps> = ({
               <Table className="h-3 w-3" />
               <span>+ Bảng số liệu</span>
             </button>
-            <button
-              type="button"
-              onClick={() => {
-                handleContentChange((question.content || '') + ' $x^2 + 1 = 0$ ');
-              }}
-              className="rounded-md bg-amber-50 border border-amber-200 px-2 py-0.5 text-[11px] font-semibold text-amber-700 hover:bg-amber-100 transition flex items-center gap-1 cursor-pointer"
-              title="Chèn công thức toán KaTeX"
-            >
-              <Sigma className="h-3 w-3" />
-              <span>+ Công thức</span>
-            </button>
+            <label className="zx-editor-tool">
+              <Sigma size={14}/><span className="sr-only">Chèn công thức</span>
+              <select aria-label="Chèn công thức" value="" onChange={e=>{if(e.target.value)insertContent(e.target.value);}}>
+                <option value="">Công thức…</option>
+                <option value={' $\\frac{a}{b}$ '}>Phân số</option>
+                <option value={' $\\sqrt{x}$ '}>Căn thức</option>
+                <option value={' $x^{n}$ '}>Lũy thừa</option>
+                <option value={' $x_{i}$ '}>Chỉ số dưới</option>
+                <option value={' $\\sin(\\omega t+\\varphi)$ '}>Dao động điều hòa</option>
+                <option value={' $\\vec{v}$ '}>Vectơ</option>
+                <option value={' $\\mathrm{H_2O}$ '}>Công thức hóa học</option>
+              </select>
+            </label>
           </div>
         </div>
         <textarea
+          ref={contentRef}
+          aria-label={'Nội dung câu '+displayNumber}
           rows={3}
           value={question.content}
           onChange={(e) => handleContentChange(e.target.value)}
@@ -454,7 +468,7 @@ export const QuestionEditorCard: React.FC<QuestionEditorCardProps> = ({
           className="w-full rounded-xl border border-gray-200 p-3 text-sm text-gray-800 focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500 font-normal leading-relaxed"
         />
 
-        {(showPreview || question.content?.includes('![Hình vẽ]')) && question.content && (
+        {(showPreview || hasFormulaSyntax(question.content||'') || question.content?.includes('![')) && question.content && (
           <div className="mt-2 rounded-xl bg-slate-50 p-3 border border-slate-200 text-sm">
             <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wide block mb-1">
               Xem trước câu hỏi:

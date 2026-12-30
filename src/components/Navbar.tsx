@@ -31,7 +31,6 @@ export function Workspace({children}: {children: React.ReactNode}) {
   useEffect(()=>{if(onboarding||rejectedTeacher)router.replace('/classroom');},[onboarding,rejectedTeacher,router]);
   const [compact, setCompact] = useState(false);
   const [darkManagement,setDarkManagement]=useState(false);
-  const management=teacherRoute||path==='/classroom'||path==='/';
   const [hash,setHash]=useState('');
   const history=path==='/'&&hash==='#history';
   const student=classroomRole==='student';
@@ -71,7 +70,7 @@ export function Workspace({children}: {children: React.ReactNode}) {
     try { localStorage.setItem('zenox:compact', compact ? '0' : '1'); } catch {}
   }
   return (
-    <div className={'zd zx-inner' + (compact ? ' small' : '')} data-zx-theme={management&&darkManagement?'dark':undefined}>
+    <div className={'zd zx-inner' + (compact ? ' small' : '')} data-zx-theme={darkManagement?'dark':undefined}>
       <Snowfall/>
       <nav className="zd-side" aria-label="Điều hướng chính">
         <button className="zd-brand" aria-label="Thu gọn hoặc mở rộng menu" aria-expanded={!compact} onClick={toggle}>
@@ -101,7 +100,7 @@ export function Workspace({children}: {children: React.ReactNode}) {
             className={(active ? 'zd-on ' : '') + (href === '/settings' ? 'zd-foot' : '')}>
             <Icon size={20} aria-hidden="true"/><span>{label}</span>
           </Link></React.Fragment>)}
-        {management&&<button title={darkManagement?'Giao diện sáng':'Giao diện tối'} aria-label={darkManagement?'Giao diện sáng':'Giao diện tối'} onClick={()=>{setDarkManagement(!darkManagement);try{localStorage.setItem('zenox:management-theme',darkManagement?'light':'dark')}catch{}}}>{darkManagement?<Sun size={20}/>:<Moon size={20}/>}<span>{darkManagement?'Giao diện sáng':'Giao diện tối'}</span></button>}
+        {<button title={darkManagement?'Giao diện sáng':'Giao diện tối'} aria-label={darkManagement?'Giao diện sáng':'Giao diện tối'} onClick={()=>{setDarkManagement(!darkManagement);try{localStorage.setItem('zenox:management-theme',darkManagement?'light':'dark')}catch{}}}>{darkManagement?<Sun size={20}/>:<Moon size={20}/>}<span>{darkManagement?'Giao diện sáng':'Giao diện tối'}</span></button>}
         {!loading && !(sessionUnavailable&&!user) && (user ? <button title="Đăng xuất" aria-label="Đăng xuất" onClick={async () => {if(await logout()) router.replace('/login')}}><LogOut size={20}/><span>Đăng xuất</span></button>
           : <Link href="/login" title="Đăng nhập" aria-label="Đăng nhập"><LogIn size={20}/><span>Đăng nhập</span></Link>)}
         {user&&<div className="zd-profile"><span className="zd-profile-avatar" aria-hidden="true">{user.fullName?.trim().slice(0,1).toUpperCase()||'U'}</span><span className="zd-profile-info"><strong>{user.fullName}</strong><small>{teacher?'Giáo viên':student?'Học sinh':'Tài khoản'}</small></span></div>}
