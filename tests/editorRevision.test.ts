@@ -1,3 +1,4 @@
+import {learnerHeaders} from './fixtures/signedLearner';
 import { describe, expect, it } from 'vitest';
 import { NextRequest } from 'next/server';
 import { GET, PUT, POST as CLONE, DELETE } from '../src/app/api/exams/[id]/route';
@@ -13,7 +14,7 @@ const setup=async()=>{
  const exam:Exam={id:crypto.randomUUID(),title:'Đề gốc',durationMinutes:20,totalQuestions:1,createdAt:new Date().toISOString(),authorId:owner,isPublic:true,settings:{...DEFAULT_EXAM_SETTINGS},questions:[{id:1,type:'multiple_choice',content:'QA?',rawText:'QA',score:10,options:[{key:'A',content:'Yes'},{key:'B',content:'No'}],correctAnswer:'A'}]};
  await examService.saveExam(exam);
  const path='http://localhost/api/exams/'+exam.id,params={params:{id:exam.id}};
- const req=(body?:object,auth=true,method='PUT')=>new NextRequest(path,{method:body?method:'GET',headers:auth?{Authorization:'Bearer '+token}:{},...(body?{body:JSON.stringify(body)}:{})});
+ const req=(body?:object,auth=true,method='PUT')=>new NextRequest(path,{method:body?method:'GET',headers:auth?{Authorization:'Bearer '+token}:learnerHeaders(),...(body?{body:JSON.stringify(body)}:{})});
  const get=async(auth=true)=>(await GET(req(undefined,auth),params)).json();
  const put=(body:object)=>PUT(req(body),params);
  const publish=(body:object)=>PUBLISH(req({publish:true,exam:body},true,'POST'));

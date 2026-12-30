@@ -1,3 +1,4 @@
+import {learnerHeaders} from './fixtures/signedLearner';
 import {describe,it,expect} from 'vitest';
 import {NextRequest} from 'next/server';
 import {POST} from '@/app/api/submissions/route';
@@ -7,7 +8,7 @@ const fixture=async()=>{
  const exam:Exam={id:crypto.randomUUID(),title:'QA payload',durationMinutes:20,totalQuestions:1,createdAt:new Date().toISOString(),isPublic:true,questions:[{id:1,type:'multiple_choice',rawText:'QA',content:'QA?',score:10,options:[{key:'A',content:'A'},{key:'B',content:'B'}],correctAnswer:'A'}]};
  await examService.saveExam(exam);return exam;
 };
-const request=(body:unknown)=>POST(new NextRequest('http://localhost/api/submissions',{method:'POST',body:JSON.stringify(body)}));
+const request=(body:unknown)=>POST(new NextRequest('http://localhost/api/submissions',{method:'POST',headers:learnerHeaders(),body:JSON.stringify(body)}));
 describe('Submission payload boundary',()=>{
  it('rejects malformed answers and invalid provided attempt ID without creating any grade',async()=>{
    const exam=await fixture();
@@ -22,7 +23,7 @@ describe('Submission payload boundary',()=>{
  });
  it('rejects invalid JSON/body shape as bad request and keeps valid blank/partial submissions idempotent',async()=>{
    expect((await request(null)).status).toBe(400);
-   expect((await POST(new NextRequest('http://localhost/api/submissions',{method:'POST',body:'{'}))).status).toBe(400);
+   expect((await POST(new NextRequest('http://localhost/api/submissions',{method:'POST',headers:learnerHeaders(),body:'{'}))).status).toBe(400);
    const exam=await fixture();const attemptId=crypto.randomUUID();
    const a=await request({examId:exam.id,attemptId,answers:{}});expect(a.status).toBe(200);const firstBody=await a.json(),first=firstBody.submission;expect(first.score).toBe(0);expect(firstBody.alreadySubmitted).toBe(false);
    const b=await request({examId:exam.id,attemptId,answers:{1:'A'}});expect(b.status).toBe(200);const retry=await b.json();expect(retry.submission.id).toBe(first.id);expect(retry.alreadySubmitted).toBe(true);

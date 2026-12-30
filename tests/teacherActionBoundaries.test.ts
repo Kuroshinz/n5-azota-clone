@@ -46,12 +46,15 @@ describe('Teacher-only actions', () => {
     }
     expect(await examService.getSubmissions(exam.id)).toHaveLength(0);
   });
-  it('rejects an invalid preview flag, while normal guest submission still works', async () => {
-    const invalid = await preview(req('POST',undefined,{examId:exam.id,answers:{1:'B'},isPreview:'true'}));
+  it('rejects invalid preview flags and guest submissions, ignores spoofed names',async()=>{
+    const invalid=await preview(req('POST',other,{examId:exam.id,answers:{1:'B'},isPreview:'true'}));
     expect(invalid.status).toBe(400);
     const official = await preview(req('POST',undefined,{examId:exam.id,answers:{1:'B'},studentName:'QA Guest',isPreview:false}));
-    expect(official.status).toBe(200);
-    expect((await official.json()).submission.studentName).toBe('QA Guest');
+    expect(official.status).toBe(401);
+    expect(await examService.getSubmissions(exam.id)).toHaveLength(0);
+    const signed=await preview(req('POST',other,{examId:exam.id,answers:{1:'B'},studentName:'QA Guest',isPreview:false}));
+    expect(signed.status).toBe(200);
+    expect((await signed.json()).submission.studentName).toBe('QA Other');
     expect(await examService.getSubmissions(exam.id)).toHaveLength(1);
   });
   it('does not expose the answer key by cloning a public exam as a non-author', async () => {

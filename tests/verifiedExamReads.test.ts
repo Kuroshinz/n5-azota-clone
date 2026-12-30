@@ -39,11 +39,13 @@ describe('Verified exam reads',()=>{
    expect(query.where).toEqual({isPublic:true});expect(query.select.questionsJson).toBeUndefined();expect(query.select.settingsJson).toBeUndefined();
    const publicRows=(await r.json()).exams;expect(publicRows).toEqual([expect.objectContaining({id:'paper',submissionCount:2})]);expect(publicRows[0]).not.toHaveProperty('questionsJson');expect(publicRows[0]).not.toHaveProperty('authorId');
  });
- it('projects public detail to explicit fields, including nested options and settings, for guest and signed-in learner',async()=>{
+ it('refuses guests and projects only explicit fields for signed-in learners',async()=>{
    const fixture={...paper,author:{id:'teacher',fullName:'QA teacher',phone:'QA_PRIVATE_PHONE'},questionsJson:JSON.stringify([{id:1,content:'QA question',rawText:'QA_PRIVATE_RAW',type:'multiple_choice',score:10,options:[{key:'A',content:'QA A',correctAnswer:true,internal:'QA_PRIVATE_OPTION'}],correctAnswer:'A',explanation:'QA_PRIVATE_KEY',audioUrl:'https://example.invalid/qa.mp3',audioPlayLimit:2}]),settingsJson:JSON.stringify({shuffleQuestions:true,internalMemo:'QA_PRIVATE_SETTING'})};
    db.findUnique.mockResolvedValue(fixture);
-   for(const viewer of [null,{userId:'learner',role:'USER',fullName:'QA'}]){
-     actor=viewer;const r=await detail(req('/api/exams/paper'),{params:{id:'paper'}});expect(r.status).toBe(200);
+  actor=null;
+  expect((await detail(req('/api/exams/paper'),{params:{id:'paper'}})).status).toBe(401);
+  {
+   actor={userId:'learner',role:'USER',fullName:'QA'};const r=await detail(req('/api/exams/paper'),{params:{id:'paper'}});expect(r.status).toBe(200);
      const out=await r.json();expect(out.isAuthor).toBe(false);expect(out.examVersion).toMatch(/^[a-f0-9]{64}$/);
      expect(out.exam.author).toBeUndefined();expect(out.exam.authorId).toBeUndefined();expect(out.exam.editRevision).toBeUndefined();
      expect(out.exam.questions[0]).toMatchObject({rawText:'QA question',options:[{key:'A',content:'QA A'}],audioPlayLimit:2});
@@ -55,7 +57,7 @@ describe('Verified exam reads',()=>{
    expect(owned.exam.author.phone).toBe('QA_PRIVATE_PHONE');expect(owned.exam.questions[0].correctAnswer).toBe('A');expect(owned.exam.editRevision).toMatch(/^[a-f0-9]{64}$/);
  });
  it('does not expose extra settings in locked or scheduled detail',async()=>{
-   actor=null;
+actor={userId:'learner',role:'USER',fullName:'QA'};
    for(const settings of [{pinDigest:'QA_PRIVATE_DIGEST',internalMemo:'QA_PRIVATE_SETTING'},{startTime:'2099-01-01T09:00:00Z',internalMemo:'QA_PRIVATE_SETTING'}]){
      db.findUnique.mockResolvedValue({...paper,settingsJson:JSON.stringify(settings)});
      const r=await detail(req('/api/exams/paper'),{params:{id:'paper'}});expect(r.status).toBe(200);const out=await r.json();
@@ -66,12 +68,12 @@ describe('Verified exam reads',()=>{
  it('never rewrites a legacy PIN on public, owner or unauthorized private GET',async()=>{
    const raw=JSON.stringify({password:'QA_PRIVATE_PIN'}),legacy={...paper,settingsJson:raw};
    db.findUnique.mockResolvedValue(legacy);db.updateMany.mockResolvedValue({count:1});
-   actor=null;const guest=await detail(req('/api/exams/paper'),{params:{id:'paper'}});
+  actor={userId:'learner',role:'USER',fullName:'QA'};const guest=await detail(req('/api/exams/paper'),{params:{id:'paper'}});
    expect(guest.status).toBe(200);const body=await guest.json();expect(body.locked).toBe(true);expect(body.exam.questions).toEqual([]);
    expect(JSON.stringify(body)).not.toContain('QA_PRIVATE_PIN');
    actor={userId:'teacher',role:'USER',fullName:'QA'};
    const owner=await detail(req('/api/exams/paper'),{params:{id:'paper'}});expect(owner.status).toBe(200);expect((await owner.json()).exam.editRevision).toBe(rowEditRevision(legacy));
-   actor=null;db.findUnique.mockResolvedValue({...legacy,isPublic:false});
+  actor={userId:'learner',role:'USER',fullName:'QA'};db.findUnique.mockResolvedValue({...legacy,isPublic:false});
    expect((await detail(req('/api/exams/paper'),{params:{id:'paper'}})).status).toBe(403);
    expect(db.updateMany).not.toHaveBeenCalled();
  });

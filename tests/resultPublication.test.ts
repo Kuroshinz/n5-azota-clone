@@ -95,7 +95,7 @@ describe('Result publication and privacy', () => {
 
   it('preserves guest result links but does not advertise them in ranking', async () => {
     await setPolicy('score_and_answers');
-    const guest = await take();
+    const guest = await examService.submitExam({examId:exam.id,userId:null,studentName:'Guest QA',answers:{1:'B'},proctoringReport:{events:[],outScreenCount:0,fullscreenExitCount:0,totalOutDurationSeconds:0}});
     expect((await getDetail(guest.id)).status).toBe(200);
     const board = await (await getBoard()).json();
     expect(board.leaderboard[0].id).not.toBe(guest.id);

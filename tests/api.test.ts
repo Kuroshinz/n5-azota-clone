@@ -1,3 +1,4 @@
+import {learnerHeaders} from './fixtures/signedLearner';
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { NextRequest } from 'next/server';
 import { GET as getExamHandler } from '../src/app/api/exams/[id]/route';
@@ -53,7 +54,7 @@ D. 4
     exam.questions[0].audioPlayLimit = 2;
     await examService.saveExam(exam);
 
-    const request = new NextRequest('http://localhost:3000/api/exams/' + exam.id);
+    const request = new NextRequest('http://localhost:3000/api/exams/' + exam.id,{headers:learnerHeaders()});
     const response = await getExamHandler(request, { params: { id: exam.id } });
     expect(response.status).toBe(200);
     const data = await response.json();
@@ -65,7 +66,7 @@ D. 4
   it('returns the same recorded submission when an attempt is retried', async () => {
     const exam = await examService.createExamFromText(sampleExamText);
     const body = JSON.stringify({ examId: exam.id, attemptId: '3bcbb482-2a5c-4f08-9e49-2c4872480452', answers: { 1: 'A' } });
-    const request = () => new NextRequest('http://localhost/api/submissions', { method: 'POST', body });
+    const request = () => new NextRequest('http://localhost/api/submissions', { method: 'POST', headers:learnerHeaders(), body });
     const first = await submitHandler(request());
     const second = await submitHandler(request());
     expect(first.status).toBe(200);
@@ -79,7 +80,7 @@ D. 4
     vi.stubEnv('NODE_ENV', 'production');
     try {
       const result = await submitHandler(new NextRequest('http://localhost/api/submissions', {
-        method: 'POST',
+        method: 'POST', headers:learnerHeaders(),
         body: JSON.stringify({ examId: exam.id, answers: { 1: 'A' } }),
       }));
       expect(result.status).toBe(503);

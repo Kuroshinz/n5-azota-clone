@@ -1,3 +1,4 @@
+import {learnerHeaders} from './fixtures/signedLearner';
 import { describe, expect, it } from 'vitest';
 import { NextRequest } from 'next/server';
 import { GET, PUT } from '../src/app/api/exams/[id]/route';
@@ -12,12 +13,12 @@ const setup = async () => {
   const exam: Exam = { id:crypto.randomUUID(),title:'Version test',durationMinutes:20,totalQuestions:1,createdAt:new Date().toISOString(),authorId:teacher,isPublic:true,questions:[{id:1,type:'multiple_choice',rawText:'QA',content:'QA?',score:10,options:[{key:'A',content:'Yes'},{key:'B',content:'No'}],correctAnswer:'A'}] };
   await examService.saveExam(exam);
   const get = async () => {
-    const res = await GET(new NextRequest('http://localhost/api/exams/'+exam.id),{params:{id:exam.id}});
+    const res = await GET(new NextRequest('http://localhost/api/exams/'+exam.id,{headers:learnerHeaders()}),{params:{id:exam.id}});
     expect(res.status).toBe(200);
     return res.json();
   };
   const put = (body:unknown) => PUT(new NextRequest('http://localhost/api/exams/'+exam.id,{method:'PUT',headers:{Authorization:'Bearer '+token},body:JSON.stringify(body)}),{params:{id:exam.id}});
-  const submit = (version:unknown,attemptId=crypto.randomUUID(),answer='A') => POST(new NextRequest('http://localhost/api/submissions',{method:'POST',body:JSON.stringify({examId:exam.id,studentName:'QA Student',answers:{1:answer},attemptId,examVersion:version})}));
+  const submit = (version:unknown,attemptId=crypto.randomUUID(),answer='A') => POST(new NextRequest('http://localhost/api/submissions',{method:'POST',headers:learnerHeaders(),body:JSON.stringify({examId:exam.id,studentName:'QA Student',answers:{1:answer},attemptId,examVersion:version})}));
   return {exam,get,put,submit};
 };
 

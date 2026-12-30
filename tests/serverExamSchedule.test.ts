@@ -1,3 +1,4 @@
+import {learnerHeaders} from './fixtures/signedLearner';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { NextRequest } from 'next/server';
 import { GET } from '../src/app/api/exams/[id]/route';
@@ -15,7 +16,7 @@ const create=async()=>{
  await examService.saveExam(exam);
  return exam;
 };
-const req=(exam:Exam,body?:object,token?:string)=>new NextRequest('http://localhost/api/exams/'+exam.id,{method:body?'POST':'GET',headers:token?{Authorization:'Bearer '+token}:{},...(body?{body:JSON.stringify(body)}:{})});
+const req=(exam:Exam,body?:object,token?:string)=>new NextRequest('http://localhost/api/exams/'+exam.id,{method:body?'POST':'GET',headers:token?{Authorization:'Bearer '+token}:learnerHeaders(),...(body?{body:JSON.stringify(body)}:{})});
 const get=(exam:Exam,token?:string)=>GET(req(exam,undefined,token),{params:{id:exam.id}});
 const submit=(exam:Exam,attemptId=crypto.randomUUID(),extra:object={},token?:string)=>POST(req(exam,{examId:exam.id,attemptId,answers:{1:'A'},studentName:'QA',...extra},token));
 const clock=(now:number)=>{vi.useFakeTimers({toFake:['Date']});vi.setSystemTime(now)};

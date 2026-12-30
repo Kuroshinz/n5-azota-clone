@@ -74,6 +74,7 @@ export async function POST(request: NextRequest) {
     if(body.attemptId!==undefined&&!validAttemptId(body.attemptId))return invalid('Mã lượt thi không hợp lệ. Hãy giữ bản nháp.');
     if(body.answers!==undefined&&!validAnswerMap(body.answers))return invalid('Dữ liệu câu trả lời không hợp lệ. Bản nháp chưa bị xóa.');
 
+    if((body.studentName!=null&&typeof body.studentName!=='string')||(body.studentPhone!=null&&typeof body.studentPhone!=='string'))return invalid('Thông tin người làm bài không hợp lệ.');
     const answers=body.answers===undefined?{}:body.answers as Record<number,import('@/types/exam').StudentAnswerValue>;
     // Other fields are checked below at their respective authorization boundaries.
 

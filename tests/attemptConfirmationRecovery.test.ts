@@ -46,7 +46,9 @@ describe('Read-only confirmation of an already submitted signed attempt',()=>{
  });
  it('supports a signed guest attempt and never creates a submission via recovery',async()=>{
   clock(now);const exam=await fixture(),version=examVersion(exam),attemptId=crypto.randomUUID();
-  const lease=await (await startAttempt(request({attemptId,examVersion:version,expectedUserId:null}),{params:{id:exam.id}})).json();
+    expect((await startAttempt(request({attemptId,examVersion:version,expectedUserId:null}),{params:{id:exam.id}})).status).toBe(401);
+    const {issueAttempt}=await import('@/server/examAttempt');
+    const lease=issueAttempt({attemptId,examId:exam.id,userId:null,examVersion:version},exam.settings,exam.durationMinutes);
   const body={examId:exam.id,attemptId,examVersion:version,attemptToken:lease.attemptToken,expectedUserId:null};
   clock(now+120000);
   expect((await recover(request(body))).status).toBe(404);

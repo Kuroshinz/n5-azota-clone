@@ -10,13 +10,15 @@ beforeEach(()=>{vi.clearAllMocks();state.getActor.mockResolvedValue(null);state.
 it('rejects changed account or guest before PIN validation / migration',async()=>{
  for(const [actor,expected] of [[{userId:'B'},'A'],[{userId:'B'},''],[null,'A']] as const){
   state.getActor.mockResolvedValue(actor);
-  const r=await POST(request(expected));expect(r.status).toBe(409);expect((await r.json()).code).toBe('EXAM_EDITOR_IDENTITY_CHANGED');expect(r.headers.get('cache-control')).toContain('no-store');
+  const r=await POST(request(expected));if(!actor){expect(r.status).toBe(401);continue;}expect(r.status).toBe(409);expect((await r.json()).code).toBe('EXAM_EDITOR_IDENTITY_CHANGED');expect(r.headers.get('cache-control')).toContain('no-store');
  }
  expect(state.issue).not.toHaveBeenCalled();
 });
-it('allows the current actor, explicit guest and previous unbound API clients',async()=>{
+it('requires authentication for PIN entry with or without an identity header',async()=>{
  state.getActor.mockResolvedValue({userId:'A'});expect((await POST(request('A'))).status).toBe(200);
- state.getActor.mockResolvedValue(null);expect((await POST(request(''))).status).toBe(200);
- state.getActor.mockRejectedValue(new Error('unused'));expect((await POST(request())).status).toBe(200);
- expect(state.issue).toHaveBeenCalledTimes(3);
+  expect((await POST(request())).status).toBe(200);
+  state.getActor.mockResolvedValue(null);
+  expect((await POST(request(''))).status).toBe(401);
+  expect((await POST(request())).status).toBe(401);
+  expect(state.issue).toHaveBeenCalledTimes(2);
 });

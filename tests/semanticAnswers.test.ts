@@ -1,3 +1,4 @@
+import {learnerHeaders} from './fixtures/signedLearner';
 import {describe,expect,it} from 'vitest';
 import {NextRequest} from 'next/server';
 import {POST} from '@/app/api/submissions/route';
@@ -18,7 +19,7 @@ const create=async()=>{
  const exam:Exam={id:crypto.randomUUID(),authorId:'qa-semantic-owner',title:'QA semantic answers',durationMinutes:20,totalQuestions:3,questions,createdAt:new Date().toISOString(),isPublic:true};
  await examService.saveExam(exam);return exam;
 };
-const post=(exam:Exam,answers:unknown,attemptId=crypto.randomUUID(),token?:string,preview=false)=>POST(new NextRequest('http://localhost/api/submissions',{method:'POST',headers:token?{authorization:'Bearer '+token}:{},body:JSON.stringify({examId:exam.id,answers,attemptId,isPreview:preview})}));
+const post=(exam:Exam,answers:unknown,attemptId=crypto.randomUUID(),token?:string,preview=false)=>POST(new NextRequest('http://localhost/api/submissions',{method:'POST',headers:token?{authorization:'Bearer '+token}:learnerHeaders(),body:JSON.stringify({examId:exam.id,answers,attemptId,isPreview:preview})}));
 describe('Answer semantics at the grading boundary',()=>{
  it('accepts blank, partial true/false, normalized option and free text, rejects mismatched IDs/types',()=>{
   for(const answers of invalid)expect(answersFitQuestions(questions,answers)).toBe(false);
