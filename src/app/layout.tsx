@@ -5,17 +5,19 @@ import { Providers } from '@/components/Providers';
 import { PwaInstallPrompt } from '@/components/PwaInstallPrompt';
 
 export const metadata: Metadata = {
-  title: 'Zenox Exam - Nền tảng Khảo thí & Luyện thi Trực tuyến GDPT 2018',
+  applicationName: 'ZenoxExam',
+  creator: 'Zenox Development',
+  title: 'ZenoxExam - Nền tảng Khảo thí & Luyện thi Trực tuyến GDPT 2018',
   description: 'Hệ thống giám sát thi trực tuyến, nhận diện toán học KaTeX và chấm thi tự động.',
   manifest: '/manifest.json',
   appleWebApp: {
     capable: true,
     statusBarStyle: 'default',
-    title: 'Zenox Exam',
+    title: 'ZenoxExam',
   },
   icons: {
-    icon: '/icons/icon-192.png',
-    apple: '/apple-touch-icon.png',
+    icon: '/icons/zenox-v2-192.png',
+    apple: '/icons/zenox-v2-192.png',
   },
 };
 
@@ -23,7 +25,7 @@ export const viewport: Viewport = {
   width: 'device-width',
   initialScale: 1,
   maximumScale: 5,
-  themeColor: '#4f46e5',
+  themeColor: '#3272dc',
 };
 
 export default function RootLayout({

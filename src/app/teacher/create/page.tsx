@@ -1,4 +1,5 @@
 'use client';
+import {AUTHORING_SUBJECTS,type AuthoringSubject} from '@/utils/authoringSubjects';
 import {GuideNotice} from '@/components/GuideNotice';
 import {createImportSession} from '@/utils/importSession';
 import {SessionRetryNotice} from '@/components/SessionRetryNotice';
@@ -111,6 +112,9 @@ export default function CreateExamPage() {
   const [title, setTitle] = useState('');
   const [durationMinutes, setDurationMinutes] = useState(45);
   const [rawText, setRawText] = useState('');
+  const [subject,setSubject]=useState<AuthoringSubject>('general');
+  const subjectTools=AUTHORING_SUBJECTS.find(item=>item.id===subject)!;
+  const sourceTextRef=useRef<HTMLTextAreaElement>(null);
   const [edited, setEdited] = useState<{ source: string; history: QuestionHistory } | null>(null);
   const [isPublic, setIsPublic] = useState(true);
 
@@ -354,6 +358,21 @@ export default function CreateExamPage() {
     }
   };
 
+  const applySubjectSample=()=>{
+    if(sourceBusy||isExtracting)return;
+    if((rawText.trim()||questions.length)&&!window.confirm('Thay nội dung nguồn và bản chỉnh sửa hiện tại bằng mẫu môn học?'))return;
+    cancelImport();setExtractedInfo(null);setReferencePdf(null);setEdited(null);setRawText(subjectTools.sample);setInputMode('text');
+    requestAnimationFrame(()=>document.getElementById('zx-create-source')?.scrollIntoView({block:'start'}));
+  };
+  const insertSubjectSnippet=(snippet:string)=>{
+    if(sourceBusy||isExtracting)return;
+    const area=sourceTextRef.current;
+    const from=area?.selectionStart??rawText.length,to=area?.selectionEnd??from;
+    const insertion=' '+snippet+' ';
+    const next=rawText.slice(0,from)+insertion+rawText.slice(to);
+    try{checkSourceEdit(rawText.length,next.length);setRawText(next);setInputMode('text');requestAnimationFrame(()=>{sourceTextRef.current?.focus();sourceTextRef.current?.setSelectionRange(from+insertion.length,from+insertion.length);});}
+    catch(error){alert(error instanceof Error?error.message:'Nội dung quá lớn.');}
+  };
   // Quick Text Editing Utilities
   const handleNormalizeChoices = () => {
     const updated = normalizePdfInlineChoices(rawText);
@@ -685,6 +704,12 @@ export default function CreateExamPage() {
           <button type="button" onClick={()=>setIsSettingsModalOpen(true)} className="rounded-xl border bg-white p-3 text-left text-sm font-semibold"><span className="zx-stage-index">3</span> Cài đặt</button>
         </nav>
         {/^[ \t]*(?:PHẦN[ \t]+(?:IV|4|III|3)[ \t]*[.:–-]?[ \t]*)?TỰ LUẬN\b/im.test(rawText)&&<p role="alert" className="mb-4 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-800">Nguồn đề có phần tự luận. ZenoxExam hiện chưa chấm tự luận mở tự động. Hãy kiểm tra và bỏ các câu không thể biểu diễn bằng đáp án ngắn, hoặc tách riêng phần đó trước khi phát hành.</p>}
+        <section className="zx-subject-studio" aria-label="Công cụ soạn đề theo môn">
+          <div className="zx-subject-head"><div><h2>Soạn đề theo môn học</h2><p>Chọn bộ công cụ phù hợp với nội dung đề.</p></div><span className="zx-subject-format">Word · PDF · Markdown</span></div>
+          <div className="zx-subject-options" role="group" aria-label="Chọn môn học">{AUTHORING_SUBJECTS.map(item=><button key={item.id} type="button" aria-pressed={subject===item.id} onClick={()=>setSubject(item.id)}>{item.label}</button>)}</div>
+          <div className="zx-subject-tools"><div><strong>{subjectTools.label}</strong><p>{subjectTools.hint}</p></div><button type="button" className="zenox-primary zx-subject-sample" disabled={sourceBusy||isExtracting} onClick={applySubjectSample}>Dùng mẫu {subjectTools.label}</button></div>
+          <div className="zx-subject-snippets" aria-label="Chèn công thức và cấu trúc">{subjectTools.snippets.map(([label,snippet])=><button key={label} type="button" disabled={sourceBusy||isExtracting} onClick={()=>insertSubjectSnippet(snippet)}>+ {label}</button>)}</div>
+        </section>
         {/* Two-Column Editor Layout */}
         <div className="zx-create-grid grid grid-cols-1 items-start gap-4 xl:grid-cols-[minmax(0,0.85fr)_minmax(0,1.15fr)]">
           {/* Column 1: Source Input (PDF / Word / Text) */}
@@ -935,6 +960,7 @@ export default function CreateExamPage() {
 
                   {/* Textarea for Direct Live Editing */}
                   <textarea
+                    ref={sourceTextRef}
                     aria-label="Văn bản nguồn của đề thi"
                     value={rawText}
                     onChange={e => {

@@ -112,6 +112,27 @@ export function normalizeInlineChoiceLines(text: string): string {
     .join('\n');
 }
 
+/** Recognize bare numbered questions only when each block has all four ordered choices. */
+function normalizeNumberedQuestions(text:string):string {
+  if(/(?:^|\n)[ \t]*(?:Câu|Bài|Question)[ \t]*\d+[ \t.:]/i.test(text))return text;
+  const lines=text.split('\n'),candidates:number[]=[];
+  let stop=lines.length;
+  for(let i=0;i<lines.length;i++){
+    if(/^[ \t]*(?:BẢNG ĐÁP ÁN|BẢNG TRẢ LỜI|ANSWER KEY)(?:[ \t.:]|$)/i.test(lines[i])){stop=i;break;}
+    if(/^[ \t]*\d{1,4}[.)][ \t]+\S/.test(lines[i]))candidates.push(i);
+  }
+  for(let j=0;j<candidates.length;j++){
+    const at=candidates[j],end=candidates[j+1]??stop;
+    let labels='';
+    for(let i=at+1;i<end;i++){
+      const choice=lines[i].match(/^[ \t]*\*?([A-D])[.):][ \t]+/);
+      if(choice)labels+=choice[1];
+    }
+    if(labels==='ABCD')lines[at]=lines[at].replace(/^[ \t]*(\d{1,4})[.)][ \t]+/,'Question $1: ');
+  }
+  return lines.join('\n');
+}
+
 export function normalizeQuestion(q: Question): Question {
   const updated: Question = { ...q };
 
@@ -181,6 +202,7 @@ export function parseExamText(rawText: string, metadata?: Partial<Exam>): Exam {
     // Normalize structural labels only; leave mathematical punctuation and answer text intact.
     .replace(/^[ \t]*(?:[-+]\s+)?(\*\*|__)(\*?[A-Da-d])[.):：．]\1[ \t]*/gm, '$2. ')
     .replace(/^[ \t]*(?:[-+]\s+)?(\*?[A-Da-d])[：．][ \t]*/gm, '$1. ')
+    .replace(/^[ \t]*Q\.?[ \t]*(\d+)[.):][ \t]*/gim, 'Question $1: ')
     .replace(/^[ \t]*((?:Câu|Bài|Question)[ \t]*\d+)[)）:：．][ \t]*/gim, '$1: ')
     .replace(/^ {0,3}#{1,6}[ \t]+(?=(?:\*\*|__)?(?:Câu|Bài|Question)\s*\d|(?:\*\*|__)?(?:BẢNG ĐÁP ÁN|BẢNG TRẢ LỜI|ANSWER KEY))/gim, '')
     .replace(/^(\*\*|__)((?:Câu|Bài|Question)\s*\d+\s*[.:]?|(?:Đáp án|Đáp số|Key|Hướng dẫn giải)[ \t]*[.:]?|BẢNG ĐÁP ÁN|BẢNG TRẢ LỜI|ANSWER KEY)\1(?=[ \t.:]|$)/gim, '$2')
@@ -197,7 +219,8 @@ export function parseExamText(rawText: string, metadata?: Partial<Exam>): Exam {
     cursor=index+match[0].length;
   }
   formatted+=normalizeMathFormulas(source.slice(cursor));
-  let text = normalizeInlineChoiceLines(formatted);
+  let text = normalizeNumberedQuestions(normalizeInlineChoiceLines(formatted)
+    .replace(/^[ \t]*(\*?)(?:\(([A-D])\)|\[([A-D])\])[ \t]+/gm, (_match,mark,paren,square)=>mark+(paren??square)+'. '));
 
   // Step 2: Extract document title if not explicitly provided
   let detectedTitle = metadata?.title;
@@ -272,7 +295,7 @@ export function parseExamText(rawText: string, metadata?: Partial<Exam>): Exam {
   // Match a table only to unique source numbers in its preceding group.
   // Do not borrow a different number by positional fallback, or let the
   // last duplicate table entry silently overwrite a contradictory one.
-  const tableAnswers=new Map<number,OptionKey>();
+  const tableAnswers=new Map<number,OptionKey|null>();
   const blockBodies=validBlocks.map(block=>block.rawText);
   let groupStart=0;
   for(let i=0;i<validBlocks.length;i++){
@@ -293,7 +316,7 @@ export function parseExamText(rawText: string, metadata?: Partial<Exam>): Exam {
     for(let j=groupStart;j<=i;j++)counts.set(validBlocks[j].qNum,(counts.get(validBlocks[j].qNum)??0)+1);
     for(let j=groupStart;j<=i;j++){
       const n=validBlocks[j].qNum,key=entries.get(n);
-      if(counts.get(n)===1&&key)tableAnswers.set(j,key);
+      if(counts.get(n)===1&&entries.has(n))tableAnswers.set(j,key??null);
     }
     groupStart=i+1;
   }
@@ -408,9 +431,9 @@ export function parseExamText(rawText: string, metadata?: Partial<Exam>): Exam {
 
         // Check for inline answer: e.g. "→ [ĐÚNG]", "-> [SAI]", "[ĐÚNG]", "[SAI]", "→ ĐÚNG"
         let itemAnswer: boolean | undefined = undefined;
-        const ansM = itemText.match(/(?:[→\-—\:]*\s*\[?(ĐÚNG|SAI|TRUE|FALSE|Đ|S)\]?)\s*$/i);
+        const ansM = itemText.match(/(?:\s*(?:→|->|—|:)?\s*\[(ĐÚNG|SAI|TRUE|FALSE|Đ|S)\]|\s*(?:→|->|—|:)\s*(ĐÚNG|SAI|TRUE|FALSE|Đ|S)|(?:^|\s+)(ĐÚNG|SAI|TRUE|FALSE|Đ|S))\s*$/i);
         if (ansM) {
-          const v = ansM[1].toUpperCase();
+          const v = (ansM[1]??ansM[2]??ansM[3]).toUpperCase();
           itemAnswer = v === 'Đ' || v === 'ĐÚNG' || v === 'TRUE';
           itemText = itemText.substring(0, ansM.index).trim();
         } else {
@@ -501,10 +524,12 @@ if (optionMatches.length > 0) {
         // to a different option when labels are missing or reordered.
         const direct=rawAnswerLine.match(/^([A-D])\b/i)?.[1]?.toUpperCase() as OptionKey|undefined;
         const uniqueKey=(key:OptionKey|undefined)=>key&&options.filter(o=>o.key===key&&o.content.trim()).length===1?key:undefined;
-        if(markedCount===1&&markedOption&&options.includes(markedOption)&&(!direct||direct===markedOption.key)){
+        const tableKey=tableAnswers.get(index);
+        const agreesWithTable=(key:OptionKey|undefined)=>tableKey===undefined||tableKey===key;
+        if(markedCount===1&&markedOption&&options.includes(markedOption)&&(!direct||direct===markedOption.key)&&agreesWithTable(markedOption.key)){
           detectedAnswer=uniqueKey(markedOption.key);
-        }else if(markedCount===0){
-          detectedAnswer=uniqueKey(direct??tableAnswers.get(index));
+        }else if(markedCount===0&&tableKey!==null&&(!direct||agreesWithTable(direct))){
+          detectedAnswer=uniqueKey(direct??tableKey);
         }
         // More than one marked answer, contradictory explicit evidence, a
         // discarded/blank marked option, or a duplicate label requires review.

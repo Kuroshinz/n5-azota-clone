@@ -1,8 +1,8 @@
 'use client';
+import {ZenoxBrand} from '@/components/ZenoxBrand';
 
 import { useState, type FormEvent } from 'react';
 import Link from 'next/link';
-import { KeyRound } from 'lucide-react';
 
 export default function ForgotPasswordPage() {
   const [error, setError] = useState('');
@@ -47,7 +47,7 @@ export default function ForgotPasswordPage() {
   return (
     <main className="zenox-workspace flex min-h-screen items-center justify-center p-4">
       <section className="w-full max-w-lg rounded-3xl border border-slate-200 bg-white p-6 sm:p-9">
-        <span className="zenox-brand-icon"><KeyRound className="h-5 w-5" aria-hidden="true" /></span>
+        <ZenoxBrand/>
         <h1 className="mt-4 text-2xl font-bold tracking-tight text-slate-900">Đặt lại mật khẩu</h1>
         {done ? (
           <p className="mt-3 text-sm text-emerald-800" role="status">Mật khẩu đã được cập nhật. Hãy đăng nhập lại.</p>

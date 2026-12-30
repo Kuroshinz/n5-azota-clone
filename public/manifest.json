@@ -1,6 +1,6 @@
 {
-  "name": "Zenox Exam - Nền tảng Khảo thí & Luyện thi Trực tuyến",
-  "short_name": "Zenox Exam",
+  "name": "ZenoxExam - Nền tảng Khảo thí & Luyện thi Trực tuyến",
+  "short_name": "ZenoxExam",
   "description": "Hệ thống giám sát thi trực tuyến, nhận diện toán học KaTeX và chấm thi tự động.",
   "start_url": "/",
   "id": "/",
@@ -8,32 +8,32 @@
   "display": "standalone",
   "orientation": "portrait",
   "background_color": "#ffffff",
-  "theme_color": "#4f46e5",
+  "theme_color": "#3272dc",
   "categories": [
     "education",
     "productivity"
   ],
   "icons": [
     {
-      "src": "/icons/icon-192.png",
+      "src": "/icons/zenox-v2-192.png",
       "sizes": "192x192",
       "type": "image/png",
       "purpose": "any"
     },
     {
-      "src": "/icons/icon-512.png",
+      "src": "/icons/zenox-v2-512.png",
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "any"
     },
     {
-      "src": "/icons/icon-maskable-192.png",
+      "src": "/icons/zenox-v2-192.png",
       "sizes": "192x192",
       "type": "image/png",
       "purpose": "maskable"
     },
     {
-      "src": "/icons/icon-maskable-512.png",
+      "src": "/icons/zenox-v2-512.png",
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "maskable"
@@ -46,7 +46,7 @@
       "url": "/teacher/create",
       "icons": [
         {
-          "src": "/icons/icon-192.png",
+          "src": "/icons/zenox-v2-192.png",
           "sizes": "192x192"
         }
       ]
@@ -54,10 +54,10 @@
     {
       "name": "Kho đề thi",
       "short_name": "Kho đề",
-      "url": "/#exams-list",
+      "url": "/teacher/exams",
       "icons": [
         {
-          "src": "/icons/icon-192.png",
+          "src": "/icons/zenox-v2-192.png",
           "sizes": "192x192"
         }
       ]

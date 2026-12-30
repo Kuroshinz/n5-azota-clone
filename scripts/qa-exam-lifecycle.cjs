@@ -77,6 +77,8 @@ try{
  await page.reload();await page.getByRole('link',{name:/QA second managed class/}).waitFor();
  await page.getByRole('link',{name:/QA independent class/}).click();
  await page.getByLabel('Lớp đang chọn').waitFor();assert.equal(await page.getByLabel('Lớp đang chọn').inputValue(),cls.id);
+ await page.locator('.zx-manager-directory').waitFor();await page.locator('#classroom-own').waitFor();await page.locator('#classroom-library').waitFor();await page.locator('#classroom-assignment-list').waitFor();
+ assert.equal(await page.locator('#classroom-library #classroom-assignment-list').count(),0);
  await page.getByLabel('Lớp đang chọn').selectOption(comparison.id);assert.equal(await page.getByLabel('Lớp đang chọn').inputValue(),comparison.id);
  await page.getByLabel('Lớp đang chọn').selectOption(cls.id);
  await page.getByRole('heading',{name:'Giao đề cho lớp'}).waitFor();

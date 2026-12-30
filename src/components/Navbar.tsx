@@ -1,4 +1,5 @@
 'use client';
+import {ZenoxMark} from '@/components/ZenoxBrand';
 
 import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
@@ -81,7 +82,7 @@ export function Workspace({children}: {children: React.ReactNode}) {
       <Snowfall/>
       <nav className="zd-side" data-mobile-more={mobileMore?'open':undefined} aria-label="Điều hướng chính">
         <button className="zd-brand" aria-label="Thu gọn hoặc mở rộng menu" aria-expanded={!compact} onClick={toggle}>
-          <span className="zx-brand-mark" aria-hidden="true">Z↗</span><span className="zx-brand-text"><strong>Zenox<span>Exam</span></strong><small>{teacher?'Không gian giáo viên':student?'Không gian học sinh':'Tài khoản ZenoxExam'}</small></span><span className="zx-brand-collapse" aria-hidden="true">«</span>
+          <ZenoxMark/><span className="zx-brand-text"><strong>Zenox<span>Exam</span></strong><small>{teacher?'Không gian giáo viên':student?'Không gian học sinh':'Tài khoản ZenoxExam'}</small></span><span className="zx-brand-collapse" aria-hidden="true">«</span>
         </button>
         <span className="zd-nav-label" aria-hidden="true">{teacher?'Giảng dạy':student?'Học tập':'Điều hướng'}</span>
         {items.map(({href, title, label, icon:Icon, active}) =>
@@ -113,6 +114,7 @@ export function Workspace({children}: {children: React.ReactNode}) {
           : <Link data-mobile-extra="true" href="/login" title="Đăng nhập" aria-label="Đăng nhập"><LogIn size={20}/><span>Đăng nhập</span></Link>)}
         <button type="button" className="zx-mobile-more" aria-label="Menu khác" aria-expanded={mobileMore} onClick={()=>setMobileMore(v=>!v)}><MoreHorizontal size={20}/><span>Thêm</span></button>
  {user&&<div className="zd-profile"><span className="zd-profile-avatar" aria-hidden="true">{user.fullName?.trim().slice(0,1).toUpperCase()||'U'}</span><span className="zd-profile-info"><strong>{user.fullName}</strong><small>{teacher?'Giáo viên':student?'Học sinh':'Tài khoản'}</small></span></div>}
+      <p className="zx-dev-credit">Dev by Zenox Development</p>
       </nav>
       {onboarding||rejectedTeacher?<div className="p-6" role="status">Đang chuyển tới Classroom…</div>:user&&classroomRole===undefined&&!['/classroom','/admin','/settings','/guide'].includes(path)&&!path.startsWith('/exam/')?<div className="p-6" role="status">{classroomRoleUnavailable?<><p>Chưa xác nhận được vai trò tài khoản.</p><button className="zenox-primary rounded-lg px-4 py-2 mt-2" onClick={()=>void refreshClassroomRole()}>Thử lại</button></>:'Đang xác nhận vai trò…'}</div>:children}
     </div>
@@ -123,7 +125,7 @@ export function Navbar({examTitle,sectionLabel}: {examTitle?:string; sectionLabe
   const path = usePathname() || '/';
   const {user,loading,sessionUnavailable} = useAuth();
   return <nav aria-label="Vị trí hiện tại" className="zx-bar">
-    <Link href="/" aria-label="Zenox Exam"><span className="zx-header-mark" aria-hidden="true">Z↗</span><span>ZenoxExam</span></Link>
+    <Link href="/" aria-label="Zenox Exam"><ZenoxMark className="zx-header-mark"/><span>ZenoxExam</span></Link>
     <ChevronRight size={15}/>
     <strong>{sectionLabel || section(path)}</strong>
     {examTitle && <span className="zx-caption">{examTitle}</span>}

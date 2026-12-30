@@ -1,9 +1,10 @@
 'use client';
+import {ZenoxBrand} from '@/components/ZenoxBrand';
 
 import React, { useState, Suspense } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { BookOpen, Lock, Phone, User, Mail, ArrowRight, AlertCircle, Loader2 } from 'lucide-react';
+import { Lock, Phone, User, Mail, ArrowRight, AlertCircle, Loader2 } from 'lucide-react';
 import { useAuth } from '@/context/AuthContext';
 import { authRedirect } from '@/utils/authRedirect';
 
@@ -66,10 +67,7 @@ function RegisterForm() {
         {/* Brand */}
         <div className="text-center mb-8">
           <Link href="/" className="inline-flex items-center gap-2.5 mb-2 group">
-            <div className="flex h-11 w-11 items-center justify-center rounded-2xl zenox-primary group-hover:scale-105 transition">
-              <BookOpen className="h-6 w-6" />
-            </div>
-            <span className="text-2xl font-black tracking-tight text-indigo-950">ZENOX EXAM</span>
+            <ZenoxBrand/>
           </Link>
           <h1 className="text-xl font-bold text-gray-900 mt-2">Đăng ký tài khoản mới</h1>
           <p className="text-xs text-gray-500 mt-1">Tạo tài khoản để bắt đầu tạo đề thi hoặc tham gia phòng thi</p>

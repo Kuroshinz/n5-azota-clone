@@ -55,6 +55,11 @@ try{
  assert.match(sample,/Đáp số: 2/);
  await page.goto(base+'/teacher/create');
  await page.getByRole('button',{name:'Soạn thảo & Chỉnh sửa'}).click();
+ const toolbox=page.getByRole('region',{name:'Công cụ soạn đề theo môn'});
+ await toolbox.getByRole('button',{name:'Vật lí',exact:true}).click();
+ await toolbox.getByRole('button',{name:'Dùng mẫu Vật lí',exact:true}).click();
+ await page.getByText('2 câu đã bóc tách',{exact:true}).waitFor();
+ assert.match(await page.getByLabel('Văn bản nguồn của đề thi').inputValue(),/\\cos/);
  await page.getByLabel('Văn bản nguồn của đề thi').fill(sample);
  await page.getByText('3 câu đã bóc tách',{exact:true}).waitFor();
 await page.getByLabel('Văn bản nguồn của đề thi').fill('Câu 1: Hai cộng hai bằng bao nhiêu?\n*A. 4\nB. 3\nC. 2\nD. 1');
@@ -95,6 +100,9 @@ console.log('PASS persistent dark theme across settings, admin, teacher, Classro
  await page.emulateMedia({reducedMotion:'reduce'});assert.equal(await page.locator('.zx-snow').isVisible(),false);
  await page.emulateMedia({reducedMotion:'no-preference'});assert.equal(await page.locator('.zx-snow').isVisible(),true);
  const guest=await browser.newContext();const login=await guest.newPage();await login.goto(base+'/login');assert.equal(await login.locator('.zx-snow').isVisible(),true);await login.getByRole('link',{name:/Hướng dẫn sử dụng cho người mới/}).waitFor();
+ await login.getByText('Dev by Zenox Development',{exact:true}).waitFor();
+ await login.waitForFunction(()=>document.querySelector('.zx-auth-brand img')?.naturalWidth===192);
+ const icon=await guest.request.get(base+'/icons/zenox-v2-512.png');assert.equal(icon.status(),200);assert.match(icon.headers()['content-type'],/image\/png/);
  await login.goto(base+'/guide#dinh-dang-word');await login.getByRole('heading',{name:'Định dạng Word, Markdown và công thức',exact:true}).waitFor();
  assert.equal(new URL(login.url()).pathname,'/guide');
  assert.equal(await login.getByRole('heading',{name:'Quản trị và xử lý vi phạm',exact:true}).count(),0);
