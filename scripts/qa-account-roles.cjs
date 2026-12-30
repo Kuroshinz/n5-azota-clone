@@ -20,7 +20,7 @@ try{
  const denied=await student.request.post(base+'/api/exams',{data:{publish:true,exam}});assert.equal(denied.status(),403,await denied.text());
  const dashboard=await student.request.get(base+'/api/teacher/dashboard');assert.equal(dashboard.status(),403);
  const teacherRegistration=await teacher.request.post(base+'/api/auth/register',{data:{phone:'0964400062',fullName:'QA Teacher Role',password:'QA-Account-12345',classroomRole:'teacher'}});assert.equal(teacherRegistration.status(),200,await teacherRegistration.text());
- await t.goto(base+'/teacher/dashboard');await t.getByRole('link',{name:'Tạo đề mới',exact:true}).waitFor();
+ await t.goto(base+'/teacher/dashboard');await t.locator('.zd-side').getByRole('link',{name:'Tạo đề mới',exact:true}).waitFor();
  const created=await teacher.request.post(base+'/api/exams',{data:{publish:true,exam:{...exam,id:'qa-role-teacher'}}});assert.equal(created.status(),200,await created.text());
  const legacy=await old.request.post(base+'/api/auth/register',{data:{phone:'0964400063',fullName:'QA Legacy Role',password:'QA-Account-12345'}});assert.equal(legacy.status(),200,await legacy.text());
  await o.goto(base+'/');await o.waitForURL('**/classroom');await o.getByRole('button',{name:'Học sinh',exact:true}).click();await o.getByRole('button',{name:'Xác nhận vai trò',exact:true}).click();await o.getByText('Không gian học tập',{exact:true}).waitFor();
