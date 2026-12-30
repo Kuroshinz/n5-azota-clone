@@ -12,7 +12,9 @@ try{
   await page.goto(base+path);
   const nav=page.getByRole('navigation',{name:'Điều hướng chính'}),header=page.getByRole('navigation',{name:'Vị trí hiện tại'});
   await nav.waitFor();await header.waitFor();
-  await page.waitForFunction(()=>document.querySelector('.zd-side [aria-label="Đăng xuất"]'));
+  await page.waitForFunction(()=>document.querySelector('.zd-side [aria-label="Đăng xuất"]') &&
+    document.querySelector('.zd-side a[href="/teacher/dashboard"]') &&
+    document.querySelector('.zd-side [aria-current="page"]') && document.querySelector('.zx-bar'));
   const snow=page.locator('.zx-snow');assert.equal(await snow.count(),1);assert.equal(await snow.isVisible(),true);assert.equal(await snow.evaluate(el=>getComputedStyle(el).pointerEvents),'none');
   const particles=await snow.locator('span').evaluateAll(elements=>elements.filter(el=>getComputedStyle(el).display!=='none').length);assert.equal(particles,(await page.viewportSize()).width<=660?14:30);
   const value=await page.evaluate(()=>{
