@@ -33,9 +33,12 @@ try{
    await page.waitForFunction(()=>{const img=document.querySelector('.zx-pet-button img');return img?.complete&&img.naturalWidth>0});
    const bounds=await page.locator('.zx-pet-world').evaluate(el=>{const r=el.getBoundingClientRect();return {x:r.x,y:r.y,w:r.width,h:r.height,pointer:getComputedStyle(el).pointerEvents}});
    assert.equal(bounds.x,0);assert.equal(bounds.y,0);assert.equal(bounds.w,width);assert.equal(bounds.h,844);assert.equal(bounds.pointer,'none');
-   await page.waitForFunction(()=>document.querySelector('.zx-pet-button')?.getAttribute('data-motion')==='climb',{},{timeout:10000});
-   const initial=await pet.evaluate(el=>el.getBoundingClientRect().left+','+el.getBoundingClientRect().top);
-   await page.waitForFunction(previous=>{const r=document.querySelector('.zx-pet-button').getBoundingClientRect();return r.left+','+r.top!==previous},initial);
+   await page.waitForFunction(()=>document.querySelector('.zx-pet-button')?.getAttribute('data-motion')==='walk',{},{timeout:10000});
+   const initial=await pet.evaluate(el=>{const r=el.getBoundingClientRect();return {x:r.left,y:r.top}});
+   await page.waitForFunction(previous=>{const r=document.querySelector('.zx-pet-button').getBoundingClientRect();return Math.abs(r.left-previous.x)>8},initial);
+   assert.ok(await pet.evaluate((el,previous)=>Math.abs(el.getBoundingClientRect().top-previous.y)<2,initial),'walking sprite travels horizontally along the floor rather than floating');
+   assert.equal(await pet.locator('.zx-pet-foot-left').evaluate(el=>getComputedStyle(el).display),'block');
+   assert.equal(await pet.locator('.zx-pet-foot-right').evaluate(el=>getComputedStyle(el).display),'block');
    await page.emulateMedia({reducedMotion:'reduce'});
    const before=await pet.getAttribute('data-position');await pet.press('Enter');
    await page.waitForFunction(previous=>document.querySelector('.zx-pet-button')?.getAttribute('data-position')!==previous,before);
@@ -48,7 +51,7 @@ try{
      const current=await shell(path);assert.deepEqual(current,home,'inconsistent borderless workspace at '+width+' '+path);
      await pet.waitFor();
    }
-   console.log('PASS viewport-wide pet, real climbing motion, reduced motion, click-safe overlay and borderless routes',width);
+   console.log('PASS viewport-wide pet, grounded horizontal walking and alternating feet, reduced motion, click-safe overlay and borderless routes',width);
    if(width===390){const menu=page.getByRole('button',{name:'Menu khác'});assert.equal(await page.getByRole('link',{name:'Cài đặt',exact:true}).count(),0);await menu.click();await page.getByRole('link',{name:'Cài đặt',exact:true}).waitFor();assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth+1),false);await page.keyboard.press('Escape');assert.equal(await menu.getAttribute('aria-expanded'),'false');console.log('PASS compact mobile navigation and secondary menu');}
  console.log('PASS shared sidebar, no top breadcrumb, active state, canvas and width across eight workspace routes',width);
  }
@@ -57,8 +60,10 @@ try{
  const publicRelease=await releaseGuest.newPage();
  await publicRelease.goto(base+'/updates');
  await publicRelease.getByRole('heading',{name:'Lịch sử cập nhật',exact:true}).waitFor();
- assert.equal(await publicRelease.locator('.zx-release-card').count(),3);
- assert.ok(await publicRelease.getByText('v2026.12.31.3',{exact:true}).isVisible());
+ assert.equal(await publicRelease.locator('.zx-release-card').count(),1);
+ assert.equal(await publicRelease.locator('.zx-release-card .zx-release-entry').count(),4);
+ assert.equal(await publicRelease.locator('.zx-release-card time').count(),1);
+ assert.ok(await publicRelease.getByText('v2026.12.31.4',{exact:true}).isVisible());
  await releaseGuest.close();
  await page.setViewportSize({width:1280,height:800});
  await shell('/');
@@ -71,7 +76,7 @@ try{
  await page.getByRole('button',{name:'Ẩn pet',exact:true}).click();assert.equal(await page.locator('.zx-pet-world').count(),0);
  await page.reload();await page.getByRole('button',{name:'Hiện pet',exact:true}).waitFor();assert.equal(await page.locator('.zx-pet-world').count(),0);
  await page.getByRole('button',{name:'Hiện pet',exact:true}).click();await page.getByRole('button',{name:'Chạm vào pet Zenox',exact:true}).waitFor();
- console.log('PASS public update timeline, dismissible notice, persistent pet toggle');
+ console.log('PASS daily grouped public update timeline, dismissible notice, persistent pet toggle');
  await page.setViewportSize({width:1280,height:800});const expanded=await shell('/');
  await page.getByRole('button',{name:'Thu gọn hoặc mở rộng menu'}).click();await page.waitForFunction(()=>document.querySelector('.zd.small'));
  const compact=await page.locator('.zd-side').evaluate(el=>el.getBoundingClientRect().width);assert.ok(compact<expanded.sidebar[2]);

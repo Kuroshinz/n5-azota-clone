@@ -1213,10 +1213,19 @@ body,
 .zx-welcome-decor i:nth-child(3){left:25%;top:79%;width:8px;height:8px;background:#91b4f4;animation-delay:1.4s}
 .zx-welcome-decor i:nth-child(4){left:86%;top:80%;width:9px;height:9px;background:#ffffff;animation-delay:2s}
 .zx-pet-world{position:fixed;inset:0;z-index:45;overflow:hidden;pointer-events:none;contain:layout paint}
-.zx-pet-world .zx-pet-button{position:absolute;left:0;top:0;display:block;width:72px;height:72px;padding:0;margin:0;border:0;border-radius:18px;background:transparent;box-shadow:none;cursor:pointer;touch-action:manipulation;pointer-events:auto;visibility:hidden}
+.zx-pet-world .zx-pet-button{position:absolute;left:0;top:0;display:block;width:56px;height:56px;padding:0;margin:0;border:0;border-radius:12px;background:transparent;box-shadow:none;cursor:pointer;touch-action:manipulation;pointer-events:auto;visibility:hidden}
 .zx-pet-button[data-ready=true]{visibility:visible}
-.zx-pet-button img{position:absolute;width:128px;height:123px;max-width:none;left:50%;top:50%;object-fit:contain;pointer-events:none;user-select:none;image-rendering:pixelated;transform:translate(-50%,-50%);animation:zx-pet-idle 2.2s ease-in-out infinite}
-.zx-pet-button[data-motion=climb] img,.zx-pet-button[data-motion=dash] img{animation:zx-pet-walk .32s ease-in-out infinite}
+.zx-pet-figure{position:absolute;inset:0;display:block;pointer-events:none;transform:scaleX(var(--pet-facing,1))}
+.zx-pet-button img{position:absolute;width:108px;height:104px;max-width:none;left:50%;top:50%;object-fit:contain;pointer-events:none;user-select:none;image-rendering:pixelated;transform:translate(-50%,-50%)}
+.zx-pet-button .zx-pet-body{animation:zx-pet-idle 2.6s ease-in-out infinite;transform-origin:50% 72%}
+.zx-pet-button .zx-pet-foot{display:none}
+.zx-pet-button:is([data-motion=walk],[data-motion=dash],[data-motion=climb]) .zx-pet-body{clip-path:inset(0 0 25.8% 0);animation:zx-pet-step-body .38s steps(4,end) infinite}
+.zx-pet-button:is([data-motion=walk],[data-motion=dash],[data-motion=climb]) .zx-pet-foot{display:block}
+.zx-pet-foot-left{clip-path:polygon(25% 73%,46% 73%,46% 85%,25% 85%);animation:zx-pet-step-foot .38s steps(4,end) infinite}
+.zx-pet-foot-right{clip-path:polygon(53% 73%,78% 73%,78% 85%,53% 85%);animation:zx-pet-step-foot .38s steps(4,end) -.19s infinite}
+.zx-pet-button[data-motion=dash] .zx-pet-body,.zx-pet-button[data-motion=dash] .zx-pet-foot{animation-duration:.2s}
+.zx-pet-button[data-motion=hop] .zx-pet-body{animation:zx-pet-hop .6s ease-in-out both}
+.zx-pet-button[data-motion=fall] .zx-pet-body{animation:none;transform:translate(-50%,-50%) scale(.9,1.08)}
 .zx-pet-button:focus-visible{outline:2px dashed var(--zenox-green);outline-offset:-2px}
 .zd:has(:is(.zx-class-room,[data-zenox-taking-exam=true],[role=dialog][aria-modal=true],.zd-side[data-mobile-more=open])) .zx-pet-world{display:none}
 .zd .zx-home .zd-home-streak{position:relative;z-index:1}
@@ -1250,8 +1259,14 @@ body,
 .zd[data-zx-theme=dark] .zx-update-notice a{color:#b8d6ff}
 @keyframes zx-welcome-in{from{opacity:.72;transform:translateY(7px)}to{opacity:1;transform:translateY(0)}}
 @keyframes zx-pet-idle{0%,100%{transform:translate(-50%,-50%)}50%{transform:translate(-50%,calc(-50% - 3px))}}
-@keyframes zx-pet-walk{0%,100%{transform:translate(-50%,-50%) rotate(-4deg)}50%{transform:translate(-50%,calc(-50% - 5px)) rotate(4deg)}}
+@keyframes zx-pet-step-body{0%,100%{transform:translate(-50%,-50%) rotate(-2deg)}50%{transform:translate(-50%,calc(-50% - 2px)) rotate(2deg)}}
+@keyframes zx-pet-step-foot{0%,100%{transform:translate(calc(-50% - 1px),-50%)}50%{transform:translate(calc(-50% + 2px),calc(-50% - 4px))}}
+@keyframes zx-pet-hop{0%,100%{transform:translate(-50%,-50%) scale(1.09,.92)}35%{transform:translate(-50%,-50%) scale(.91,1.1)}70%{transform:translate(-50%,-50%) scale(1,1)}}
 @keyframes zx-sparkle{0%,100%{transform:scale(.75) rotate(-8deg);opacity:.38}50%{transform:scale(1.08) rotate(8deg);opacity:.9}}
-@media(max-width:660px){.zx-pet-world .zx-pet-button{width:58px;height:58px}.zx-pet-button img{width:103px;height:99px}.zx-release-timeline{padding-left:13px}.zx-release-card:before{left:-20px}.zx-update-notice{padding:11px;gap:9px}}
-@media(prefers-reduced-motion:reduce){.zx-welcome-copy,.zx-pet-button img,.zx-pet-button[data-motion=climb] img,.zx-pet-button[data-motion=dash] img,.zx-welcome-decor i{animation:none}}
+@media(max-width:660px){.zx-pet-world .zx-pet-button{width:48px;height:48px}.zx-pet-button img{width:94px;height:90px}.zx-release-timeline{padding-left:13px}.zx-release-card:before{left:-20px}.zx-update-notice{padding:11px;gap:9px}}
+@media(prefers-reduced-motion:reduce){.zx-welcome-copy,.zx-pet-button .zx-pet-figure img,.zx-welcome-decor i{animation:none!important}}
 @media print{.zx-pet-world{display:none}}
+
+.zx-release-entry+.zx-release-entry{border-top:1px solid var(--zenox-line);margin-top:18px;padding-top:14px}
+.zx-release-entry-heading{display:flex;align-items:baseline;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.zx-release-entry-heading>span{font-size:11px;color:var(--zenox-muted);white-space:nowrap}

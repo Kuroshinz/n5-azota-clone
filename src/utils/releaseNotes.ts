@@ -3,6 +3,11 @@
 export type ReleaseNote = {id:string;date:string;title:string;summary:string;changes:readonly string[]};
 
 export const releaseNotes: readonly ReleaseNote[] = [
+  {id:'2026.12.31.4',date:'2026-12-31',title:'Pet đi bộ và nhảy tự nhiên hơn',summary:'Pet bước trên mép cửa sổ và các bề mặt, đổi hướng, leo, nhảy và tiếp đất; lịch sử cập nhật được gom theo từng ngày.',changes:[
+    'Pet nhỏ gọn hơn, đi bộ có bước chân, đổi hướng, nghỉ, leo cạnh các khung và nhảy theo cung rồi tiếp đất.',
+    'Chạm vào pet để nó chạy nhanh ra xa; vẫn có thể tắt pet và không hiển thị khi làm bài thi.',
+    'Gom những bản cập nhật trong cùng một ngày thành một mục duy nhất, vẫn giữ nội dung và phiên bản trước đó.'
+  ]},
   {id:'2026.12.31.3',date:'2026-12-31',title:'Pet tự do, giao diện đồng bộ và lịch sử cập nhật',summary:'Pet có thể chạy và leo theo các khung trên màn hình; thanh điều hướng trên cùng được loại bỏ trong toàn bộ không gian làm việc.',changes:[
     'Pet chạy liên tục theo mép màn hình, menu và các khung nội dung; chạm hoặc đưa chuột vào để pet chạy đi.',
     'Thêm mục Cập nhật công khai và thông báo phiên bản mới trên trang chủ; có thể ẩn pet trong menu.',
@@ -21,3 +26,14 @@ export const releaseNotes: readonly ReleaseNote[] = [
 
 export const latestRelease=releaseNotes[0];
 export function releaseDate(date:string){return date.split('-').reverse().join('/');}
+
+export type ReleaseDay={date:string;releases:ReleaseNote[]};
+export function groupReleaseNotes(notes:readonly ReleaseNote[]):ReleaseDay[]{
+  const byDay=new Map<string,ReleaseNote[]>();
+  for(const note of notes){
+    const day=byDay.get(note.date);
+    if(day)day.push(note);else byDay.set(note.date,[note]);
+  }
+  return [...byDay].sort(([a],[b])=>b.localeCompare(a)).map(([date,releases])=>({date,releases}));
+}
+export const releaseDays=groupReleaseNotes(releaseNotes);
