@@ -2,7 +2,6 @@
 import Link from 'next/link';
 import {useState} from 'react';
 import {BookOpen,Copy,ArrowRight} from 'lucide-react';
-import {Navbar} from '@/components/Navbar';
 import {useAuth} from '@/context/AuthContext';
 import {guideTopics,guideExamSample,type GuideTopic} from '@/utils/newUserGuide';
 
@@ -17,7 +16,7 @@ export default function GuidePage(){
   const [copyStatus,setCopyStatus]=useState('');
   const admin=user?.role==='ADMIN'||user?.role==='OWNER';
   const sections=[groups[0],...(classroomRole==='student'?[groups[2],groups[1]]:[groups[1],groups[2]]),...admin?[{title:'Dành cho quản trị viên',topics:['moderation'] as GuideTopic[]}]:[]];
-  return <div className="min-h-screen pb-12"><Navbar sectionLabel="Hướng dẫn sử dụng"/>
+  return <div className="min-h-screen pb-12">
     <main className="zx-guide-page mx-auto max-w-6xl px-4 py-6 sm:px-6">
       <header className="zx-page-heading flex flex-wrap items-start justify-between gap-3">
         <div><h1 className="font-bold">Hướng dẫn sử dụng</h1><p className="mt-1 text-sm text-slate-600">Bắt đầu học tập và giảng dạy trên ZenoxExam.</p></div>

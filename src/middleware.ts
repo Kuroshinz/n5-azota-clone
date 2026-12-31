@@ -16,6 +16,7 @@ export function middleware(request: NextRequest) {
   // 1. Allow public auth routes, static files, and internal Next.js assets
   if (
     pathname === '/guide' ||
+    pathname === '/updates' ||
     pathname.startsWith('/login') ||
     pathname.startsWith('/register') ||
     pathname.startsWith('/forgot-password') ||

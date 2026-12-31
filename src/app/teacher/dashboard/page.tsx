@@ -4,7 +4,6 @@ import {useEffect,useState} from 'react';
 import Link from 'next/link';
 import {ArrowUpRight,BookOpen,CalendarDays,ClipboardCheck,GraduationCap,Plus,RefreshCw,UsersRound,Activity} from 'lucide-react';
 import {useAuth} from '@/context/AuthContext';
-import {Navbar} from '@/components/Navbar';
 
 type Item={id:string;title:string;isPublic:boolean;duration:number;submissions:number;startTime:string|null;endTime:string|null;period:'open'|'upcoming'|'ended'};
 type ClassSummary={id:string;name:string;students:number;assignments:number;pending:number};
@@ -31,7 +30,7 @@ export default function TeacherDashboard(){
   },[user?.id,revision]);
   const current=data?.actorId===user?.id?data:null;
   const metrics=current?.metrics;
-  return <div className="min-h-screen bg-slate-50 pb-20"><Navbar/><main className="zx-dashboard mx-auto max-w-7xl px-3 sm:px-6 py-5 sm:py-8 space-y-5">
+  return <div className="min-h-screen bg-slate-50 pb-20"><main className="zx-dashboard mx-auto max-w-7xl px-3 sm:px-6 py-5 sm:py-8 space-y-5">
     <header className="zx-page-heading zx-welcome-hero zx-teacher-welcome flex flex-wrap items-start justify-between gap-4"><div><h1 className="mt-1 text-2xl sm:text-3xl font-extrabold text-slate-900">{current?'Chào, '+current.fullName:'Tổng quan giảng dạy'}</h1><p className="mt-1 text-sm text-slate-500">{current?new Date(current.serverNow).toLocaleDateString('vi-VN',{timeZone:'Asia/Ho_Chi_Minh',weekday:'long',day:'numeric',month:'long'})+' · Tổng quan giảng dạy':'Quản lý đề, lớp và kết quả học tập'}</p></div>
       <div className="flex flex-wrap gap-2"><Link href="/classroom" className="rounded-xl border bg-white px-3 py-2.5 text-sm font-semibold text-slate-700">Giao đề cho lớp</Link><Link href="/teacher/create" className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-3 py-2.5 text-sm font-semibold text-white"><Plus size={18}/>Tạo đề mới</Link><button title="Làm mới" aria-label="Làm mới tổng quan" className="rounded-xl border bg-white px-3 py-2" onClick={()=>setRevision(x=>x+1)}><RefreshCw size={18}/></button></div>
     </header>

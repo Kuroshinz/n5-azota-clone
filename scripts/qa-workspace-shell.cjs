@@ -11,7 +11,7 @@ try{
  async function shell(path){
   await page.goto(base+path);
   const nav=page.getByRole('navigation',{name:'Điều hướng chính'}),header=page.getByRole('navigation',{name:'Vị trí hiện tại'});
-  await nav.waitFor();const isHome=path==='/'||path==='/#history';if(isHome)await header.waitFor({state:'detached'});else await header.waitFor();
+  await nav.waitFor();await header.waitFor({state:'detached'});
   await page.waitForFunction(()=>document.querySelector('.zd-side [aria-label="Đăng xuất"]') &&
     document.querySelector('.zd-side a[href="/teacher/dashboard"]') &&
     document.querySelector('.zd-side [aria-current="page"]'));
@@ -28,27 +28,50 @@ try{
  for(const width of [1280,390]){
    await page.setViewportSize({width,height:844});const home=await shell('/');
    assert.equal(home.header,null,'home must not render duplicate breadcrumb');
-   const sidebarOnly=({header,headerColor,...value})=>value;
    const pet=page.getByRole('button',{name:'Chạm vào pet Zenox',exact:true});
    await pet.waitFor();
    await page.waitForFunction(()=>{const img=document.querySelector('.zx-pet-button img');return img?.complete&&img.naturalWidth>0});
+   const bounds=await page.locator('.zx-pet-world').evaluate(el=>{const r=el.getBoundingClientRect();return {x:r.x,y:r.y,w:r.width,h:r.height,pointer:getComputedStyle(el).pointerEvents}});
+   assert.equal(bounds.x,0);assert.equal(bounds.y,0);assert.equal(bounds.w,width);assert.equal(bounds.h,844);assert.equal(bounds.pointer,'none');
+   await page.waitForFunction(()=>document.querySelector('.zx-pet-button')?.getAttribute('data-motion')==='climb',{},{timeout:10000});
+   const initial=await pet.evaluate(el=>el.getBoundingClientRect().left+','+el.getBoundingClientRect().top);
+   await page.waitForFunction(previous=>{const r=document.querySelector('.zx-pet-button').getBoundingClientRect();return r.left+','+r.top!==previous},initial);
    await page.emulateMedia({reducedMotion:'reduce'});
    const before=await pet.getAttribute('data-position');await pet.press('Enter');
    await page.waitForFunction(previous=>document.querySelector('.zx-pet-button')?.getAttribute('data-position')!==previous,before);
-   assert.equal(await page.locator('.zx-pet-button').evaluate(el=>getComputedStyle(el.querySelector('img')).animationName),'none');
-   const placement=await page.evaluate(()=>{const text=document.querySelector('.zx-welcome-copy').getBoundingClientRect(),field=document.querySelector('.zx-pet-field').getBoundingClientRect();return text.right<=field.left+1||text.bottom<=field.top+1;});
-   assert.equal(placement,true,'mascot must not cover greeting');
+   assert.equal(await pet.evaluate(el=>getComputedStyle(el.querySelector('img')).animationName),'none');
+   assert.ok(await pet.evaluate(el=>{const r=el.getBoundingClientRect();return r.left>=-1&&r.top>=-1&&r.right<=innerWidth+1&&r.bottom<=innerHeight+1}));
+   // The full viewport overlay itself must not intercept exam entry.
+   assert.ok(await page.getByRole('textbox',{name:'Mã đề hoặc liên kết'}).evaluate(el=>{const r=el.getBoundingClientRect(),hit=document.elementFromPoint(r.x+r.width/2,r.y+r.height/2);return hit===el||el.contains(hit)}));
    await page.emulateMedia({reducedMotion:'no-preference'});
-   let otherHeader;
-   for(const path of ['/teacher/dashboard','/classroom','/teacher/exams','/teacher/create','/settings','/#history']){
-     const current=await shell(path);assert.deepEqual(sidebarOnly(current),sidebarOnly(home),'inconsistent sidebar at '+width+' '+path);
-     if(path==='/#history'){assert.equal(current.header,null);await pet.waitFor();}
-     else{assert.equal(await pet.count(),0);const header=[current.header,current.headerColor];if(otherHeader)assert.deepEqual(header,otherHeader);else otherHeader=header;}
+   for(const path of ['/teacher/dashboard','/classroom','/teacher/exams','/teacher/create','/settings','/#history','/updates']){
+     const current=await shell(path);assert.deepEqual(current,home,'inconsistent borderless workspace at '+width+' '+path);
+     await pet.waitFor();
    }
-   console.log('PASS borderless home, responsive pet image, movement, reduced motion and separated content',width);
+   console.log('PASS viewport-wide pet, real climbing motion, reduced motion, click-safe overlay and borderless routes',width);
    if(width===390){const menu=page.getByRole('button',{name:'Menu khác'});assert.equal(await page.getByRole('link',{name:'Cài đặt',exact:true}).count(),0);await menu.click();await page.getByRole('link',{name:'Cài đặt',exact:true}).waitFor();assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth+1),false);await page.keyboard.press('Escape');assert.equal(await menu.getAttribute('aria-expanded'),'false');console.log('PASS compact mobile navigation and secondary menu');}
- console.log('PASS shared sidebar, header, active state, canvas and width across seven workspace routes',width);
+ console.log('PASS shared sidebar, no top breadcrumb, active state, canvas and width across eight workspace routes',width);
  }
+ // Public release history and version-scoped dismissal require no new database tables.
+ const releaseGuest=await browser.newContext();
+ const publicRelease=await releaseGuest.newPage();
+ await publicRelease.goto(base+'/updates');
+ await publicRelease.getByRole('heading',{name:'Lịch sử cập nhật',exact:true}).waitFor();
+ assert.equal(await publicRelease.locator('.zx-release-card').count(),3);
+ assert.ok(await publicRelease.getByText('v2026.12.31.3',{exact:true}).isVisible());
+ await releaseGuest.close();
+ await page.setViewportSize({width:1280,height:800});
+ await shell('/');
+ const notice=page.getByRole('complementary',{name:'Thông báo cập nhật mới'});await notice.waitFor();
+ await notice.getByRole('button',{name:'Ẩn thông báo cập nhật'}).click();
+ await page.reload();await page.getByRole('heading',{name:/^Xin chào/}).waitFor();
+ assert.equal(await notice.count(),0);
+ await page.getByRole('link',{name:'Lịch sử cập nhật',exact:true}).click();
+ await page.getByRole('heading',{name:'Lịch sử cập nhật',exact:true}).waitFor();
+ await page.getByRole('button',{name:'Ẩn pet',exact:true}).click();assert.equal(await page.locator('.zx-pet-world').count(),0);
+ await page.reload();await page.getByRole('button',{name:'Hiện pet',exact:true}).waitFor();assert.equal(await page.locator('.zx-pet-world').count(),0);
+ await page.getByRole('button',{name:'Hiện pet',exact:true}).click();await page.getByRole('button',{name:'Chạm vào pet Zenox',exact:true}).waitFor();
+ console.log('PASS public update timeline, dismissible notice, persistent pet toggle');
  await page.setViewportSize({width:1280,height:800});const expanded=await shell('/');
  await page.getByRole('button',{name:'Thu gọn hoặc mở rộng menu'}).click();await page.waitForFunction(()=>document.querySelector('.zd.small'));
  const compact=await page.locator('.zd-side').evaluate(el=>el.getBoundingClientRect().width);assert.ok(compact<expanded.sidebar[2]);

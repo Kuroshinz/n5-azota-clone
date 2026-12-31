@@ -12,7 +12,7 @@ import { Exam } from '../types/exam';
 import {groupExamHistory,type HistorySummary} from '@/utils/submissionHistory';
 import {practiceRetakeHref} from '@/utils/practiceRetake';
 import { KeyRound, Flame } from 'lucide-react';
-import {ZenoxPet} from '@/components/ZenoxPet';
+import {UpdateNotice} from '@/components/UpdateNotice';
 import {
   BookOpen,
   Search,
@@ -190,11 +190,12 @@ export default function StudentDashboardPage() {
           <p>{teacher?'Chuẩn bị bài mới, giao bài cho lớp và theo dõi tiến độ học tập.':ready && report.days.has(report.today) ? 'Bạn đã học hôm nay. Xem lại kết quả để tìm câu cần ôn.' : 'Sẵn sàng cho một buổi học mới? Chọn bài được giao hoặc nhập mã đề để bắt đầu.'}</p>
           <div className="zx-home-actions">{teacher?<><Link href="/teacher/create" className="zx-home-primary">Soạn đề mới <ArrowRight size={18}/></Link><Link href="/classroom" className="zx-home-secondary">Đến lớp học</Link></>:<>{student&&user&&<Link href="/classroom" className="zx-home-primary">Xem bài được giao <ArrowRight size={18}/></Link>}<button className={student&&user?'zx-home-secondary':undefined} onClick={() => openList('history')}>Xem lịch sử làm bài <ArrowRight size={18}/></button></>}</div>
         </div>
-        <div className="zx-welcome-side"><ZenoxPet/>{!teacher&&ready&&<div className="zd-home-streak"><span><Flame size={22}/></span><div><strong>{report.streak} ngày</strong><p>Chuỗi học tập</p></div></div>}</div>
+        <div className="zx-welcome-decor" aria-hidden="true"><i/><i/><i/><i/></div>{!teacher&&ready&&<div className="zd-home-streak"><span><Flame size={22}/></span><div><strong>{report.streak} ngày</strong><p>Chuỗi học tập</p></div></div>}
       </header>
 <div className="zd-top">
         <form onSubmit={handleEnterCode}><KeyRound size={20}/><input required aria-label="Mã đề hoặc liên kết" placeholder="Nhập mã đề, VD: K7XM-RT8P" value={examCodeInput} onChange={e => setExamCodeInput(e.target.value)}/><button>Vào thi <ArrowRight size={17}/></button></form>
       </div>
+      {user&&activeTab!=='history'&&<UpdateNotice/>}
       {user&&activeTab!=='history'&&<GuideNotice topic="quick" className="mb-4"/>}
         
       {(!teacher||activeTab==='history')&&<section className="zd-week">

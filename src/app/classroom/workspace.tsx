@@ -19,7 +19,6 @@ import {BookOpen,UsersRound,UserRoundCheck,ClipboardList,School,KeyRound,LayoutD
 const QuestionCard=dynamic(()=>import('@/components/QuestionCard').then(m=>m.QuestionCard),{ssr:false,loading:()=><p role="status">Đang tải câu hỏi…</p>});
 import {mergeTrueFalseAnswer} from '@/utils/trueFalseAnswer';
 import {evaluateQuestion,formatQuestionPoints} from '@/utils/questionGrade';
-import { Navbar } from '@/components/Navbar';
 import { classroomDashboard, classroomOptions, classroomAssignments, studentAssignmentGroup, matchesClassroomText, classroomGradeSummary, classroomVisibleGrades, type ClassroomGradeFilter, type ClassroomGradeSort, type StudentAssignmentGroup } from '@/classroom/dashboard';
 import { fromLocalDateTime,toLocalDateTime } from '@/utils/examSettings';
 import type { Question as ReviewQuestion, StudentAnswerValue } from '@/types/exam';
@@ -608,7 +607,7 @@ export default function ClassroomWorkspace(){
   const studentGroups=(['todo','upcoming','done','closed'] as const).map(key=>({key,label:{todo:'Cần làm',upcoming:'Sắp mở',done:'Đã nộp',closed:'Không còn mở'}[key],items:studentAssignments.filter(a=>studentAssignmentGroup(a)===key)}));
   const jump=(id:string)=>document.getElementById(id)?.scrollIntoView({block:'start',behavior:'smooth'});
     return <div className="zenox-workspace min-w-0 min-h-screen pb-24">
-    <Navbar/>
+    
     <main className="zx-classroom mx-auto max-w-7xl space-y-5 px-3 sm:px-6 py-5 sm:py-8">
       <header className="zx-page-heading zx-class-welcome flex flex-wrap items-center justify-between gap-3"><div><h1 className="text-2xl font-bold text-slate-900">{data?.role==='teacher'?'Lớp học của tôi':data?.role==='student'?'Không gian học tập':'Classroom'}</h1><p className="mt-1 text-sm text-slate-500">{data?.role==='teacher'?'Quản lý lớp, thành viên và bài tập':data?.role==='student'?'Lớp và bài tập của bạn':'Không gian lớp học trực tuyến'}</p></div>{data?.role==='student'&&<button type="button" disabled={busy} className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-semibold" onClick={refreshFromUi}>Làm mới danh sách</button>}</header>
       {data&&!identityChanged&&<GuideNotice topic={data.role==='teacher'?'classroomTeacher':data.role==='student'?'classroomStudent':'account'}/>}

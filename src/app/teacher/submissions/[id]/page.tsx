@@ -10,7 +10,6 @@ import { useAuth } from '../../../../context/AuthContext';
 import { Exam, Submission } from '../../../../types/exam';
 import { calculateScore } from '../../../../storage/examStorage';
 import { QuestionCard } from '../../../../components/QuestionCard';
-import { Navbar } from '../../../../components/Navbar';
 import {
   ArrowLeft,
   Users,
@@ -234,7 +233,7 @@ export default function TeacherSubmissionsPage() {
   if (!user || isUnauthorized) {
     return (
       <div className="min-h-screen bg-slate-50 pb-16">
-        <Navbar examTitle="Bảng điểm" />
+        
         <div className="mx-auto max-w-md my-16 text-center bg-white p-8 rounded-2xl border border-rose-200 shadow-sm">
           <div className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-rose-50 text-rose-600">
             <ShieldAlert className="h-8 w-8" />
@@ -267,7 +266,7 @@ export default function TeacherSubmissionsPage() {
   return (
     <div className="min-h-screen bg-slate-50 pb-16">
       {/* Universal Navigation */}
-      <Navbar examTitle={exam?.title} />
+      
 
       {/* Header */}
       <header className="border-b border-gray-200 bg-white px-4 sm:px-6 py-4 shadow-xs sticky top-14 z-20 backdrop-blur-md bg-white/95">

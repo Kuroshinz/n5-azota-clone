@@ -12,7 +12,6 @@ import { Exam, Submission, ExamSettings, DEFAULT_EXAM_SETTINGS } from '../../../
 import { periods, periodOf, nextEvent, type Period } from '@/utils/examSchedule';
 import { ShareExamModal } from '../../../components/ShareExamModal';
 import { ExamSettingsModal } from '../../../components/ExamSettingsModal';
-import { Navbar } from '../../../components/Navbar';
 import {useAuth} from '@/context/AuthContext';
 import {
   Printer,
@@ -46,9 +45,9 @@ import {
 
 export default function TeacherExamsPage() {
   const {user,loading,sessionUnavailable,refreshUser}=useAuth();
-  if(loading)return <><Navbar/><p role="status" className="p-6">Đang xác nhận tài khoản…</p></>;
+  if(loading)return <><p role="status" className="p-6">Đang xác nhận tài khoản…</p></>;
   if(sessionUnavailable&&!user)return <SessionRetryNotice onRetry={()=>void refreshUser()}/>;
-  if(!user)return <><Navbar/><p role="alert" className="p-6">Đăng nhập để quản lý đề thi. <Link href="/login" className="font-bold underline">Đăng nhập</Link></p></>;
+  if(!user)return <><p role="alert" className="p-6">Đăng nhập để quản lý đề thi. <Link href="/login" className="font-bold underline">Đăng nhập</Link></p></>;
   return <TeacherExamWorkspace key={user.id} actorId={user.id}/>;
 }
 
@@ -302,7 +301,7 @@ function TeacherExamWorkspace({actorId}:{actorId:string}) {
 
   return (
     <div className="min-h-screen bg-slate-50 pb-20">
-      <Navbar />
+      
 
       <main className="zx-exam-library mx-auto max-w-7xl px-4 sm:px-6 pt-6 space-y-5">
         {/* Header */}

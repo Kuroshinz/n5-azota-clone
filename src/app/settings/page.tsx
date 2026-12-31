@@ -21,7 +21,6 @@ import {
   BadgeAlert,
   Smartphone
 } from 'lucide-react';
-import { Navbar } from '@/components/Navbar';
 import { useAuth } from '@/context/AuthContext';
 import { RecoveryCodeSettings } from '@/components/RecoveryCodeSettings';
 
@@ -139,7 +138,7 @@ function SettingsForAccount() {
   if (loading || !user) {
     return (
       <div className="min-h-screen bg-slate-50 flex flex-col">
-        <Navbar />
+        
         <div className="flex-1 flex items-center justify-center p-6">
           <div className="h-10 w-10 border-4 border-indigo-600 border-t-transparent rounded-full animate-spin" />
         </div>
@@ -176,24 +175,21 @@ function SettingsForAccount() {
 
   return (
     <div className="zenox-workspace min-h-screen flex flex-col pb-20">
-      <Navbar />
+      
 
       <main className="flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6 py-6 sm:py-10">
         {/* Top Header */}
         <div className="mb-6 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
           <div>
             <Link
-              href="/teacher/exams"
+              href="/"
               className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-500 hover:text-indigo-600 transition mb-1.5"
             >
               <ArrowLeft className="w-3.5 h-3.5" />
-              <span>Quay lại trang quản lý</span>
+              <span>Về trang chủ</span>
             </Link>
             <h1 className="text-2xl sm:text-3xl font-black text-slate-900 tracking-tight flex items-center gap-2.5">
               Cài đặt tài khoản
-              <span className="text-xs font-bold px-2 py-0.5 rounded-md bg-indigo-50 text-indigo-700 border border-indigo-100">
-                GDPT 2018
-              </span>
             </h1>
             <p className="text-sm text-slate-500 mt-0.5">
               Quản lý hồ sơ cá nhân, cập nhật mật khẩu và bảo mật phiên làm việc.
@@ -225,7 +221,7 @@ function SettingsForAccount() {
           {/* Navigation Sidebar (3 tabs) */}
           <div className="md:col-span-4 lg:col-span-3 bg-white rounded-2xl border border-slate-200/80 p-3 shadow-xs">
             {/* User Mini Card */}
-            <div className="p-3 mb-2 rounded-xl bg-gradient-to-br from-indigo-50 via-slate-50 to-white border border-indigo-100/60 flex items-center gap-3">
+            <div className="p-3 mb-2 rounded-xl zx-settings-profile-card border flex items-center gap-3">
               <div className="w-12 h-12 rounded-xl bg-gradient-to-tr from-indigo-600 to-indigo-500 text-white font-black text-lg flex items-center justify-center shadow-md shadow-indigo-100 uppercase">
                 {user.fullName.charAt(0)}
               </div>

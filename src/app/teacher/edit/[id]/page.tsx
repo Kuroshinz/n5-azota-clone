@@ -17,7 +17,6 @@ import { validExamQuestionSet } from '../../../../utils/examReview';
 import { QuestionEditorCard } from '../../../../components/QuestionEditorCard';
 import { ExamSettingsModal } from '../../../../components/ExamSettingsModal';
 import { GdptMatrixModal } from '../../../../components/GdptMatrixModal';
-import { Navbar } from '../../../../components/Navbar';
 import {
   Printer,
   Save,
@@ -539,7 +538,7 @@ export default function EditExamPage() {
   if (!user || isUnauthorized || (exam && loadedActor!==user.id) || (exam && user && !isPrivilegedUser && exam.authorId && exam.authorId !== user.id)) {
     return (
       <div className="min-h-screen bg-slate-100 pb-16">
-        <Navbar />
+        
         <div className="mx-auto max-w-md my-16 text-center bg-white p-8 rounded-2xl border border-rose-200 shadow-sm">
           <div className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-rose-50 text-rose-600">
             <ShieldAlert className="h-8 w-8" />
@@ -572,7 +571,7 @@ export default function EditExamPage() {
   if (errorMessage || !exam) {
     return (
       <div className="min-h-screen bg-slate-100 pb-16">
-        <Navbar />
+        
         <div className="mx-auto max-w-md my-16 text-center bg-white p-8 rounded-2xl border border-gray-200 shadow-sm">
           <AlertCircle className="h-10 w-10 text-rose-500 mx-auto mb-3" />
           <h2 className="text-base font-bold text-gray-900 mb-2">Chưa mở được đề thi</h2>
@@ -592,7 +591,7 @@ export default function EditExamPage() {
 
   return (
     <div className="min-h-screen bg-slate-100 pb-20">
-      <Navbar />
+      
 
       <main className="zx-exam-editor mx-auto max-w-7xl px-4 sm:px-6 pt-6">
         {/* Top Header Navigation */}

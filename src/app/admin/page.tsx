@@ -12,7 +12,6 @@ import React, { useState, useEffect, useMemo } from 'react';
 import { searchOmnibar } from '@/utils/adminSearch';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { Navbar } from '@/components/Navbar';
 import { OwnerRecoveryDialog } from '@/components/OwnerRecoveryDialog';
 import { useAuth } from '@/context/AuthContext';
 import {
@@ -982,7 +981,7 @@ function AdminForAccount() {
 
   return (
     <div className="zenox-workspace min-h-screen pb-28 sm:pb-20">
-      <Navbar />
+      
 
       {/* Admin Top Header Banner */}
       <div className="zenox-admin-header px-4 sm:px-6">

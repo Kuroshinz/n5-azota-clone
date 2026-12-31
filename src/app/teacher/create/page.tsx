@@ -19,7 +19,6 @@ import { startQuestionHistory, recordQuestionEdit, undoQuestionEdit, redoQuestio
 import { reviewExamQuestions } from '../../../utils/examReview';
 import { ShareExamModal } from '../../../components/ShareExamModal';
 import { ExamSettingsModal } from '../../../components/ExamSettingsModal';
-import { Navbar } from '../../../components/Navbar';
 import { useAuth } from '@/context/AuthContext';
 import { type Exam, type ExamSettings, type Question, DEFAULT_EXAM_SETTINGS } from '../../../types/exam';
 import {
@@ -539,13 +538,13 @@ export default function CreateExamPage() {
     }
   };
 
-  if(authLoading||user&&(draftActor===null||!draftReady))return <><Navbar/><p role="status" className="p-6">Đang xác nhận tài khoản…</p></>;
+  if(authLoading||user&&(draftActor===null||!draftReady))return <><p role="status" className="p-6">Đang xác nhận tài khoản…</p></>;
   if(sessionUnavailable&&!user)return <SessionRetryNotice onRetry={()=>void refreshUser()}/>;
-  if(!user||draftActor!==user.id)return <><Navbar/><p role="alert" className="p-6">Phiên đăng nhập đã thay đổi. Hãy đăng nhập lại đúng tài khoản để tiếp tục bản nháp. <Link href="/login" className="font-bold underline" target="_blank" rel="noopener">Đăng nhập</Link></p></>;
+  if(!user||draftActor!==user.id)return <><p role="alert" className="p-6">Phiên đăng nhập đã thay đổi. Hãy đăng nhập lại đúng tài khoản để tiếp tục bản nháp. <Link href="/login" className="font-bold underline" target="_blank" rel="noopener">Đăng nhập</Link></p></>;
   return (
     <div className="zenox-workspace min-w-0 min-h-screen pb-28">
       {/* Universal Top Navigation */}
-      <Navbar />
+      
 
       {/* Main Sub-Header */}
       <div className="zenox-admin-header zx-author-heading px-3 sm:px-6">

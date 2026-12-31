@@ -22,7 +22,6 @@ import {
 } from 'lucide-react';
 import {useAuth} from '@/context/AuthContext';
 import {csvDocument} from '@/utils/submissionAnalysis';
-import { Navbar } from '@/components/Navbar';
 
 interface LeaderboardEntry {
   rank: number;
@@ -140,7 +139,7 @@ export default function ExamLeaderboardPage() {
   if(!authLoading&&sessionUnknown)return <SessionRetryNotice onRetry={()=>void refreshUser()}/>;
   return (
     <div className="min-h-screen bg-slate-50 flex flex-col font-sans">
-      <Navbar examTitle={exam?.title} />
+      
 
       <main className="flex-1 max-w-5xl w-full mx-auto px-4 sm:px-6 py-6 sm:py-8">
         {/* Navigation & Header */}
