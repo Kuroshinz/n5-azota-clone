@@ -11,15 +11,15 @@ try{
  async function shell(path){
   await page.goto(base+path);
   const nav=page.getByRole('navigation',{name:'Điều hướng chính'}),header=page.getByRole('navigation',{name:'Vị trí hiện tại'});
-  await nav.waitFor();await header.waitFor();
+  await nav.waitFor();const isHome=path==='/'||path==='/#history';if(isHome)await header.waitFor({state:'detached'});else await header.waitFor();
   await page.waitForFunction(()=>document.querySelector('.zd-side [aria-label="Đăng xuất"]') &&
     document.querySelector('.zd-side a[href="/teacher/dashboard"]') &&
-    document.querySelector('.zd-side [aria-current="page"]') && document.querySelector('.zx-bar'));
+    document.querySelector('.zd-side [aria-current="page"]'));
   const snow=page.locator('.zx-snow');assert.equal(await snow.count(),1);assert.equal(await snow.isVisible(),true);assert.equal(await snow.evaluate(el=>getComputedStyle(el).pointerEvents),'none');
   const particles=await snow.locator('span').evaluateAll(elements=>elements.filter(el=>getComputedStyle(el).display!=='none').length);assert.equal(particles,(await page.viewportSize()).width<=660?14:30);
   const value=await page.evaluate(()=>{
-   const a=document.querySelector('.zd-side'),b=document.querySelector('.zx-bar'),w=document.querySelector('.zd');const r=a.getBoundingClientRect(),q=b.getBoundingClientRect(),s=getComputedStyle(a),t=getComputedStyle(b);
-   return {sidebar:[r.x,r.y,r.width,r.height],sidebarColor:s.backgroundColor,sidebarRadius:s.borderTopLeftRadius,header:[q.x,q.width,q.height],headerColor:t.backgroundColor,canvas:getComputedStyle(w).backgroundColor,active:getComputedStyle(a.querySelector('[aria-current="page"]')).backgroundColor,overflow:document.documentElement.scrollWidth>innerWidth+1};
+   const a=document.querySelector('.zd-side'),b=document.querySelector('.zx-bar'),w=document.querySelector('.zd');const r=a.getBoundingClientRect(),q=b?.getBoundingClientRect(),s=getComputedStyle(a),t=b?getComputedStyle(b):null;
+   return {sidebar:[r.x,r.y,r.width,r.height],sidebarColor:s.backgroundColor,sidebarRadius:s.borderTopLeftRadius,header:q?[q.x,q.width,q.height]:null,headerColor:t?.backgroundColor??null,canvas:getComputedStyle(w).backgroundColor,active:getComputedStyle(a.querySelector('[aria-current="page"]')).backgroundColor,overflow:document.documentElement.scrollWidth>innerWidth+1};
   });
   assert.equal(value.overflow,false,'overflow on '+path);assert.equal(value.sidebarColor,'rgb(255, 255, 255)');assert.equal(value.active,'rgb(232, 241, 255)');assert.equal(value.canvas,'rgb(248, 247, 244)');assert.equal(value.sidebar[0],(await page.viewportSize()).width>960?12:0);
   // Mobile nav has a fixed position; it may scroll internally, but never the document.
@@ -27,7 +27,25 @@ try{
  }
  for(const width of [1280,390]){
    await page.setViewportSize({width,height:844});const home=await shell('/');
-   for(const path of ['/teacher/dashboard','/classroom','/teacher/exams','/teacher/create','/settings','/#history'])assert.deepEqual(await shell(path),home,'inconsistent workspace at '+width+' '+path);
+   assert.equal(home.header,null,'home must not render duplicate breadcrumb');
+   const sidebarOnly=({header,headerColor,...value})=>value;
+   const pet=page.getByRole('button',{name:'Chạm vào pet Zenox',exact:true});
+   await pet.waitFor();
+   await page.waitForFunction(()=>{const img=document.querySelector('.zx-pet-button img');return img?.complete&&img.naturalWidth>0});
+   await page.emulateMedia({reducedMotion:'reduce'});
+   const before=await pet.getAttribute('data-position');await pet.press('Enter');
+   await page.waitForFunction(previous=>document.querySelector('.zx-pet-button')?.getAttribute('data-position')!==previous,before);
+   assert.equal(await page.locator('.zx-pet-button').evaluate(el=>getComputedStyle(el.querySelector('img')).animationName),'none');
+   const placement=await page.evaluate(()=>{const text=document.querySelector('.zx-welcome-copy').getBoundingClientRect(),field=document.querySelector('.zx-pet-field').getBoundingClientRect();return text.right<=field.left+1||text.bottom<=field.top+1;});
+   assert.equal(placement,true,'mascot must not cover greeting');
+   await page.emulateMedia({reducedMotion:'no-preference'});
+   let otherHeader;
+   for(const path of ['/teacher/dashboard','/classroom','/teacher/exams','/teacher/create','/settings','/#history']){
+     const current=await shell(path);assert.deepEqual(sidebarOnly(current),sidebarOnly(home),'inconsistent sidebar at '+width+' '+path);
+     if(path==='/#history'){assert.equal(current.header,null);await pet.waitFor();}
+     else{assert.equal(await pet.count(),0);const header=[current.header,current.headerColor];if(otherHeader)assert.deepEqual(header,otherHeader);else otherHeader=header;}
+   }
+   console.log('PASS borderless home, responsive pet image, movement, reduced motion and separated content',width);
    if(width===390){const menu=page.getByRole('button',{name:'Menu khác'});assert.equal(await page.getByRole('link',{name:'Cài đặt',exact:true}).count(),0);await menu.click();await page.getByRole('link',{name:'Cài đặt',exact:true}).waitFor();assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth+1),false);await page.keyboard.press('Escape');assert.equal(await menu.getAttribute('aria-expanded'),'false');console.log('PASS compact mobile navigation and secondary menu');}
  console.log('PASS shared sidebar, header, active state, canvas and width across seven workspace routes',width);
  }

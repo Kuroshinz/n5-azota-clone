@@ -1200,3 +1200,40 @@ body,
 @media(min-width:1100px){.zx-class-desk{grid-template-columns:minmax(205px,240px) minmax(0,1fr)}.zx-manager-sidebar{position:sticky;top:84px}}
 @media(max-width:1099px){.zx-class-desk .zx-manager-menu{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:520px){.zx-class-desk .zx-manager-header{padding:12px}.zx-manager-header-actions{width:100%;align-items:end}.zx-manager-switch{flex:1}.zx-manager-switch select{max-width:100%;width:100%;min-width:0}.zx-manager-menu button{font-size:12px;padding:8px;gap:7px}.zx-class-desk .zx-manager-content>section{min-height:0}.zx-manager-menu button svg{width:16px}}
+
+/* Home: no duplicate breadcrumb, a playful area reserved for the mascot. */
+.zd .zx-home{padding-top:20px}
+.zd .zx-home .zx-welcome-hero{display:grid;grid-template-columns:minmax(0,1fr) minmax(190px,260px);gap:clamp(14px,3vw,36px);align-items:center}
+.zx-welcome-copy{min-width:0;position:relative;z-index:1;animation:zx-welcome-in .45s ease-out both}
+.zx-welcome-side{display:grid;min-width:0;gap:8px;align-content:center}
+.zx-pet-field{position:relative;min-width:0;height:clamp(142px,12vw,180px);isolation:isolate;overflow:hidden;border-radius:18px}
+.zx-pet-field::before{content:"";position:absolute;inset:7% 12%;border-radius:50%;background:radial-gradient(ellipse,rgba(255,255,255,.37),transparent 68%);pointer-events:none}
+.zx-pet-decor{position:absolute;inset:0;pointer-events:none}
+.zx-pet-decor i{position:absolute;width:12px;height:12px;background:#fff9d5;clip-path:polygon(50% 0%,62% 38%,100% 50%,62% 62%,50% 100%,38% 62%,0% 50%,38% 38%);animation:zx-sparkle 3.3s ease-in-out infinite;left:16%;top:15%;opacity:.95}
+.zx-pet-decor i:nth-child(2){left:78%;top:27%;width:17px;height:17px;background:#ffd38d;animation-delay:.7s}
+.zx-pet-decor i:nth-child(3){left:25%;top:79%;width:8px;height:8px;background:#91b4f4;animation-delay:1.4s}
+.zx-pet-decor i:nth-child(4){left:86%;top:80%;width:9px;height:9px;background:#ffffff;animation-delay:2s}
+.zx-pet-track{position:absolute;inset:45px}
+.zd .zx-home .zx-pet-button,.zd .zx-home .zx-pet-button:hover{position:absolute;display:block;width:90px;height:90px;min-width:0;min-height:0;padding:0;margin:0;border:0;border-radius:20px;background:transparent;box-shadow:none;cursor:pointer;touch-action:manipulation;transform:translate(-50%,-50%);transition:left .58s cubic-bezier(.2,.72,.28,1),top .58s cubic-bezier(.2,.72,.28,1);z-index:1}
+.zx-pet-button img{position:absolute;width:160px;height:154px;max-width:none;left:50%;top:50%;object-fit:contain;pointer-events:none;user-select:none;image-rendering:pixelated;transform:translate(-50%,-50%);animation:zx-pet-bob 2.4s ease-in-out infinite}
+.zd .zx-home .zx-pet-button:focus-visible{outline:2px dashed var(--zenox-green);outline-offset:-2px}
+.zd .zx-home .zd-home-streak{justify-self:end;max-width:100%}
+.zd[data-zx-theme=dark] .zx-home .zx-home-secondary{color:#b8d6ff}
+.zd[data-zx-theme=dark] .zx-pet-field::before{background:radial-gradient(ellipse,rgba(117,211,206,.16),transparent 70%)}
+@keyframes zx-welcome-in{from{opacity:.72;transform:translateY(7px)}to{opacity:1;transform:translateY(0)}}
+@keyframes zx-pet-bob{0%,100%{transform:translate(-50%,-50%)}50%{transform:translate(-50%,calc(-50% - 4px))}}
+@keyframes zx-sparkle{0%,100%{transform:scale(.75) rotate(-8deg);opacity:.38}50%{transform:scale(1.08) rotate(8deg);opacity:.9}}
+@media(max-width:800px){
+ .zd .zx-home .zx-welcome-hero{grid-template-columns:minmax(0,1fr);gap:8px}
+ .zx-welcome-side{grid-template-columns:minmax(0,1fr);gap:4px}
+ .zx-pet-field{height:116px}
+ .zx-pet-track{inset:43px}
+ .zd .zx-home .zx-pet-button,.zd .zx-home .zx-pet-button:hover{width:86px;height:86px}
+ .zx-pet-button img{width:144px;height:138px}
+ .zd .zx-home .zd-home-streak{justify-self:start}
+}
+@media(prefers-reduced-motion:reduce){
+ .zx-welcome-copy,.zx-pet-button img,.zx-pet-decor i{animation:none}
+ .zd .zx-home .zx-pet-button{transition:none}
+}
+@media print{.zx-pet-field{display:none}}
