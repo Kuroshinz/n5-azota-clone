@@ -12,8 +12,9 @@ export function ZenoxPet({path}:{path:string}){
  const sprite=useRef<HTMLButtonElement>(null);
  const runAway=useRef<()=>void>(()=>{});
  useEffect(()=>{
-  const host=world.current, el=sprite.current;
-  if(!host||!el)return;
+  const layer=world.current, button=sprite.current;
+  if(!layer||!button)return;
+  const host:HTMLDivElement=layer, el:HTMLButtonElement=button;
   const preference=window.matchMedia('(prefers-reduced-motion: reduce)');
   let animation:Animation|null=null, timer:number|undefined, disposed=false, lastDash=0;
   const bounds=()=>{
