@@ -60,9 +60,12 @@ try{
  const publicRelease=await releaseGuest.newPage();
  await publicRelease.goto(base+'/updates');
  await publicRelease.getByRole('heading',{name:'Lịch sử cập nhật',exact:true}).waitFor();
- assert.equal(await publicRelease.locator('.zx-release-card').count(),1);
- assert.equal(await publicRelease.locator('.zx-release-card .zx-release-entry').count(),4);
- assert.equal(await publicRelease.locator('.zx-release-card time').count(),1);
+ const publishedDays=await publicRelease.locator('.zx-release-card time').evaluateAll(nodes=>nodes.map(el=>el.getAttribute('datetime')));
+ assert.equal(new Set(publishedDays).size,publishedDays.length);
+ assert.deepEqual(publishedDays,[...publishedDays].sort().reverse());
+ const dec31=publicRelease.locator('.zx-release-card').filter({has:publicRelease.locator('time[datetime="2026-12-31"]')});
+ assert.equal(await dec31.count(),1);
+ assert.ok(await dec31.locator('.zx-release-entry').count()>=4);
  assert.ok(await publicRelease.getByText('v2026.12.31.4',{exact:true}).isVisible());
  await releaseGuest.close();
  await page.setViewportSize({width:1280,height:800});
