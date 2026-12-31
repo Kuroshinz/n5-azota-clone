@@ -21,7 +21,9 @@ import { shuffleExamQuestions, validateExamAccess } from '../../../utils/examSet
 import { useProctoring } from '../../../hooks/useProctoring';
 import { countedViolation, shouldCollectExam } from '@/proctoring/violationPolicy';
 import { createExamClock } from '@/utils/examClock';
-import { ExamQuestionSheet,ExamViewControls } from '@/components/ExamQuestionSheet';
+import dynamic from 'next/dynamic';
+const ExamQuestionSheet=dynamic(()=>import('@/components/ExamQuestionSheet').then(m=>m.ExamQuestionSheet),{ssr:false,loading:()=><p role="status" className="rounded-xl bg-white p-4 text-sm">Đang chuẩn bị câu hỏi…</p>});
+const ExamViewControls=dynamic(()=>import('@/components/ExamQuestionSheet').then(m=>m.ExamViewControls),{ssr:false});
 import { isComplete, missingParts } from '@/utils/answerProgress';
 import { QuestionNavGrid } from '../../../components/QuestionNavGrid';
 import { ProctoringModal } from '../../../components/ProctoringModal';
@@ -344,7 +346,7 @@ function ExamSession({user}:{user:NonNullable<ReturnType<typeof useAuth>['user']
     setDeadlineTightened(false);
     setAccessError(null);
     // 2. Fetch official exam from server database
-    examRequestJson(`/api/exams/${encodeURIComponent(examId)}`, {cache:'no-store',headers:{'x-zenox-expected-user':expectedActor}})
+    examRequestJson(`/api/exams/${encodeURIComponent(examId)}`, {cache:'no-store',headers:{'x-zenox-expected-user':expectedActor,'x-zenox-exam-mode':'take'}})
       .then(({response,data}) => {
         if (!active) return;
         if (response.ok && data?.success && !matchesPaperRead(data,examId)){
@@ -379,6 +381,8 @@ function ExamSession({user}:{user:NonNullable<ReturnType<typeof useAuth>['user']
             } catch {}
           }
           setDisplayQuestions(questionsToDisplay);
+          // Fetch the formula renderer while the learner reads the lobby.
+          void import('@/components/ExamQuestionSheet').catch(()=>{});
           const customTime = isRetryParam ? Math.max(5, questionsToDisplay.length * 3) : data.exam.durationMinutes;
           setTimeLeftSeconds(customTime * 60);
           // The official paper is already held in this tab's state. Never copy
@@ -462,7 +466,7 @@ function ExamSession({user}:{user:NonNullable<ReturnType<typeof useAuth>['user']
       clockRequest = controller;
       fetch(`/api/exams/${encodeURIComponent(examId)}`, {
         cache: 'no-store', signal: controller.signal,
-        headers: {'x-zenox-expected-user':candidate.current?.userId??'',...(ticket.current?{'x-exam-ticket':ticket.current}:{})},
+        headers: {'x-zenox-exam-mode':'take','x-zenox-expected-user':candidate.current?.userId??'',...(ticket.current?{'x-exam-ticket':ticket.current}:{})},
       }).then(async response=>({ok:response.ok,data:await response.json()})).then(({ok,data}) => {
         if (!active || controller.signal.aborted||finished.current||submitInFlight.current)return;
         if(identityConflict(data))setSessionWarning(true);
@@ -573,7 +577,7 @@ function ExamSession({user}:{user:NonNullable<ReturnType<typeof useAuth>['user']
       // restoring a saved one. Never silently switch paper or access mode.
       setChecking(true);
       try {
-        const {response,data}=await examRequestJson('/api/exams/'+encodeURIComponent(examId),{cache:'no-store',headers:{'x-zenox-expected-user':expectedActor}});
+        const {response,data}=await examRequestJson('/api/exams/'+encodeURIComponent(examId),{cache:'no-store',headers:{'x-zenox-expected-user':expectedActor,'x-zenox-exam-mode':'take'}});
         if(!mounted.current)return;
         if(identityConflict(data)){setAccessError(identityChangedMessage);return;}
         if(!response.ok||!matchesPaperRead(data,examId)){setAccessError('Chưa xác nhận được lịch thi hiện tại. Hãy thử lại; bản nháp vẫn được giữ.');return;}
@@ -602,7 +606,7 @@ function ExamSession({user}:{user:NonNullable<ReturnType<typeof useAuth>['user']
           return;
         }
         const {response:paperResponse,data} = await examRequestJson('/api/exams/' + encodeURIComponent(examId), {
-          cache:'no-store',headers:{'x-exam-ticket':access.ticket,'x-zenox-expected-user':expectedActor}
+          cache:'no-store',headers:{'x-exam-ticket':access.ticket,'x-zenox-expected-user':expectedActor,'x-zenox-exam-mode':'take'}
         });
         if(!mounted.current)return;
         if(identityConflict(data)){setAccessError(identityChangedMessage);return;}

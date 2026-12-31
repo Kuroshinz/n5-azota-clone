@@ -159,19 +159,19 @@ export class ExamService {
     return exam;
   }
 
-  public async getExam(id: string,db:Pick<Prisma.TransactionClient,'exam'>=prisma): Promise<Exam | null> {
+  public async getExam(id: string,db:Pick<Prisma.TransactionClient,'exam'>=prisma,details=true): Promise<Exam | null> {
     if (isDatabaseConfigured) {
       try {
         const record = await db.exam.findUnique({
           where: { id },
-          include: {
+          include: details ? {
             author: {
               select: { id: true, fullName: true, phone: true }
             },
             _count: {
               select: { submissions: true }
             }
-          }
+          } : undefined
         });
         if (record) {
           const questions:unknown = JSON.parse(record.questionsJson);
@@ -183,15 +183,14 @@ export class ExamService {
 
           return {
             id: record.id,
-            editRevision:rowEditRevision(record),
+            ...(details?{editRevision:rowEditRevision(record)}:{}),
             title: record.title,
             durationMinutes: record.durationMinutes,
             totalQuestions: record.totalQuestions,
             createdAt: record.createdAt.toISOString(),
             authorId: record.authorId,
             isPublic: record.isPublic,
-            author: record.author ? { id: record.author.id, fullName: record.author.fullName, phone: record.author.phone } : null,
-            submissionCount: (record as any)._count?.submissions || 0,
+            ...(details?{author:record.author?{id:record.author.id,fullName:record.author.fullName,phone:record.author.phone}:null,submissionCount:record._count?.submissions||0}:{}),
             questions,
             settings,
           };

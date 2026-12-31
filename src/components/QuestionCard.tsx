@@ -161,6 +161,7 @@ export const QuestionCard: React.FC<QuestionCardProps> = ({
               <audio
                 ref={audioRef}
                 controls
+                preload="none"
                 src={question.audioUrl}
                 onPlay={handleAudioPlay}
                 onEnded={handleAudioEnded}

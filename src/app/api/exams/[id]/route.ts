@@ -33,7 +33,8 @@ export async function GET(
     return await withExamRead(identity,async (tx,currentUser)=>{
       const conflict=editorIdentityConflict(request,currentUser?.userId??null,true);
       if(conflict)return conflict;
-      const exam = await examService.getExam(id,tx);
+      const taking=request.headers.get('x-zenox-exam-mode')==='take';
+      const exam = await examService.getExam(id,tx,!taking);
       if (!exam) {
         return NextResponse.json({ success: false, error: 'Exam not found' }, { status: 404,headers:{'Cache-Control':'private, no-store'} });
       }
@@ -57,7 +58,7 @@ export async function GET(
           return NextResponse.json({success:true,locked:true,serverNow,isAuthor:false,exam:studentPaper(exam,false)},{headers:{'Cache-Control':'private, no-store'}});
         }
 
-        return NextResponse.json({ success: true, exam: studentPaper(exam,true), examVersion:examVersion(exam), serverNow, isAuthor: false }, {headers:{'Cache-Control':'private, no-store'}});
+        return NextResponse.json({ success: true, exam: studentPaper(exam,true,taking), examVersion:examVersion(exam), serverNow, isAuthor: false }, {headers:{'Cache-Control':'private, no-store'}});
       }
 
       return NextResponse.json({ success: true, exam, examVersion:examVersion(exam), serverNow, isAuthor: true }, {headers:{'Cache-Control':'private, no-store'}});

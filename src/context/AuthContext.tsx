@@ -50,7 +50,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   };
   useEffect(()=>{
     if(!user){roleGeneration.current++;setClassroomProfile(null);return;}
-    void refreshClassroomRole();
+    if(classroomProfile?.actor!==user.id||classroomProfile.role===undefined)void refreshClassroomRole();
     const refresh=()=>void refreshClassroomRole();
     window.addEventListener('zenox:classroom-role-changed',refresh);
     window.addEventListener('focus',refresh);
@@ -69,11 +69,15 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     const requestGeneration=++generation.current;
     if(!user)setLoading(true);
     try {
-      const res = await fetch('/api/auth/me',{cache:'no-store'});
+      const res = await fetch('/api/auth/me',{cache:'no-store',headers:window.location.pathname.startsWith('/exam/')?undefined:{'x-zenox-workspace-profile':'1'}});
       const data = await res.json();
       if(requestGeneration!==generation.current)return;
       if (res.ok && data.success === true && (data.user === null ||
           (typeof data.user?.id === 'string' && data.user.id))) {
+        if(data.user&&[null,'teacher','student'].includes(data.classroomRole)){
+          roleGeneration.current++;
+          setClassroomProfile({actor:data.user.id,role:data.classroomRole,failed:false});
+        }
         setUser(data.user);
         setSessionUnavailable(false);
       } else if(res.status===401) {

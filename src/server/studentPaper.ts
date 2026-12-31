@@ -13,12 +13,12 @@ function optionalNumber(value:unknown):number|undefined {
   return typeof value==='number'?value:undefined;
 }
 
-export function studentQuestion(question:Question,review=false):Question {
+export function studentQuestion(question:Question,review=false,compact=false):Question {
   const content=text(question.content);
   if(typeof question.id!=='number'||typeof question.score!=='number')throw new Error('Invalid stored question number');
   const sanitized:Question={
     id:question.id,type:typeof question.type==='string'?question.type:undefined,
-    rawText:content,content,score:question.score,
+    rawText:compact?'':content,content,score:question.score,
     options:(question.options||[]).map(option=>({key:text(option.key) as typeof option.key,content:text(option.content)})),
     audioUrl:optionalText(question.audioUrl),audioPlayLimit:optionalNumber(question.audioPlayLimit),
   };
@@ -57,11 +57,11 @@ export function studentExamSettings(settings:ExamSettings|undefined):ExamSetting
   };
 }
 
-export function studentPaper(exam:Exam,includeQuestions:boolean) {
+export function studentPaper(exam:Exam,includeQuestions:boolean,compact=false) {
   const base={
     id:exam.id,title:exam.title,durationMinutes:exam.durationMinutes,totalQuestions:exam.totalQuestions,
     settings:studentExamSettings(exam.settings),
-    questions:includeQuestions?exam.questions.map(q=>studentQuestion(q)):[],
+    questions:includeQuestions?exam.questions.map(q=>studentQuestion(q,false,compact)):[],
   };
   return includeQuestions?{...base,createdAt:exam.createdAt,isPublic:exam.isPublic,submissionCount:exam.submissionCount}:base;
 }

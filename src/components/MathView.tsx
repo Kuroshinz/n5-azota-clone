@@ -132,6 +132,8 @@ const MathViewContent: React.FC<{ content: string }> = ({ content }) => {
               key={imgIndex}
               src={src}
               alt={alt}
+              loading="lazy"
+              decoding="async"
               className="my-1 inline-block max-h-72 max-w-full rounded-lg border border-gray-100 shadow-xs object-contain bg-white align-middle"
             />
           );
@@ -182,7 +184,7 @@ const MathViewContent: React.FC<{ content: string }> = ({ content }) => {
   );
 };
 
-export const MathView: React.FC<MathViewProps> = ({ content, className = '' }) => {
+export const MathView = React.memo(function MathView({content,className=''}:MathViewProps) {
   if (!content) return null;
 
   const segments = parseMarkdownTables(content);
@@ -256,4 +258,4 @@ export const MathView: React.FC<MathViewProps> = ({ content, className = '' }) =
       })}
     </div>
   );
-};
+});

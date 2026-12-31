@@ -21,7 +21,7 @@ export async function POST(req:NextRequest,{params}:{params:{id:string}}) {
     if(!body||!validAttemptId(body.attemptId)||typeof body.examVersion!=='string'||! /^[a-f0-9]{64}$/.test(body.examVersion))return reply({success:false,error:'Lượt thi không hợp lệ.'},400);
     
     const response=await withExamRead(identity,async(tx,viewer)=>{
-      const exam=await examService.getExam(params.id,tx);
+      const exam=await examService.getExam(params.id,tx,false);
       if(!exam)return reply({success:false,error:'Không tìm thấy đề thi.'},404);
       if(!expectedAttemptIdentityMatches(body.expectedUserId,viewer?.userId??null))return reply({success:false,code:'ATTEMPT_IDENTITY_CHANGED',error:attemptIdentityChanged},409);
       const manager=viewer&&(viewer.userId===exam.authorId||isAdminOrOwner(viewer));

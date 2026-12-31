@@ -1,3 +1,5 @@
+import {classroomSchemaReady} from '@/classroom/readiness';
+import {readClassroomRole} from '@/classroom/role';
 import {accountIdentityConflict} from '@/server/accountIdentity';
 import {withExamRead} from '@/server/examReadSnapshot';
 import { authErrorResponse } from '@/server/authErrors';
@@ -12,6 +14,18 @@ export async function GET(req: NextRequest) {
       return reply({ success: true, user: null });
     }
 
+    if(req.headers.get('x-zenox-workspace-profile')==='1'){
+      // Attach the role to the same authenticated read. Missing Classroom
+      // schema or a role-only outage must not turn account verification into a logout.
+      try{
+        const profile=await withExamRead(payload,async tx=>{
+          const user=await authService.getUserById(payload.userId,tx);
+          const classroomRole=user&&await classroomSchemaReady(tx)?await readClassroomRole(tx,payload.userId):undefined;
+          return {user:user||null,classroomRole};
+        });
+        return reply({success:true,...profile});
+      }catch{/* Retry the identity read alone; its usual authorization still applies. */}
+    }
     const user=await withExamRead(payload,tx=>authService.getUserById(payload.userId,tx));
     return reply({success:true,user:user||null});
   } catch (err: any) {

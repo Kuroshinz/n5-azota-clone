@@ -17,6 +17,17 @@ try{
  await post(t,route,{action:'approve_join',requestId:joined.requestId});
  const assignment=await post(t,route,{action:'assign',classId:cls.id,examId:id,opensAt:new Date(Date.now()-60000).toISOString(),closesAt:new Date(Date.now()+3600000).toISOString()});
  const oldResponse=await (await t.request.get(base+'/api/exams/'+id)).json(),oldPaper=oldResponse.exam;
+ const profileStart=performance.now();const profileResponse=await s.request.get(base+'/api/auth/me',{headers:{'x-zenox-workspace-profile':'1'}});const profile=await profileResponse.json();
+ assert.equal(profileResponse.status(),200);assert.equal(profile.user.id,student.id);assert.equal(profile.classroomRole,'student');
+ const profileElapsed=performance.now()-profileStart;
+ const paperPath=base+'/api/exams/'+id;
+ const readPaper=async(headers)=>{const start=performance.now();const response=await s.request.get(paperPath,{headers});assert.equal(response.status(),200);const body=await response.json();return {body,ms:Math.round(performance.now()-start),bytes:Buffer.byteLength(JSON.stringify(body))};};
+ const normal=await readPaper({});const lean=await readPaper({'x-zenox-exam-mode':'take'});
+ assert.equal(lean.body.examVersion,normal.body.examVersion);assert.equal(lean.body.examVersion,oldResponse.examVersion);
+ assert.deepEqual(lean.body.exam.questions.map(q=>({...q,rawText:q.content})),normal.body.exam.questions);
+ assert.equal(lean.body.exam.questions[0].correctAnswer,undefined);
+ assert.ok(lean.bytes<normal.bytes);
+ console.log('PASS bundled account role and compact paper bytes/localhost ms',normal.bytes,lean.bytes,normal.ms,lean.ms,Math.round(profileElapsed));
  const attemptId=require('node:crypto').randomUUID();
  const guest=await browser.newContext();
  const entry=await guest.request.get(base+'/exam/'+id+'?retry=true',{maxRedirects:0});
@@ -44,6 +55,8 @@ try{
  await quick.locator('input[type=password]').fill('QA-Life-12345');
  await quick.locator('input[type=password]').press('Enter');
  await quick.waitForURL(base+'/exam/'+id);
+ await quick.getByRole('button',{name:'Bắt đầu làm bài thi',exact:true}).click();
+ await quick.locator('.zx-taking-sheet').getByText('Original QA?',{exact:true}).waitFor();
  console.log('PASS quick entry invalid, normalized, reload, register link, sign in to matching exam');
  await guest.close();
  console.log('PASS guest and invalid-session blocks, login return URL');

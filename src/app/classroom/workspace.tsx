@@ -1,7 +1,8 @@
 'use client';
 import Link from 'next/link';
 import {GuideNotice} from '@/components/GuideNotice';
-import {ClassroomExamRoom} from '@/components/ClassroomExamRoom';
+import dynamic from 'next/dynamic';
+const ClassroomExamRoom=dynamic(()=>import('@/components/ClassroomExamRoom').then(m=>m.ClassroomExamRoom),{ssr:false,loading:()=><p role="status" className="p-5 text-center">Đang chuẩn bị câu hỏi…</p>});
 import {classroomAssignmentErrors,validClassroomDuration,type ClassroomContractError} from '@/classroom/assignmentContract';
 import {CLASSROOM_MAX_ANSWER_TEXT,classroomAnswerTooLong,classroomSheetTooLarge} from '@/classroom/answerLimits';
 import {withAnswer} from '@/utils/answerLimits';
@@ -15,7 +16,7 @@ import {classroomGradeCsv,gradeStatusLabel,type GradeStatus} from '@/classroom/g
 import {inspectClassroomDraft,parseClassroomDraft,writeClassroomDraft,removeClassroomDraft} from '@/classroom/draft';
 import { useEffect,useRef,useState } from 'react';
 import {BookOpen,UsersRound,UserRoundCheck,ClipboardList,School,KeyRound,LayoutDashboard,ChevronDown,Plus,ArrowRight} from 'lucide-react';
-import { QuestionCard } from '@/components/QuestionCard';
+const QuestionCard=dynamic(()=>import('@/components/QuestionCard').then(m=>m.QuestionCard),{ssr:false,loading:()=><p role="status">Đang tải câu hỏi…</p>});
 import {mergeTrueFalseAnswer} from '@/utils/trueFalseAnswer';
 import {evaluateQuestion,formatQuestionPoints} from '@/utils/questionGrade';
 import { Navbar } from '@/components/Navbar';
@@ -390,6 +391,7 @@ export default function ClassroomWorkspace(){
     changed(qid,mergeTrueFalseAnswer(latestAnswers.current[qid],key,value));
   }
   function openRoom(assignmentId:string){
+    void import('@/components/ClassroomExamRoom').catch(()=>{});
     if(busyRef.current||refreshPending.current||identityChanged||!data?.assigned.some(a=>a.id===assignmentId))return;
     setError('');setNotice('');setReview(null);setResult(null);setDuplicateReceipt(null);
     roomLocation(assignmentId);
