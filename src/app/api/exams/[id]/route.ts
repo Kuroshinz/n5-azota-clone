@@ -34,7 +34,7 @@ export async function GET(
       const conflict=editorIdentityConflict(request,currentUser?.userId??null,true);
       if(conflict)return conflict;
       const taking=request.headers.get('x-zenox-exam-mode')==='take';
-      const exam = await examService.getExam(id,tx,!taking);
+      const exam = await (taking?examService.getExam(id,tx,false):examService.getExam(id,tx));
       if (!exam) {
         return NextResponse.json({ success: false, error: 'Exam not found' }, { status: 404,headers:{'Cache-Control':'private, no-store'} });
       }
