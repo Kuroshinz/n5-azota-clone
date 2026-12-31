@@ -17,12 +17,12 @@ try{
  assert.ok(await page.getByRole('button',{name:'Giao đề',exact:true}).isDisabled());
  const ws=await (await teacher.request.get(base+route)).json();assert.equal(ws.exams.find(e=>e.id===id).eligibility.ok,true);
  const req=await post(student,route,{action:'request_join',joinCode:ws.classes.find(c=>c.id===cls.id).join_code});await post(teacher,route,{action:'approve_join',requestId:req.requestId});await page.reload();
- await page.getByLabel('Đề của tôi').waitFor();await page.getByLabel('Thời lượng mỗi lượt').fill('30');await page.getByRole('button',{name:'1 ngày',exact:true}).click();await page.getByLabel('Số lượt làm',{exact:true}).selectOption('unlimited');
- await page.getByRole('button',{name:'Giao đề',exact:true}).click();await page.getByText('Đã giao đề và lưu phiên bản cố định.',{exact:true}).waitFor();
+ await page.getByLabel('Đề của tôi').waitFor();await page.getByLabel('Thời lượng mỗi lượt').fill('30');await page.getByRole('group',{name:'Loại bài giao'}).getByRole('button',{name:/Ôn tập/}).click();await page.getByRole('button',{name:'7 ngày',exact:true}).click();
+ await page.getByRole('button',{name:'Giao bài ôn tập',exact:true}).click();await page.getByText('Đã giao đề và lưu phiên bản cố định.',{exact:true}).waitFor();
  const assignment=(await (await teacher.request.get(base+route)).json()).owned.find(a=>a.title==='QA shuffle paper');
  assert.equal(assignment.duration_minutes,30);assert.equal(assignment.attempt_limit,null);assert.equal(assignment.shuffle_questions,true);assert.equal(assignment.shuffle_options,true);
  assert.equal((await (await teacher.request.get(base+'/api/exams/'+id)).json()).exam.durationMinutes,20);
- await page.getByRole('navigation',{name:'Menu lớp học'}).getByRole('button',{name:'Bài giao và sổ điểm',exact:true}).click();await page.getByLabel('Lọc bài giao').selectOption('closed');assert.equal(await page.getByRole('button',{name:'Xem sổ điểm'}).count(),0);await page.getByLabel('Lọc bài giao').selectOption('open');await page.getByRole('button',{name:'Xem sổ điểm'}).waitFor();
+ await page.getByRole('navigation',{name:'Menu lớp học'}).getByRole('button',{name:'Bài giao và sổ điểm',exact:true}).click();await page.getByLabel('Lọc bài giao').selectOption('closed');assert.equal(await page.getByRole('button',{name:'Theo dõi ôn tập'}).count(),0);await page.getByLabel('Lọc bài giao').selectOption('open');await page.getByRole('button',{name:'Theo dõi ôn tập'}).waitFor();
  const first=(await post(student,route,{action:'start',assignmentId:assignment.id})).attempt;
  const same=(await post(student,route,{action:'start',assignmentId:assignment.id})).attempt;
  assert.equal(first.id,same.id);assert.deepEqual(first.questions,same.questions);
