@@ -1264,7 +1264,11 @@ body,
 @keyframes zx-pet-hop{0%,100%{transform:translate(-50%,-50%) scale(1.09,.92)}35%{transform:translate(-50%,-50%) scale(.91,1.1)}70%{transform:translate(-50%,-50%) scale(1,1)}}
 @keyframes zx-sparkle{0%,100%{transform:scale(.75) rotate(-8deg);opacity:.38}50%{transform:scale(1.08) rotate(8deg);opacity:.9}}
 @media(max-width:660px){.zx-pet-world .zx-pet-button{width:48px;height:48px}.zx-pet-button img{width:94px;height:90px}.zx-release-timeline{padding-left:13px}.zx-release-card:before{left:-20px}.zx-update-notice{padding:11px;gap:9px}}
-@media(prefers-reduced-motion:reduce){.zx-welcome-copy,.zx-pet-button .zx-pet-figure img,.zx-welcome-decor i{animation:none!important}}
+@media(prefers-reduced-motion:reduce){
+ .zx-welcome-copy,.zx-pet-button .zx-pet-body,.zx-welcome-decor i{animation:none!important}
+ .zx-pet-button[data-motion=walk] .zx-pet-foot{animation-duration:.65s;animation-timing-function:steps(3,end)}
+ .zx-pet-button[data-motion=walk] .zx-pet-foot-right{animation-delay:-.325s}
+}
 @media print{.zx-pet-world{display:none}}
 
 .zx-release-entry+.zx-release-entry{border-top:1px solid var(--zenox-line);margin-top:18px;padding-top:14px}

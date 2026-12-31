@@ -3,6 +3,11 @@
 export type ReleaseNote = {id:string;date:string;title:string;summary:string;changes:readonly string[]};
 
 export const releaseNotes: readonly ReleaseNote[] = [
+  {id:'2026.12.31.5',date:'2026-12-31',title:'Pet tự động đi ngay khi mở web',summary:'Sửa lỗi pet đứng im khi trình duyệt giảm chuyển động hoặc không hỗ trợ animation nâng cao.',changes:[
+    'Pet tự bước đi, đổi hướng và tiếp tục tự chuyển động mà không cần bấm hay chạm.',
+    'Thêm animation dự phòng và tự khôi phục vòng lặp sau khi chuyển trang, quay lại tab hoặc chuyển động bị ngắt.',
+    'Trong chế độ giảm chuyển động, pet tự đi nhẹ hơn; vẫn có thể ẩn pet trên menu và không hiển thị trong phòng thi.'
+  ]},
   {id:'2026.12.31.4',date:'2026-12-31',title:'Pet đi bộ và nhảy tự nhiên hơn',summary:'Pet bước trên mép cửa sổ và các bề mặt, đổi hướng, leo, nhảy và tiếp đất; lịch sử cập nhật được gom theo từng ngày.',changes:[
     'Pet nhỏ gọn hơn, đi bộ có bước chân, đổi hướng, nghỉ, leo cạnh các khung và nhảy theo cung rồi tiếp đất.',
     'Chạm vào pet để nó chạy nhanh ra xa; vẫn có thể tắt pet và không hiển thị khi làm bài thi.',

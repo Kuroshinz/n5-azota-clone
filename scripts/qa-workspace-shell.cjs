@@ -39,10 +39,19 @@ try{
    assert.ok(await pet.evaluate((el,previous)=>Math.abs(el.getBoundingClientRect().top-previous.y)<2,initial),'walking sprite travels horizontally along the floor rather than floating');
    assert.equal(await pet.locator('.zx-pet-foot-left').evaluate(el=>getComputedStyle(el).display),'block');
    assert.equal(await pet.locator('.zx-pet-foot-right').evaluate(el=>getComputedStyle(el).display),'block');
+   // Cancel the movement engine itself without clicking or hovering over the pet.
+   if(width===1280){
+     await page.waitForFunction(()=>document.querySelector('.zx-pet-button')?.getAnimations().some(a=>a.playState==='running'));
+     const beforeCancel=await pet.evaluate(el=>{const count=Number(el.dataset.walksDone);el.getAnimations().filter(a=>a.playState==='running').forEach(a=>a.cancel());return count});
+     await page.waitForFunction(count=>Number(document.querySelector('.zx-pet-button')?.dataset.walksDone)>count,beforeCancel,{timeout:15000});
+   }
    await page.emulateMedia({reducedMotion:'reduce'});
-   const before=await pet.getAttribute('data-position');await pet.press('Enter');
-   await page.waitForFunction(previous=>document.querySelector('.zx-pet-button')?.getAttribute('data-position')!==previous,before);
-   assert.equal(await pet.evaluate(el=>getComputedStyle(el.querySelector('img')).animationName),'none');
+   // A system reduced-motion preference must not require clicking the pet to start.
+   await page.waitForFunction(()=>document.querySelector('.zx-pet-button')?.dataset.motion==='walk',{},{timeout:10000});
+   const gentleStart=await pet.evaluate(el=>el.getBoundingClientRect().left);
+   await page.waitForFunction(x=>Math.abs(document.querySelector('.zx-pet-button').getBoundingClientRect().left-x)>8,gentleStart);
+   assert.equal(await pet.evaluate(el=>getComputedStyle(el.querySelector('.zx-pet-body')).animationName),'none');
+   assert.equal(await pet.locator('.zx-pet-foot-left').evaluate(el=>getComputedStyle(el).display),'block');
    assert.ok(await pet.evaluate(el=>{const r=el.getBoundingClientRect();return r.left>=-1&&r.top>=-1&&r.right<=innerWidth+1&&r.bottom<=innerHeight+1}));
    // The full viewport overlay itself must not intercept exam entry.
    assert.ok(await page.getByRole('textbox',{name:'Mã đề hoặc liên kết'}).evaluate(el=>{const r=el.getBoundingClientRect(),hit=document.elementFromPoint(r.x+r.width/2,r.y+r.height/2);return hit===el||el.contains(hit)}));
@@ -51,11 +60,25 @@ try{
      const current=await shell(path);assert.deepEqual(current,home,'inconsistent borderless workspace at '+width+' '+path);
      await pet.waitFor();
    }
-   console.log('PASS viewport-wide pet, grounded horizontal walking and alternating feet, reduced motion, click-safe overlay and borderless routes',width);
+   console.log('PASS autonomous pet normal/reduced motion, cancellation recovery, grounded walking and click-safe overlay',width);
    if(width===390){const menu=page.getByRole('button',{name:'Menu khác'});assert.equal(await page.getByRole('link',{name:'Cài đặt',exact:true}).count(),0);await menu.click();await page.getByRole('link',{name:'Cài đặt',exact:true}).waitFor();assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth+1),false);await page.keyboard.press('Escape');assert.equal(await menu.getAttribute('aria-expanded'),'false');console.log('PASS compact mobile navigation and secondary menu');}
  console.log('PASS shared sidebar, no top breadcrumb, active state, canvas and width across eight workspace routes',width);
  }
  // Public release history and version-scoped dismissal require no new database tables.
+ // Older browser/power-saving environments: fresh load with Web Animations disabled
+ // and reduced motion active, no pointer, key, or click needed to start two steps.
+ const fallbackCtx=await browser.newContext({storageState:await ctx.storageState(),viewport:{width:1280,height:800},reducedMotion:'reduce'});
+ const fallbackPage=await fallbackCtx.newPage();
+ await fallbackPage.addInitScript(()=>Object.defineProperty(Element.prototype,'animate',{value:undefined,writable:true,configurable:true}));
+ await fallbackPage.goto(base+'/');
+ const fallbackPet=fallbackPage.getByRole('button',{name:'Chạm vào pet Zenox',exact:true});
+ await fallbackPet.waitFor();
+ await fallbackPage.waitForFunction(()=>{const el=document.querySelector('.zx-pet-button');return el?.dataset.engine==='css'&&el.dataset.motion==='walk'},{},{timeout:10000});
+ const fallbackX=await fallbackPet.evaluate(el=>el.getBoundingClientRect().left);
+ await fallbackPage.waitForFunction(x=>Math.abs(document.querySelector('.zx-pet-button').getBoundingClientRect().left-x)>8,fallbackX);
+ await fallbackPage.waitForFunction(()=>Number(document.querySelector('.zx-pet-button')?.dataset.walksDone)>=2,{},{timeout:12000});
+ await fallbackCtx.close();
+ console.log('PASS autonomous CSS fallback from fresh page with reduced motion, two completed walks');
  const releaseGuest=await browser.newContext();
  const publicRelease=await releaseGuest.newPage();
  await publicRelease.goto(base+'/updates');
@@ -65,8 +88,8 @@ try{
  assert.deepEqual(publishedDays,[...publishedDays].sort().reverse());
  const dec31=publicRelease.locator('.zx-release-card').filter({has:publicRelease.locator('time[datetime="2026-12-31"]')});
  assert.equal(await dec31.count(),1);
- assert.ok(await dec31.locator('.zx-release-entry').count()>=4);
- assert.ok(await publicRelease.getByText('v2026.12.31.4',{exact:true}).isVisible());
+ assert.ok(await dec31.locator('.zx-release-entry').count()>=5);
+ assert.ok(await publicRelease.getByText('v2026.12.31.5',{exact:true}).isVisible());
  await releaseGuest.close();
  await page.setViewportSize({width:1280,height:800});
  await shell('/');
