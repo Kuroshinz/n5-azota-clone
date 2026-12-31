@@ -22,7 +22,7 @@ try{
  const assignment=(await (await teacher.request.get(base+route)).json()).owned.find(a=>a.title==='QA shuffle paper');
  assert.equal(assignment.duration_minutes,30);assert.equal(assignment.attempt_limit,null);assert.equal(assignment.shuffle_questions,true);assert.equal(assignment.shuffle_options,true);
  assert.equal((await (await teacher.request.get(base+'/api/exams/'+id)).json()).exam.durationMinutes,20);
- await page.getByLabel('Lọc bài giao').selectOption('closed');assert.equal(await page.getByRole('button',{name:'Xem sổ điểm'}).count(),0);await page.getByLabel('Lọc bài giao').selectOption('open');await page.getByRole('button',{name:'Xem sổ điểm'}).waitFor();
+ await page.getByRole('navigation',{name:'Menu lớp học'}).getByRole('button',{name:'Bài giao và sổ điểm',exact:true}).click();await page.getByLabel('Lọc bài giao').selectOption('closed');assert.equal(await page.getByRole('button',{name:'Xem sổ điểm'}).count(),0);await page.getByLabel('Lọc bài giao').selectOption('open');await page.getByRole('button',{name:'Xem sổ điểm'}).waitFor();
  const first=(await post(student,route,{action:'start',assignmentId:assignment.id})).attempt;
  const same=(await post(student,route,{action:'start',assignmentId:assignment.id})).attempt;
  assert.equal(first.id,same.id);assert.deepEqual(first.questions,same.questions);

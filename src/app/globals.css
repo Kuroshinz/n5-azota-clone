@@ -1156,3 +1156,40 @@ body,
 @media(min-width:1180px){.zx-class-manager{grid-template-columns:minmax(220px,245px) minmax(0,1fr)}.zx-manager-directory .zx-class-picker{grid-template-columns:minmax(0,1fr)}}
 @media(min-width:1600px){.zx-class-manager .zx-class-management{grid-template-columns:minmax(0,.9fr) minmax(0,1.1fr)}}
 @media(max-width:767px){.zx-dev-credit{display:none}.zx-subject-studio{padding:13px}.zx-subject-format{display:none}.zx-manager-directory .zx-class-picker button{padding:9px}.zx-subject-options button{padding:7px 10px}}
+
+/* Zenox class desk: one working area with a class-level navigation rail. */
+.zx-class-desk{grid-template-columns:minmax(0,1fr);gap:14px;align-items:start}
+.zx-class-desk .zx-manager-header{grid-column:1/-1;min-width:0;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:16px;padding:15px 18px;border:1px solid var(--zenox-line,#dce4ee);border-radius:16px;background:var(--zenox-surface,#fff)}
+.zx-manager-heading{display:flex;align-items:center;gap:12px;min-width:0}
+.zx-manager-class-icon{display:grid;place-items:center;width:48px;height:48px;flex:none;border-radius:12px;color:#2459b3;background:#e8f0ff}
+.zx-manager-heading h2{font-size:clamp(18px,2vw,24px);line-height:1.2;font-weight:780;color:var(--zenox-ink);overflow-wrap:anywhere}
+.zx-manager-heading p{font-size:12px;margin-top:4px;color:var(--zenox-muted)}
+.zx-manager-header-actions{display:flex;align-items:end;flex-wrap:wrap;gap:8px;min-width:0}
+.zx-manager-switch{display:grid;gap:3px;min-width:0;font-size:11px;font-weight:600;color:var(--zenox-muted)}
+.zx-manager-switch select{min-width:130px;max-width:250px;padding:8px 12px;margin:0;min-height:38px}
+.zx-manager-sidebar{padding:8px;box-shadow:none}
+.zx-manager-menu{display:grid;gap:4px}
+.zx-manager-menu button{display:flex;align-items:center;text-align:left;gap:11px;width:100%;min-height:46px;padding:10px 12px;border-radius:10px;border:1px solid transparent;color:var(--zenox-muted);font-size:13px;font-weight:650;line-height:1.25}
+.zx-manager-menu button svg{flex:none}
+.zx-manager-menu button[aria-pressed=true]{color:#2459b3;background:#eaf1ff;border-color:#b6cdf4}
+.zx-manager-menu button:hover:not(:disabled){border-color:#80a5e3}
+.zx-manager-menu button:disabled{opacity:.5;cursor:not-allowed}
+.zx-manager-menu .zx-manager-pending{margin-left:auto;font-size:11px;color:white;background:#3272dc;padding:3px 6px;border-radius:12px}
+.zx-manager-create{margin:10px 4px 0;border-top:1px solid var(--zenox-line);padding-top:9px}
+.zx-manager-create summary{display:flex;align-items:center;gap:8px;list-style:none;font-size:13px;font-weight:700;color:var(--zenox-ink);cursor:pointer;padding:9px 6px}
+.zx-manager-create summary::-webkit-details-marker{display:none}
+.zx-manager-create summary svg:last-child{margin-left:auto}
+.zx-manager-create[open] summary svg:last-child{transform:rotate(180deg)}
+.zx-manager-create-body{display:grid;gap:8px;padding:6px}
+.zx-class-desk .zx-manager-main,.zx-class-desk .zx-manager-content{min-width:0;grid-template-columns:minmax(0,1fr);align-content:start}
+.zx-class-desk .zx-class-management{gap:0}
+.zx-class-desk :is(.zx-class-own,.zx-class-library,.zx-class-results,.zx-manager-overview){border-top:1px solid var(--zenox-line);min-height:360px;box-shadow:none;border-radius:16px}
+.zx-class-desk .zx-class-invite{padding:14px;border-radius:12px}
+.zx-manager-empty{min-height:190px;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:20px 12px;gap:9px;border:1px dashed var(--zenox-line);border-radius:12px}
+.zx-manager-empty-icon{display:grid;place-items:center;width:62px;height:62px;border-radius:18px;background:#eaf1ff;color:#3272dc}
+.zx-manager-shortcuts{display:flex;flex-wrap:wrap;gap:8px}
+.zx-manager-shortcuts button,.zx-manager-results-link{display:inline-flex;align-items:center;justify-content:center;gap:8px;border-radius:10px;border:1px solid var(--zenox-line);padding:10px 14px;font-weight:650;font-size:13px;color:var(--zenox-ink)}
+.zd[data-zx-theme=dark] .zx-manager-menu button[aria-pressed=true],.zd[data-zx-theme=dark] .zx-manager-class-icon,.zd[data-zx-theme=dark] .zx-manager-empty-icon{background:#294464;color:#b3d4ff;border-color:#446797}
+@media(min-width:1100px){.zx-class-desk{grid-template-columns:minmax(205px,240px) minmax(0,1fr)}.zx-manager-sidebar{position:sticky;top:84px}}
+@media(max-width:1099px){.zx-class-desk .zx-manager-menu{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:520px){.zx-class-desk .zx-manager-header{padding:12px}.zx-manager-header-actions{width:100%;align-items:end}.zx-manager-switch{flex:1}.zx-manager-switch select{max-width:100%;width:100%;min-width:0}.zx-manager-menu button{font-size:12px;padding:8px;gap:7px}.zx-class-desk .zx-manager-content>section{min-height:0}.zx-manager-menu button svg{width:16px}}

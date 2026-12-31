@@ -29,7 +29,7 @@ try{for(const viewport of [{width:1280,height:800},{width:390,height:844}]){
   const q={id:1,type:'multiple_choice',rawText:'QA',content:'QA?',score:10,options:[{key:'A',content:'Chọn A'},{key:'B',content:'Chọn B'}],correctAnswer:'A'};
   const r=await teacher.request.post(base+'/api/exams',{data:{publish:true,exam:{id,title:id,durationMinutes:20,totalQuestions:1,isPublic:false,createdAt:new Date().toISOString(),questions:[q]}}});assert.equal(r.status(),200,await r.text());
   const t=await teacher.newPage(),s=await student.newPage();
-  await t.goto(base+'/classroom');
+  await t.goto(base+'/classroom');await t.getByRole('navigation',{name:'Menu lớp học'}).getByRole('button',{name:'Giao bài tập, đề thi',exact:true}).click();
   await t.getByLabel('Đề của tôi').selectOption(id);
   await t.getByLabel('Số lượt làm',{exact:true}).selectOption('2');
   await t.getByRole('button',{name:'Giao đề',exact:true}).click();
@@ -63,11 +63,11 @@ try{for(const viewport of [{width:1280,height:800},{width:390,height:844}]){
   await s.getByRole('button',{name:'Xem lịch sử lượt làm'}).click();await s.getByText('Lịch sử lượt làm',{exact:true}).waitFor();
   const history=await post(teacher,{action:'history',assignmentId:assignment.id,studentId:learner.id});
   assert.deepEqual(history.rows.map(x=>[x.attempt_no,x.score]),[[2,0],[1,10]]);
-  await t.getByRole('button',{name:'Xem sổ điểm'}).click();await t.getByRole('button',{name:'Lịch sử 2 lượt'}).click();
+  await t.getByRole('navigation',{name:'Menu lớp học'}).getByRole('button',{name:'Bài giao và sổ điểm',exact:true}).click();await t.getByRole('button',{name:'Xem sổ điểm'}).click();await t.getByRole('button',{name:'Lịch sử 2 lượt'}).click();
   await t.getByText('Lịch sử lượt làm',{exact:true}).waitFor();
   console.log('PASS',viewport,'two classroom attempts in one tab, cap and teacher/student history');
   // Reproduce a real expired, unsubmitted attempt while an unlimited assignment is still open.
-  await t.goto(base+'/classroom');await t.getByLabel('Đề của tôi').selectOption(id);
+  await t.goto(base+'/classroom');await t.getByRole('navigation',{name:'Menu lớp học'}).getByRole('button',{name:'Giao bài tập, đề thi',exact:true}).click();await t.getByLabel('Đề của tôi').selectOption(id);
   await t.getByLabel('Số lượt làm',{exact:true}).selectOption('unlimited');
   await t.getByLabel('Thời lượng mỗi lượt').fill('1');
   const past=new Date(Date.now()-5*60000-new Date().getTimezoneOffset()*60000).toISOString().slice(0,16);

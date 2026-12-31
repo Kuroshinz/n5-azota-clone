@@ -95,6 +95,7 @@ async function enterRoom(page,trigger){
     const approved=await teacher.request.post(base+route,{data:{action:'approve_join',requestId}});
     assert.equal(approved.status(),200,await approved.text());return approved;
    };
+   await t.getByRole('navigation',{name:'Menu lớp học'}).getByRole('button',{name:'Giao bài tập, đề thi',exact:true}).click();
    await t.getByLabel('Đề của tôi').selectOption(unsupported.id);
    await t.getByText('Bài giao lớp chưa hỗ trợ giám sát thi. Hãy chọn đề không bật giám sát.',{exact:true}).waitFor();
    assert.ok(await t.getByRole('button',{name:'Giao đề',exact:true}).isDisabled());
@@ -155,6 +156,7 @@ async function enterRoom(page,trigger){
    assert.equal(assignmentId,committedAssignment);assert.deepEqual(r.request().postDataJSON(),originalIntent);
    await t.getByText('Đã giao đề và lưu phiên bản cố định.',{exact:true}).waitFor();
    assert.equal((await (await teacher.request.get(base+route)).json()).owned.length,1);
+   await t.getByRole('navigation',{name:'Menu lớp học'}).getByRole('button',{name:'Bài giao và sổ điểm',exact:true}).click();
    assert.ok(await t.getByText('0/1 đã nộp',{exact:false}).isVisible());
    // The normal teacher dashboard must retain a paper already assigned to a class,
    // even though there are no public submissions yet.
@@ -214,6 +216,7 @@ async function enterRoom(page,trigger){
    assert.equal(await membershipPage.getByRole('button',{name:'Rời lớp',exact:true}).count(),0);
    await membershipPage.close();await s.bringToFront();
    await s.waitForFunction(()=>[...document.querySelectorAll('button')].some(b=>b.textContent==='Nộp bài giao'&&!b.disabled));
+   await t.getByRole('navigation',{name:'Menu lớp học'}).getByRole('button',{name:'Danh sách học sinh',exact:true}).click();
    await t.getByRole('button',{name:'Làm mới danh sách'}).click();await t.getByRole('button',{name:'Bỏ khỏi lớp'}).waitFor({state:'hidden'});
    await enroll(student);
    await t.getByRole('button',{name:'Làm mới danh sách'}).click();await t.getByRole('button',{name:'Bỏ khỏi lớp'}).waitFor();
@@ -295,6 +298,7 @@ async function enterRoom(page,trigger){
    await s.getByRole('heading',{name:'Đáp án bài giao đã nộp'}).waitFor();
    await s.getByRole('button',{name:'Đóng đáp án'}).click();
 
+   await t.getByRole('navigation',{name:'Menu lớp học'}).getByRole('button',{name:'Bài giao và sổ điểm',exact:true}).click();
    await t.reload();await t.getByText('1/1 đã nộp',{exact:false}).waitFor();
    await t.getByRole('button',{name:'Xem sổ điểm'}).click();
    await t.getByText('Sổ điểm bài giao',{exact:true}).waitFor();
