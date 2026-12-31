@@ -21,7 +21,7 @@ try{
    const a=document.querySelector('.zd-side'),b=document.querySelector('.zx-bar'),w=document.querySelector('.zd');const r=a.getBoundingClientRect(),q=b.getBoundingClientRect(),s=getComputedStyle(a),t=getComputedStyle(b);
    return {sidebar:[r.x,r.y,r.width,r.height],sidebarColor:s.backgroundColor,sidebarRadius:s.borderTopLeftRadius,header:[q.x,q.width,q.height],headerColor:t.backgroundColor,canvas:getComputedStyle(w).backgroundColor,active:getComputedStyle(a.querySelector('[aria-current="page"]')).backgroundColor,overflow:document.documentElement.scrollWidth>innerWidth+1};
   });
-  assert.equal(value.overflow,false,'overflow on '+path);assert.equal(value.sidebarColor,'rgb(255, 255, 255)');assert.equal(value.active,'rgb(238, 234, 255)');assert.equal(value.canvas,'rgb(248, 247, 244)');assert.equal(value.sidebar[0],(await page.viewportSize()).width>960?12:0);
+  assert.equal(value.overflow,false,'overflow on '+path);assert.equal(value.sidebarColor,'rgb(255, 255, 255)');assert.equal(value.active,'rgb(232, 241, 255)');assert.equal(value.canvas,'rgb(248, 247, 244)');assert.equal(value.sidebar[0],(await page.viewportSize()).width>960?12:0);
   // Mobile nav has a fixed position; it may scroll internally, but never the document.
   return value;
  }
@@ -43,6 +43,24 @@ try{
    assert.equal(await page.locator('.zd').evaluate(el=>getComputedStyle(el).backgroundColor),'rgb(17, 30, 43)','dark canvas '+path);
    assert.equal(await page.locator('.zd-side').evaluate(el=>getComputedStyle(el).backgroundColor),'rgb(28, 43, 60)','dark sidebar '+path);
  }
+ // Short desktop viewport: every label and footer must stay in normal flow.
+ await page.setViewportSize({width:1024,height:595});
+ await page.goto(base+'/#history');
+ await page.getByRole('link',{name:'Lịch sử',exact:true}).waitFor();
+ await page.waitForFunction(()=>document.querySelector('.zd-side .zd-profile'));
+ await page.evaluate(()=>{document.querySelector('.zd-side').scrollTop=0});
+ const geometry=await page.locator('.zd-side').evaluate(nav=>{
+   const visible=[...nav.children].filter(el=>getComputedStyle(el).display!=='none');
+   const bounds=visible.map(el=>el.getBoundingClientRect());
+   const credit=nav.querySelector('.zx-dev-credit'),label=nav.querySelector('.zd-nav-label');
+   const labelRange=document.createRange();labelRange.selectNodeContents(label);
+   return {nonOverlap:bounds.every((r,i)=>!i||r.top>=bounds[i-1].bottom-1),labelFits:labelRange.getBoundingClientRect().bottom<=label.getBoundingClientRect().bottom+1,creditBg:getComputedStyle(credit).backgroundColor,scrollable:nav.scrollHeight>=nav.clientHeight,creditDisplay:getComputedStyle(credit).display};
+ });
+ assert.equal(geometry.nonOverlap,true);assert.equal(geometry.labelFits,true);assert.equal(geometry.creditBg,'rgba(0, 0, 0, 0)');assert.equal(geometry.creditDisplay,'block');assert.equal(geometry.scrollable,true);
+ await page.locator('.zx-dev-credit').scrollIntoViewIfNeeded();
+ assert.ok(await page.locator('.zx-dev-credit').evaluate(el=>el.getBoundingClientRect().bottom<=el.parentElement.getBoundingClientRect().bottom+1));
+ await page.setViewportSize({width:1280,height:800});
+ console.log('PASS short desktop sidebar headings, profile and developer credit without overlap');
  await page.goto(base+'/teacher/create');
  const guideTip=page.getByRole('complementary',{name:'Tạo đề từ tệp hoặc văn bản',exact:true});
  await guideTip.waitFor();assert.ok(await guideTip.getByRole('link',{name:/Xem hướng dẫn/}).isVisible());
