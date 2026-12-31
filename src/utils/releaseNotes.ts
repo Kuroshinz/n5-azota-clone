@@ -3,6 +3,11 @@
 export type ReleaseNote = {id:string;date:string;title:string;summary:string;changes:readonly string[]};
 
 export const releaseNotes: readonly ReleaseNote[] = [
+  {id:'2026.12.31.6',date:'2026-12-31',title:'Classroom tách bài ôn tập và đề thi',summary:'Giao bài cho cả lớp theo hai chế độ riêng biệt.',changes:[
+    'Ôn tập có số lượt không giới hạn cho mỗi học sinh trong thời gian bài mở; đề thi có số lượt riêng.',
+    'Lọc riêng bài ôn tập và đề thi cho giáo viên và học sinh; bài ôn tập vẫn xuất hiện khi còn được làm lại.',
+    'Giữ lịch sử từng lượt và theo dõi tiến độ theo từng học sinh; không thay đổi bài đã giao hay điểm cũ.'
+  ]},
   {id:'2026.12.31.5',date:'2026-12-31',title:'Pet tự động đi ngay khi mở web',summary:'Sửa lỗi pet đứng im khi trình duyệt giảm chuyển động hoặc không hỗ trợ animation nâng cao.',changes:[
     'Pet tự bước đi, đổi hướng và tiếp tục tự chuyển động mà không cần bấm hay chạm.',
     'Thêm animation dự phòng và tự khôi phục vòng lặp sau khi chuyển trang, quay lại tab hoặc chuyển động bị ngắt.',

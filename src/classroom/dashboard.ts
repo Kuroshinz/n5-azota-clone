@@ -1,3 +1,4 @@
+import {classroomAssignmentKind,type AttemptLimit} from './attemptPolicy';
 type ClassIdentity={id:string;name:string};
 type ClassScoped={class_id:string};
 type ClassNamed=ClassScoped&{class_name:string};
@@ -21,7 +22,9 @@ export function classroomDashboard(classId:string,data:{
 }
 
 export type StudentAssignmentGroup='todo'|'upcoming'|'done'|'closed';
-export function studentAssignmentGroup(a:{status?:string;submitted_at?:string|null;can_retake?:boolean}):StudentAssignmentGroup{
+export function studentAssignmentGroup(a:{status?:string;submitted_at?:string|null;can_retake?:boolean;attempt_limit?:AttemptLimit}):StudentAssignmentGroup{
+  // Completed practice remains in the learning queue while another attempt is allowed.
+  if(classroomAssignmentKind(a.attempt_limit)==='practice'&&a.can_retake)return 'todo';
   if(a.submitted_at||a.status==='submitted')return 'done';
   if(a.status==='not_open')return 'upcoming';
   if(a.status==='available'||a.status==='in_progress'||(a.status==='expired'&&a.can_retake))return 'todo';

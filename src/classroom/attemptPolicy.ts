@@ -6,3 +6,8 @@ export function attemptLimitOrDefault(v:unknown):AttemptLimit{
   return v;
 }
 export function hasAnotherAttempt(limit:AttemptLimit,current:number){return limit===null||current<limit;}
+
+/** Existing persistent contract: null = practice, finite = scheduled assessment. */
+export type ClassroomAssignmentKind='practice'|'exam';
+export const classroomAssignmentKind=(limit:AttemptLimit|undefined):ClassroomAssignmentKind=>limit===null?'practice':'exam';
+export const classroomAssignmentKindLabel=(limit:AttemptLimit|undefined)=>classroomAssignmentKind(limit)==='practice'?'Ôn tập':'Đề thi';
